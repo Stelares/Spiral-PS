@@ -1,10 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import {
-  createLocalJWKSet,
-  importPKCS8,
-  jwtVerify,
-  SignJWT,
-} from "jose";
+import { createLocalJWKSet, jwtVerify } from "jose";
 import { ensureSchema, getDb } from "./db";
 import {
   createIdentity,
@@ -17,18 +12,18 @@ import {
 } from "./auth-identity";
 
 /**
- * Spiral ID — Google / Apple OIDC sign-in (functional auth, slice D).
+ * Spiral ID — Google OIDC sign-in (functional auth, slice D).
  *
  * Generic OIDC client, no provider SDKs: discovery via
  * .well-known/openid-configuration, JWKS verification of the id_token
- * with jose, code exchange with client_secret_basic (Google) or a
- * signed ES256 client_secret JWT (Apple). Providers are configured
- * from env ONLY — no credentials are hardcoded, and when the env vars
- * are absent the provider is simply not configured: start() answers
- * 501 with setup instructions, never a fake login.
+ * with jose, code exchange with client_secret_basic (Google).
+ * The provider is configured from env ONLY — no credentials are
+ * hardcoded, and when the env vars are absent the provider is simply
+ * not configured: start() answers 501 with setup instructions,
+ * never a fake login.
  *
  * Identity model (slice A, lib/auth-identity.ts): an identity is the
- * person; Google/Apple/wallet are login methods linked to it by a
+ * person; Google/wallet are login methods linked to it by a
  * SHA-256 hash of the provider subject. Email is NEVER a join key:
  * only a SHA-256 hash is stored (v2_oidc_email_hashes, this file's
  * own DDL), used solely to warn when an email already exists under a
@@ -39,12 +34,12 @@ import {
  * OIDC provider). Routes in app/api/auth/oidc/ are thin glue over it.
  */
 
-export type OidcProvider = "google" | "apple";
+export type OidcProvider = "google";
 
-export const OIDC_PROVIDERS: readonly OidcProvider[] = ["google", "apple"];
+export const OIDC_PROVIDERS: readonly OidcProvider[] = ["google"];
 
 export function isOidcProvider(value: unknown): value is OidcProvider {
-  return value === "google" || value === "apple";
+  return value === "google";
 }
 
 /** 10 minutes: the state+nonce cookie must not outlive the login attempt. */
@@ -53,12 +48,10 @@ export const OIDC_STATE_COOKIE = "spiral-oidc-state";
 
 export const OIDC_SETUP_URLS: Record<OidcProvider, string> = {
   google: "https://console.cloud.google.com/apis/credentials",
-  apple: "https://developer.apple.com/account/resources/identifiers/list/serviceId",
 };
 
 const OIDC_ISSUERS: Record<OidcProvider, string> = {
   google: "https://accounts.google.com",
-  apple: "https://appleid.apple.com",
 };
 
 export interface OidcProviderStatus {
@@ -76,22 +69,13 @@ function missingEnv(names: string[]): string {
 /** Pure env check: which provider vars are present, names only, no values. */
 export function getProviderStatus(provider: OidcProvider): OidcProviderStatus {
   const setupUrl = OIDC_SETUP_URLS[provider];
-  if (provider === "google") {
-    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-      return {
-        provider,
-        configured: false,
-        reason: missingEnv(["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]),
-        setupUrl,
-      };
-    }
-    return { provider, configured: true, setupUrl };
-  }
-  const missing = ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"].filter(
-    (name) => !process.env[name],
-  );
-  if (missing.length > 0) {
-    return { provider, configured: false, reason: missingEnv(missing), setupUrl };
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    return {
+      provider,
+      configured: false,
+      reason: missingEnv(["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]),
+      setupUrl,
+    };
   }
   return { provider, configured: true, setupUrl };
 }
@@ -111,40 +95,9 @@ function googleClientId(): string {
   return process.env.GOOGLE_CLIENT_ID ?? "";
 }
 
-function appleClientId(): string {
-  return process.env.APPLE_CLIENT_ID ?? "";
-}
-
 export function oidcClientId(provider: OidcProvider): string {
-  return provider === "google" ? googleClientId() : appleClientId();
-}
-
-/**
- * Apple requires the client_secret to be a signed ES256 JWT:
- * iss = Team ID, sub = Services ID (client_id), aud =
- * https://appleid.apple.com, exp at most 6 months out. The private
- * key is the .p8 key from App Store Connect; env may hold it with
- * literal \n escapes, which are unfolded here.
- */
-export async function makeAppleClientSecret(): Promise<string> {
-  const teamId = process.env.APPLE_TEAM_ID;
-  const keyId = process.env.APPLE_KEY_ID;
-  const clientId = process.env.APPLE_CLIENT_ID;
-  const rawKey = process.env.APPLE_PRIVATE_KEY;
-  if (!teamId || !keyId || !clientId || !rawKey) {
-    throw new Error("Apple OIDC not configured: APPLE_CLIENT_ID/APPLE_TEAM_ID/APPLE_KEY_ID/APPLE_PRIVATE_KEY");
-  }
-  const pem = rawKey.includes("-----BEGIN") ? rawKey.replace(/\\n/g, "\n") : rawKey;
-  const privateKey = await importPKCS8(pem, "ES256");
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({})
-    .setProtectedHeader({ alg: "ES256", kid: keyId, typ: "JWT" })
-    .setIssuer(teamId)
-    .setSubject(clientId)
-    .setAudience("https://appleid.apple.com")
-    .setIssuedAt(now)
-    .setExpirationTime(now + 180 * 24 * 60 * 60) // 180 days, inside Apple's 6-month max.
-    .sign(privateKey);
+  void provider; // single provider (Google); kept for the call sites.
+  return googleClientId();
 }
 
 // --- Discovery -------------------------------------------------------------
@@ -209,7 +162,6 @@ export function buildAuthorizeUrl(
     state: input.state,
     nonce: input.nonce,
   });
-  if (provider === "apple") params.set("response_mode", "form_post");
   return `${discovered.authorizationEndpoint}?${params.toString()}`;
 }
 
@@ -223,7 +175,6 @@ export interface ExchangedTokens {
 /**
  * Exchanges the authorization code at the token endpoint.
  * Google: client_secret_basic (Authorization: Basic base64(id:secret)).
- * Apple: client_secret as a POST parameter (signed ES256 JWT).
  */
 export async function exchangeCode(
   provider: OidcProvider,
@@ -238,16 +189,11 @@ export async function exchangeCode(
     redirect_uri: redirectUri,
   });
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
-  if (provider === "google") {
-    body.set("client_id", googleClientId());
-    body.set("client_secret", process.env.GOOGLE_CLIENT_SECRET ?? "");
-    headers.Authorization = `Basic ${Buffer.from(
-      `${googleClientId()}:${process.env.GOOGLE_CLIENT_SECRET ?? ""}`,
-    ).toString("base64")}`;
-  } else {
-    body.set("client_id", appleClientId());
-    body.set("client_secret", await makeAppleClientSecret());
-  }
+  body.set("client_id", googleClientId());
+  body.set("client_secret", process.env.GOOGLE_CLIENT_SECRET ?? "");
+  headers.Authorization = `Basic ${Buffer.from(
+    `${googleClientId()}:${process.env.GOOGLE_CLIENT_SECRET ?? ""}`,
+  ).toString("base64")}`;
   let response: Response;
   try {
     response = await fetcher(discovered.tokenEndpoint, {
@@ -280,8 +226,8 @@ export interface VerifiedIdToken {
 }
 
 /**
- * Verifies the id_token against the provider JWKS: signature (RS256
- * or ES256), iss, aud == our client_id, exp, and the nonce we issued
+ * Verifies the id_token against the provider JWKS: signature (RS256),
+ * iss, aud == our client_id, exp, and the nonce we issued
  * in the state cookie. Never trusts an unverified claim.
  */
 export async function verifyIdToken(
@@ -304,7 +250,7 @@ export async function verifyIdToken(
   const { payload } = await jwtVerify(idToken, keySet, {
     issuer: OIDC_ISSUERS[provider],
     audience: oidcClientId(provider),
-    algorithms: ["RS256", "ES256"],
+    algorithms: ["RS256"],
   });
   if (payload.nonce !== input.nonce) {
     throw new Error("OIDC id_token nonce mismatch");

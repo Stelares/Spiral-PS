@@ -6,7 +6,7 @@ sites/produtos fariam — sem copiar identidade de ninguém.
 
 ## O que aprendemos de cada referência
 
-- **Apple** — O produto é o herói: uma afirmação curta e confiante, muito
+- **O produto é o herói** — uma afirmação curta e confiante, muito
   respiro, tipografia grande e precisa, e a peça de produto ocupando o
   centro da cena. Navegação enxuta e fixa com blur. *Aplicado:* hero com
   uma frase ("Prove you're human."), Spiral Pass como peça central, header
@@ -83,6 +83,11 @@ Tokens em `app/globals.css` (`:root`):
 
 - Nome sempre **Spiral ID** (sem hífen). Frase principal:
   **"Prove you're human."**
+- **Posicionamento em avaliação (2026-12-19, aguardando aval do Dev,
+  NÃO decidido):** a tagline **"The Trust Layer for the Internet"**
+  (proposta no roadmap de Dev) aparece como linha discreta sob o H1 da
+  home, sem substituir a frase principal nem o H1. Se Dev reprovar, é
+  só remover a linha — nenhum outro copy muda.
 - Logo e favicon atuais são a única herança visual; a espiral é o selo
   de confiança e aparece como peça central no hero e no Spiral Pass.
 - Um CTA primário dominante por tela; o verde-lima é pontuação, não
@@ -119,8 +124,12 @@ sensação premium.
 - **Dashboard com sidebar** — navegação fixa à esquerda no desktop
   (Overview, Spiral Pass, Score, Developers, Security), com destaque da
   seção ativa e âncoras compartilháveis; carteira mascarada e Sign Out na
-  base da sidebar. No mobile, a sidebar vira barra superior compacta com
-  navegação horizontal e Sign Out visível. É uma central completa (score
+  base da sidebar. No mobile, a sidebar foi substituída em 2026-12-16
+  por chrome de app próprio — barra superior enxuta + barra inferior
+  fixa com os 5 painéis (ver "Navegação mobile do dashboard + PWA
+  instalável" abaixo); a frase antiga "sidebar vira barra superior
+  compacta com navegação horizontal" descrevia o desenho antes dessa
+  mudança. É uma central completa (score
   detalhado por rede, passe, chaves de API, segurança), mas organizada —
   nada de tela infinita nem métrica inventada.
 - **Densidade compacta** — paddings, respiros e títulos enxutos no
@@ -552,4 +561,4 @@ configuração, certificado e superfície de login sem benefício).
 
 - **Instalar o bot abre o app do Discord no celular (2026-12-17)**: Dev pediu que, ao escolher o plano Free / instalar o bot pelo celular, abrisse o app do Discord instalado em vez do navegador, com verificação automática. Limite honesto: nenhum site consegue *detectar* se um app está instalado — o navegador não expõe isso — então é tentativa + fallback, não detecção. Implementado em `lib/discord-deep-link.ts` + `components/DiscordInstallButton.tsx` (usado nos dois botões de instalar da `/discord`): no Android, URL `intent://` com `package=com.discord` e `browser_fallback_url` (o Chrome abre o app se instalado e cai no https sozinho se não); no iOS, navega para `discord://oauth2/authorize?…` (mesmo path/query do OAuth https) e, se a página não for escondida/blurred (sinal de que o app abriu), um timer de 1,8s carrega o https no navegador; no desktop, o link https normal em nova aba. O href continua sendo o https, então sem JS, long-press e copiar link seguem funcionando; URLs fora de discord.com/oauth2 são rejeitadas. Testes: `scripts/test-discord-deep-link.ts` 8/8, typecheck/lint limpos, build limpo, discord 31/31, social 76/76. Smoke local com UA de iPhone e config dummy (a config real do Discord não existe localmente): `/discord` 200 com botão e nota "opens the Discord app if it's installed". Publicado: produção `dpl_3gGhTW2HWXRAobAJkVzX1bLJUahJ` READY (rollback `dpl_cHJ1DVUvJfbfQij1kNxZimici2eW`, todos os aliases). Ao vivo: `/discord` 200 com botão e nota, `/api/health` healthy, `/api/discord/status` configured:true, app/ 200. Ressalva: o clique real no iPhone (app instalado vs. não instalado) só o Dev pode testar — nenhum agente aqui tem navegador de iPhone; o comportamento de fallback depende do iOS (iOS recente ignora scheme não tratado em silêncio, sem erro).
 - **CORREÇÃO URGENTE — deep link quebrou o Safari no iPhone (2026-12-17 ~10:52)**: Dev tocou "Add Spiral ID to Discord" no Safari e viu "O Safari não pode abrir a página porque o endereço é inválido". Causa: o botão navegava para `discord://oauth2/authorize?…` via `window.location.href`, e o Safari mostrou o erro em vez de ignorar o scheme em silêncio — o timer de fallback de 1,8s nunca salvou, porque o diálogo de erro aparece antes. A premissa "iOS recente ignora scheme não tratado" estava errada para esse fluxo. Correção: **no iOS, NENHUMA navegação para `discord://`** — o botão segue o link https normal (`https://discord.com/oauth2/authorize?…`), que é o Universal Link do Discord: o iOS abre o app sozinho se instalado e carrega o OAuth no Safari se não. `buildDiscordDeepLink` removido; `shouldInterceptInstallClick()` só intercepta Android (`intent://`, cujo fallback é do próprio Chrome, não de timer JS); iOS/desktop seguem o href. Testes: `test-discord-deep-link.ts` 11/11 (inclui regressão "iOS NÃO é interceptado"), discord 31/31, social 76/76, typecheck/lint/build limpos. **Publicado: produção `dpl_3kdc2SdrXtWxraEQ2gJrfSdi2cGB` READY (rollback `dpl_3gGhTW2HWXRAobAJkVzX1bLJUahJ`, todos os aliases; preview de validação `dpl_B7JCiZQAekXyrFiuNDGxvxEhADWP` READY). Ao vivo: `/discord` 200 com o botão e href https puro (0 ocorrências de `discord://` no HTML servido), `/api/health` healthy, `/api/discord/status` configured:true, app/ 200.** Dev testa de novo no iPhone: abrir `spiralid.com/discord` no Safari e tocar "Add Spiral ID to Discord" — com o app instalado deve abrir o app (Universal Link); sem o app, cai no OAuth no navegador, sem erro de "endereço inválido".
-- **Página de caso de uso — giveaway (2026-12-18, PREPARADA, NÃO PUBLICADA)**: Dev perguntou o que mais falta no site e qual é a principal — a resposta foi a página de caso de uso, para o admin de giveaway/torneio se ver ali em 10 segundos. Preparada `app/giveaway/page.tsx` (mesmo padrão visual da `/discord`: hero, 3 passos, duas formas de provar, limites honestos, FAQ, CTA final) + entrada no sitemap. Copy em inglês, sem métricas ou depoimentos inventados (nenhum depoimento real existe ainda — só entra quando um admin testar e aprovar). Typecheck/lint/build limpos; `/giveaway` 200 local com copy conferida e 0 ocorrências de `discord://`. **Falta o aval do Dev para publicar** — publicar é só deployar o código atual.
+- **Página de caso de uso — giveaway (2026-12-18, PUBLICADA)**: Dev perguntou o que mais falta no site e qual é a principal — a resposta foi a página de caso de uso, para o admin de giveaway/torneio se ver ali em 10 segundos. Preparada `app/giveaway/page.tsx` (mesmo padrão visual da `/discord`: hero, 3 passos, duas formas de provar, limites honestos, FAQ, CTA final) + entrada no sitemap. Copy em inglês, sem métricas ou depoimentos inventados (nenhum depoimento real existe ainda — só entra quando um admin testar e aprovar). Typecheck/lint/build limpos; `/giveaway` 200 local com copy conferida e 0 ocorrências de `discord://`. **Publicada em produção 2026-12-18 ~06:44 -03 com o pacote do roadmap (`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`, 200 conferido ao vivo). Segue FORA do sitemap — incluir no sitemap é decisão pendente do Dev.**

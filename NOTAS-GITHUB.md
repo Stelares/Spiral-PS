@@ -62,7 +62,7 @@ projeto.
 ## Redesign profissional/bigtech (2026-12-15)
 
 Pedido do Dev: design profissional no formato de bigtech, estudando
-Apple/Google/Stripe/Linear/Vercel/OpenAI/Airbnb/World — estudo e sistema de
+Google/Stripe/Linear/Vercel/OpenAI/Airbnb/World — estudo e sistema de
 design registrados em `DESIGN.md`. Sans limpa nos títulos/textos, mono só em
 detalhes técnicos; header fixo com blur, footer em colunas, botões pill,
 cartão do Spiral Pass premium com anel de score, Docs com sidebar, estados

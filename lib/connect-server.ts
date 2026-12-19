@@ -35,7 +35,7 @@ import { SITE_URL } from "./pass";
  * - The pairwise `sub` is per (pass, client): clients cannot link
  *   the same person. Wallet address and exact score are NEVER
  *   claims — they are not scopes at all.
- * - Google/Apple are NOT providers here: they belong to the
+ * - Google is NOT a provider here: it belongs to the
  *   integrator. This server only ever issues Spiral ID tokens.
  */
 

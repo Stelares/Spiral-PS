@@ -6,7 +6,7 @@ import { decryptField, encryptField } from "./crypto";
  * Spiral ID — identity model (functional auth, slice A).
  *
  * An identity is the person; login methods attach to it. The wallet is
- * one login method among others (Google, Apple, passkey), not the
+ * one login method among others (Google, passkey), not the
  * identity itself. Email is NEVER a join key: providers are linked only
  * by an explicit, authenticated link call, and only a SHA-256 hash of
  * the provider subject is stored — never the raw subject or email.
@@ -16,11 +16,10 @@ import { decryptField, encryptField } from "./crypto";
  * lib/db.ts stays untouched.
  */
 
-export type IdentityProvider = "google" | "apple" | "passkey" | "wallet";
+export type IdentityProvider = "google" | "passkey" | "wallet";
 
 export const IDENTITY_PROVIDERS: readonly IdentityProvider[] = [
   "google",
-  "apple",
   "passkey",
   "wallet",
 ];
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS v2_linked_accounts (
 CREATE INDEX IF NOT EXISTS v2_linked_accounts_identity_idx
   ON v2_linked_accounts (identity_id);
 -- Reconciliation (functional auth): a linked wallet's full address is
--- stored encrypted (AES-256-GCM via encryptField) so a Google/Apple/
+-- stored encrypted (AES-256-GCM via encryptField) so a Google/
 -- passkey-only sign-in can restore the wallet address — and the seal —
 -- without re-signing. The masked display alone cannot do that.
 -- Only the wallet provider ever carries a secret; other providers

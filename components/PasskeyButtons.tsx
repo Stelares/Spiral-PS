@@ -158,8 +158,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
  * Before this existed, passkey registration required a session
  * (register-options returned 401 without one), so a wallet-less new
  * user literally could not create an account: the only ways in were
- * a wallet signature or Google/Apple, both of which were
- * unconfigured. Signup mints a fresh identity server-side, binds
+ * a wallet signature or Google, which was unconfigured. Signup mints a fresh identity server-side, binds
  * the challenge to it, and on success creates the session and shows
  * one-time recovery codes. A passkey never proves humanity.
  */

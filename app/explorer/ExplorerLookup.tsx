@@ -32,6 +32,25 @@ interface PublicPassResult {
   passUrl: string;
 }
 
+/**
+ * The seal label for a pass the public API returned. The wallet
+ * branch uses `verifiedHuman` (the new bar: score 50+ AND a fresh
+ * human check AND a wallet active 90+ days), never `isVerified` —
+ * the legacy score seal alone must not render "Verified Human"
+ * (same P1 rule as components/PassCard.tsx). A social pass shows
+ * Community Verified only when sealed.
+ */
+export function explorerSealLabel(pass: {
+  method: "wallet" | "social";
+  verifiedHuman: boolean;
+  communityVerified: boolean;
+}): string {
+  if (pass.method === "social") {
+    return pass.communityVerified ? "Community Verified" : "In Progress";
+  }
+  return pass.verifiedHuman ? "Verified Human" : "In Progress";
+}
+
 export default function ExplorerLookup() {
   const [query, setQuery] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "found" | "not-found" | "error">("idle");
@@ -73,14 +92,11 @@ export default function ExplorerLookup() {
     }
   }
 
-  const sealLabel =
-    pass?.method === "social"
-      ? pass.socialSealed
-        ? "Community Verified"
-        : "In Progress"
-      : pass?.isVerified
-        ? "Verified Human"
-        : "In Progress";
+  const sealLabel = explorerSealLabel({
+    method: pass?.method ?? "wallet",
+    verifiedHuman: pass?.verifiedHuman ?? false,
+    communityVerified: pass?.communityVerified ?? false,
+  });
 
   return (
     <div className="rise rise-1">
@@ -123,7 +139,7 @@ export default function ExplorerLookup() {
             <span className="badge">{sealLabel}</span>
           </div>
           <p className="pass-state">
-            {pass.isVerified || pass.communityVerified ? (
+            {pass.verifiedHuman || pass.communityVerified ? (
               <>
                 <span className="check" aria-hidden="true">✓</span> {sealLabel}
               </>

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 /**
  * GET /.well-known/openid-configuration — OIDC Discovery.
  * Spiral Connect supports the Authorization Code flow with PKCE
- * (S256) only; no implicit or hybrid flows, no Google/Apple.
+ * (S256) only; no implicit or hybrid flows, no Google.
  */
 export async function GET() {
   const issuer = CONNECT_ISSUER;

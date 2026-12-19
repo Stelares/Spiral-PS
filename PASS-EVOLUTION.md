@@ -1,8 +1,15 @@
 # Spiral Pass — Evolution (Roadmap §2, local)
 
-Status: **local/dev only**. No visual change to the live pass page. No
-prod migration run. This document describes what was added in this step
-and what is still pending.
+Status: **local/dev only as a design step — no visual change to the live
+pass page. No prod migration run.** This document describes what was
+added in this step and what is still pending.
+
+**Update 2026-12-19:** the additive code from this step (trust levels
+in `lib/pass.ts`, QR helpers, reuse of P2-4 revocation and P2-9
+revalidation) shipped with the production roadmap package 2026-12-18
+~06:44 -03 (`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`) — still no visual
+change to the live pass page; `PassQrCode` remains unwired and Advanced
+remains unreachable.
 
 ## Verifiable QR — minimal payload
 

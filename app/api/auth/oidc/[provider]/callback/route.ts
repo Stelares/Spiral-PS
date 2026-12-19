@@ -31,7 +31,7 @@ import { APP_URL } from "@/lib/subdomains";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/auth/oidc/[provider]/callback — finishes a Google/Apple sign-in.
+ * GET /api/auth/oidc/[provider]/callback — finishes a Google sign-in.
  *
  * Validates the signed state+nonce cookie, exchanges the code, verifies
  * the id_token (signature, iss, aud, exp, nonce), then resolves the
@@ -51,33 +51,6 @@ export async function GET(
 ) {
   const { provider } = await params;
   return handleCallback(request, provider, new URL(request.url));
-}
-
-/**
- * POST /api/auth/oidc/[provider]/callback — same flow as GET, for
- * providers that return the code by form POST. Apple is requested
- * with response_mode=form_post (lib/oidc.ts), so Apple POSTs
- * code/state (and, on first sign-in, a `user` JSON payload — ignored
- * here; only the verified id_token claims are trusted) to this
- * callback. Without this handler Next.js answers 405 and Apple
- * sign-in could never complete.
- */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ provider: string }> },
-) {
-  const { provider } = await params;
-  const url = new URL(request.url);
-  try {
-    const form = await request.formData();
-    for (const key of ["code", "state", "error"]) {
-      const value = form.get(key);
-      if (typeof value === "string" && value) url.searchParams.set(key, value);
-    }
-  } catch {
-    return fail("Invalid callback", 400, "INVALID_CALLBACK");
-  }
-  return handleCallback(request, provider, url);
 }
 
 async function handleCallback(
@@ -185,7 +158,7 @@ async function handleCallback(
 
   // Mint the identity session. The wallet address comes from this
   // browser's session when present, else from the identity's linked
-  // wallet (stored encrypted) — so a returning Google/Apple sign-in
+  // wallet (stored encrypted) — so a returning Google sign-in
   // restores the wallet address without re-signing. A social-only
   // identity with no linked wallet stays without one: social login is
   // never proof of humanity. The session carries NO verification

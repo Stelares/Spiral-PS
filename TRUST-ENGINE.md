@@ -15,7 +15,7 @@ Versão do motor: **`trust-engine-v2`** (`TRUST_ENGINE_VERSION`, `lib/trust-engi
 | Spiral Pass, handle, short code, visibilidade opt-in | `lib/pass.ts` | Ao vivo; privado = 404 |
 | API pública `/api/verify/...` | `app/api/verify/[id]/route.ts` | Ao vivo; 60/min sem chave, 600/min com chave |
 | Bot Discord `/verify`, `/setup`, `/stats` | `lib/discord.ts` | Ao vivo; Free 100/mês, score fixo 50 no Free |
-| Página `/giveaway` | `app/giveaway/page.tsx` | **Preservada, local, NÃO publicada** — aguardando aval do Dev |
+| Página `/giveaway` | `app/giveaway/page.tsx` | **Publicada em produção 2026-12-18 ~06:44 -03** (`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`, 200 ao vivo); segue FORA do sitemap — inclusão no sitemap aguarda decisão do Dev |
 
 ## O que foi criado nesta fase (separado, para revisão)
 
@@ -151,7 +151,7 @@ O período de observação acima agora existe em produção. V1 continua sendo a
 - **Código:** `lib/trust-shadow.ts` (`recordTrustShadow`, `trustShadowEnabled`, `experimentalTrustV2Field`, `trustShadowSummary`, `trustShadowMetrics`, `TRUST_SHADOW_VERSION = "trust-shadow-v1"`), tabela aditiva `v2_trust_shadow` em `lib/db.ts`, fonte de idade em `lib/wallet-age.ts`.
 - **Onde dispara:** `POST /api/auth/verify` (toda verificação real com carteira) e `POST /api/pass/recheck` (recheck do dono). O caminho do Discord (`/verify` do bot) registra shadow quando `getFreshPassScore` faz a releitura ao vivo (score stale > 7 dias): a busca de idade começa em paralelo com a leitura do score e o registro tem orçamento de 2 s, dentro do fluxo diferido do Discord — o caminho de score fresco (sem releitura) não registra nada, porque não há nova observação para comparar. Linhas do Discord carregam `source='discord'`; as da web, `'web'`.
 - **Privacidade:** a linha de shadow guarda SÓ a comparação numérica (legacy score/selo, compósito e dimensões V2, delta, tier de idade, labels genéricos, partial). Sem endereço de carteira, sem pass id, sem Discord id, sem IP, sem fingerprint — não dá para reidentificar ninguém a partir dessa tabela. Nenhuma retenção nova além dela.
-- **Fonte de idade da carteira (agora EXISTE, multi-chain desde 2026-12-18):** `lib/wallet-age.ts` — busca binária do primeiro bloco com nonce ≥ 1 nos mesmos RPCs públicos que o score já usa, sem serviço novo, sem chave, sem custo. `lookupWalletAgeDays` (Ethereum, baseline validado) e `lookupWalletAgeDaysMultiChain` (Ethereum + Polygon + Base + Arbitrum + Optimism em paralelo; vence a primeira atividade mais antiga). Validado ao vivo (`scripts/validate-wallet-age.ts`, 8/8): endereço longo público → 4095 dias (~11,2 anos) nas duas variantes, carteira nova → null nas duas, determinístico (cache 24 h), multi-chain nunca mais jovem que o Ethereum-only. Limites: só cadeias EVM cobertas e só transações enviadas contam (receber fundos não envelhece); o lookup roda em paralelo com a leitura do score e tem orçamento de 5 s depois dela (2 s no Discord) — se estourar, a idade fica desconhecida (teto 85, nunca fraude). A taxa real de `wallet_age_known` nas linhas de shadow vai dizer o quanto a fonte cobre o tráfego real.
+- **Fonte de idade da carteira (agora EXISTE, multi-chain desde 2026-12-18):** `lib/wallet-age.ts` — busca binária do primeiro bloco com nonce ≥ 1 nos mesmos RPCs públicos que o score já usa, sem serviço novo, sem chave, sem custo. `lookupWalletAgeDays` (Ethereum, baseline validado) e `lookupWalletAgeDaysMultiChain` (Ethereum + Polygon + Base + Arbitrum + Optimism em paralelo; vence a primeira atividade mais antiga). Validado ao vivo (`scripts/validate-wallet-age.ts`, 8/8): endereço longo público → 4095 dias (~11,2 anos) nas duas variantes, carteira nova → null nas duas, determinístico (cache 24 h — apenas para buscas completadas; um `null` transitório por timeout ou falha de RPC **não** é cacheado, correção 2026-12-19, ver `lib/wallet-age.ts`), multi-chain nunca mais jovem que o Ethereum-only. Limites: só cadeias EVM cobertas e só transações enviadas contam (receber fundos não envelhece); o lookup roda em paralelo com a leitura do score e tem orçamento de 5 s depois dela (2 s no Discord) — se estourar, a idade fica desconhecida (teto 85, nunca fraude). A taxa real de `wallet_age_known` nas linhas de shadow vai dizer o quanto a fonte cobre o tráfego real.
 - **Métricas (`trustShadowMetrics`):** além do resumo, conta selados-por-V1-E-baratos-por-V2 (`sealedLowSybil`, o número de FP/FN a vigiar), taxa de `wallet_age_known` (cobertura da fonte de idade) e quebras por tier de idade e por fonte (`web` vs `discord`). Só agregados SQL — nenhuma linha individual sai da tabela.
 - **Opt-in experimental:** `POST /api/auth/verify` aceita `experimentalTrustV2: true` no body e devolve um campo extra `trustV2Experimental` (claramente marcado `experimental: true`, com nota de que não afeta score/selo/elegibilidade). Sem opt-in, nada muda na resposta. Nenhum outro endpoint expõe V2 — o `/api/verify/[id]` público não tem o breakdown necessário e não foi tocado.
 - **Kill switch / rollback:** `SPIRALID_TRUST_SHADOW=0` desliga o shadow (sem escrever linha, sem rodar o lookup de idade) sem deploy; reverter o deploy volta ao V1 puro, que nunca lê a tabela. O shadow nunca quebra o V1: qualquer falha (DB fora, RPC fora, timeout) só impede a linha, com warning no log.
@@ -165,7 +165,15 @@ V2 continua NÃO ativado como decisor. O que mudou: a fonte de idade agora exist
 3. **Shadow do Discord — parcialmente fechado:** o bot agora registra shadow nas releituras ao vivo do `/verify` (fonte `discord`); o caminho de score fresco não observa nada novo, por desenho, e o caminho social (sem carteira) continua sem shadow — o V2 não tem entrada social de carteira para comparar ali.
 Até lá: **V1 oficial, V2 em shadow + opt-in experimental apenas.**
 
-## Decisão de verificação V2 — bar A (P3, 2026-12-18, código local, NÃO ativado)
+## Decisão de verificação V2 — bar A (P3, 2026-12-18)
+
+**Update 2026-12-19:** o bar A como DECISÃO foi implementado pelo P1
+(`lib/verification.ts`) e publicado em produção 2026-12-18 ~18:12 -03
+(`dpl_5uJG5dUkUd21fjRYmkgNmMUqzFW1`). O que segue NÃO ativado é a camada
+de decisão V2 (`decideVerificationV2`, flag `SPIRALID_TRUST_V2_DECISIONS`
+OFF por padrão, concessão de selo em shadow) — ver "V2 calibration" no
+fim deste documento. A tabela de propagação abaixo foi atualizada: o
+que era "⏳ P1" agora é "✅ ao vivo".
 
 Revisão de arquitetura: `~/workspace/spiral-id-verify-architecture-review-2026-12-18.md` (§2.4, §5.1). Código: `lib/trust-engine.ts` (`evaluateVerificationV2`, `humanCheckStatus`, `applyRevocation`, `decideVerificationV2`, `trustV2DecisionsEnabled`); shadow: `lib/trust-shadow.ts` + colunas aditivas em `lib/db.ts`. Nenhum arquivo P1 (`app/verify`, `DashboardClient`, `lib/session.ts`, `lib/verification.ts`, `credential.ts`) ou P2 (rota human-check) foi tocado — e `lib/verification.ts` **agora existe** (P1, 2026-12-18; ver a seção "Verificação — bar A ativado como decisão (P1)" no fim deste documento): o leitor de P1 mapeia suas linhas para `HumanCheckEvidence` / `WalletAgeEvidence` e o bar A é a decisão para o selo Verified Human / `verifiedHuman` (ver "Ponto de integração" abaixo).
 
@@ -196,13 +204,13 @@ No nível puro, revogação é **re-avaliar com a evidência atualizada**: `appl
 | Passo | Dono | Estado |
 |---|---|---|
 | Recomputar o estado a partir da evidência atual | **V2** (`evaluateVerificationV2` + `applyRevocation`) — pronto e testado | ✅ puro |
-| Escrever a revogação no store (`v2_verifications`, status `revoked`, sem apagar a linha) | **P1** (`lib/verification.ts` — ainda não existe) | ⏳ P1 |
-| Dashboard mostrar o estado novo (nunca o snapshot da sessão) | **P1** (helper de estado de verificação + `DashboardClient`) | ⏳ P1 |
-| Passe (`is_verified`) recomputado | **P1** (escritor do passe) | ⏳ P1 |
-| Mint de credencial recusado p/ identidade revogada | **P1** (checar estado antes de `lib/credential.ts`) | ⏳ P1 |
-| Cargo do Discord removido no próximo `/check` / re-verify | **P1** (bot lê o estado novo) | ⏳ P1 |
-| API pública refletir o estado revogado | **P1** (lê a linha do passe, já recomputada) | ⏳ P1 |
-| Sessão JWT não ressuscitar selo revogado | **P1** (remover snapshot `isHumanVerified` do JWT) | ⏳ P1 |
+| Escrever a revogação no store (`v2_verifications`, status `revoked`, sem apagar a linha) | **P1 — feito e publicado 2026-12-18** (`lib/verification.ts`) | ✅ ao vivo |
+| Dashboard mostrar o estado novo (nunca o snapshot da sessão) | **P1 — feito e publicado 2026-12-18** (helper de estado de verificação + `DashboardClient`) | ✅ ao vivo |
+| Passe (`is_verified`) recomputado | **P1 — feito e publicado 2026-12-18** (escritor do passe) | ✅ ao vivo |
+| Mint de credencial recusado p/ identidade revogada | **P1 — feito e publicado 2026-12-18** (checar estado antes de `lib/credential.ts`) | ✅ ao vivo |
+| Cargo do Discord removido no próximo `/check` / re-verify | **P1 — feito e publicado 2026-12-18** (bot lê o estado novo) | ✅ ao vivo |
+| API pública refletir o estado revogado | **P1 — feito e publicado 2026-12-18** (lê a linha do passe, já recomputada) | ✅ ao vivo |
+| Sessão JWT não ressuscitar selo revogado | **P1 — feito e publicado 2026-12-18** (snapshot `isHumanVerified` removido do JWT) | ✅ ao vivo |
 
 Regra de transição honesta (revisão §3.2): selos existentes **não** são revogados da noite para o dia pela chegada do bar A — a re-verificação (90 dias, já existente) é o momento de exigir o human check, com aviso no produto. Isso é decisão de produto do Dev, não deste código.
 
@@ -218,7 +226,7 @@ Linhas de shadow ganharam dois booleanos agregados (`human_check_known`, `human_
 
 ### Ponto de integração (para o coordenador / P1 / P2)
 
-1. **P1** cria `lib/verification.ts` com o leitor do estado (`v2_verifications`): mapear a linha antibot vigente para `HumanCheckEvidence` (`provider`, `passedAt`, `expiresAt`, `revoked`, `revokeReason`) e a idade (via `lib/wallet-age.ts`) para `WalletAgeEvidence`; chamar `evaluateVerificationV2` no dashboard, no passe, no mint de credencial, no bot e na API pública.
+1. **P1 criou `lib/verification.ts`** (feito e publicado 2026-12-18 ~18:12 -03, `dpl_5uJG5dUkUd21fjRYmkgNmMUqzFW1`) com o leitor do estado (`v2_verifications`): mapear a linha antibot vigente para `HumanCheckEvidence` (`provider`, `passedAt`, `expiresAt`, `revoked`, `revokeReason`) e a idade (via `lib/wallet-age.ts`) para `WalletAgeEvidence`; chamar `evaluateVerificationV2` no dashboard, no passe, no mint de credencial, no bot e na API pública.
 2. **P2** escreve o registro do human check no store de P1 (o motor só consome o registro; nunca verifica token nem fala com o vendor).
 3. Os call sites de shadow (`app/api/auth/verify/route.ts`, `app/api/pass/recheck/route.ts`, `lib/discord.ts`) podem passar `humanCheck` para `recordTrustShadow` quando P1 expuser o registro — hoje passam nada e as linhas registram `known=false`, o que é o comportamento correto até lá.
 4. Ativação de decisões V2 é decisão do Dev, depois do período de observação — nunca por flip silencioso.
@@ -249,7 +257,7 @@ Linhas de shadow ganharam dois booleanos agregados (`human_check_known`, `human_
 | FP/FN do bar A em tráfego real | Amostra continua pequena (3 endereços reais + sintéticos); o shadow precisa acumular dezenas a centenas de verificações reais com as novas colunas |
 | `humanCheckKnownRate` / `walletAgeKnownRate` no tráfego real | Colunas existem; produção ainda não tem linhas com human check (P2 não está ao vivo) e a taxa de idade real segue desconhecida |
 | Propagação fim a fim da revogação | O recompute puro está testado; dashboard/passe/credencial/Discord/API dependem de P1 (tabela acima) |
-| Critérios 1/3/7 da revisão §5.1 no produto | (1) rótulos: o motor nomeia a evidência, mas as telas/API ao vivo ainda usam os rótulos V1 — grep por "Verified Human" fora do motor continua a mostrar usos V1; (3) sessão ≠ verificação: remoção do snapshot do JWT é P1; (7) docs: este documento foi atualizado, mas `/trust`, `/docs`, `ZK-DESIGN.md`, `SOCIAL-VERIFY.md`, `AUTH-FUNCTIONAL.md`, `SPIRAL-CONNECT.md` ainda descrevem o modelo antigo |
+| Critérios 1/3/7 da revisão §5.1 no produto | (1) rótulos: o motor nomeia a evidência, mas as telas/API ao vivo ainda usam os rótulos V1 — grep por "Verified Human" fora do motor continua a mostrar usos V1; (3) sessão ≠ verificação: remoção do snapshot do JWT é P1 — **feito e publicado 2026-12-18**; (7) docs: este documento foi atualizado, e `/trust`, `/docs`, `ZK-DESIGN.md`, `SOCIAL-VERIFY.md`, `SPIRAL-CONNECT.md` já descrevem o bar A (update 2026-12-19) — `AUTH-FUNCTIONAL.md` é o registro do slice de auth, anterior ao P1, e aponta para `lib/verification.ts` como dono do estado de verificação |
 | Critérios 2/4/5/6 da revisão §5.1 | Fora do escopo P3: (2) fluxo sem carteira no `/verify`/dashboard é P1; (4) link com assinatura é P1; (5) antibot server-verified/single-use é P2; (6) migração §3.2 precisa de P1 + dados reais |
 
 ### Testes executados (local, 2026-12-18, P3)
@@ -270,7 +278,7 @@ Linhas de shadow ganharam dois booleanos agregados (`human_check_known`, `human_
 
 **Bloqueio:** o Trust Engine v1 continua NÃO ativável até corrigir o P1-2 da mesma auditoria (carteira vazia pontua composite 21; passe social chega a ~81). Idade da carteira entra junto com essa correção, não antes.
 
-## Verificação — bar A ativado como decisão (P1, 2026-12-18, código local)
+## Verificação — bar A ativado como decisão (P1, 2026-12-18, publicado em produção ~18:12 -03, `dpl_5uJG5dUkUd21fjRYmkgNmMUqzFW1`)
 
 Decisão de produto do Dev (revisão de arquitetura §2.4, opção A): o selo **Verified Human** e o campo `verifiedHuman` da API pública passam a exigir, juntos: **carteira vinculada E score on-chain ≥ 50 E human check fresco (Turnstile, válido 30 dias) E idade da carteira ≥ 90 dias** (primeira atividade, multi-chain via `lib/wallet-age.ts`; idade desconhecida limita o selo, nunca é fraude). Implementação: `lib/verification.ts` (`computeVerificationState` pura, `getVerificationState`/`getVerificationStateForWalletAddress`/`getVerificationStateForSession`, `recordVerification`/`recordHumanCheck`/`revokeVerification`/`recomputeIdentityVerification`); o snapshot `isHumanVerified` foi removido do JWT de sessão (`lib/session.ts`) — o estado é lido fresco do banco por um único helper, usado por dashboard, `/verify`, API pública, mint de credencial, registro de compromisso ZK e grants do Discord. A evidência antiga só de carteira mapeia para `walletLinked`, nunca para `humanCheckPassed` (sem reclassificação silenciosa).
 

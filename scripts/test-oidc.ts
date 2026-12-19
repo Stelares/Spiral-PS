@@ -1,5 +1,5 @@
 /**
- * OIDC (Google/Apple) checks — slice D.
+ * OIDC (Google) checks — slice D.
  *
  * Local mock OIDC provider only: in-test JWKS + signed id_tokens, no
  * network, no real credentials, no database. The identity-resolution
@@ -9,7 +9,7 @@
  *
  * Run: bun scripts/test-oidc.ts
  */
-import { generateKeyPair, exportJWK, SignJWT, jwtVerify } from "jose";
+import { generateKeyPair, exportJWK, SignJWT } from "jose";
 
 export {};
 
@@ -22,10 +22,6 @@ for (const name of [
   "POSTGRES_URL_NON_POOLING",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
-  "APPLE_CLIENT_ID",
-  "APPLE_TEAM_ID",
-  "APPLE_KEY_ID",
-  "APPLE_PRIVATE_KEY",
 ]) {
   delete process.env[name];
 }
@@ -40,7 +36,6 @@ const {
   exchangeCode,
   getProviderStatus,
   hashEmail,
-  makeAppleClientSecret,
   maskEmail,
   newOidcState,
   providerNotConfiguredBody,
@@ -70,7 +65,6 @@ const { publicKey: rsaPublic, privateKey: rsaPrivate } = await generateKeyPair("
 const rsaJwk = await exportJWK(rsaPublic);
 rsaJwk.kid = "mock-rsa-key-1";
 const GOOGLE_ISSUER = "https://accounts.google.com";
-const APPLE_ISSUER = "https://appleid.apple.com";
 
 let currentIdToken = "";
 async function makeIdToken(overrides: {
@@ -110,7 +104,7 @@ const mockFetch = (async (url: unknown) => {
     headers: { "Content-Type": "application/json" },
   });
   if (href.endsWith("/.well-known/openid-configuration")) {
-    const issuer = href.startsWith(APPLE_ISSUER) ? APPLE_ISSUER : GOOGLE_ISSUER;
+    const issuer = GOOGLE_ISSUER;
     const host = issuer.replace("https://", "");
     return json({
       issuer,
@@ -145,9 +139,6 @@ const mockFetch = (async (url: unknown) => {
     body.configured === false && body.provider === "google" && Boolean(body.reason) && Boolean(body.setupUrl));
   process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
   check("configured google reports configured:true", getProviderStatus("google").configured === true);
-  const apple = getProviderStatus("apple");
-  check("apple without env reports configured:false with $99 note in docs only",
-    apple.configured === false && (apple.reason ?? "").includes("APPLE_CLIENT_ID"));
 }
 
 // --- 2. Discovery + authorize URL -------------------------------------------
@@ -231,15 +222,15 @@ check("sanitizeNext rejects /api/* and backslashes", sanitizeNext("/api/auth/log
 
 // --- 7. Identity resolution (in-memory fake store) ---------------------------
 function makeFakeStore(): OidcIdentityStore & {
-  identities: Map<string, { providers: Map<string, string>; emailHashes: Set<string> }>;
+  identities: Map<string, { providers: Map<string, Set<string>>; emailHashes: Set<string> }>;
 } {
-  const identities = new Map<string, { providers: Map<string, string>; emailHashes: Set<string> }>();
+  const identities = new Map<string, { providers: Map<string, Set<string>>; emailHashes: Set<string> }>();
   let n = 0;
   const store: OidcIdentityStore & { identities: typeof identities } = {
     identities,
     async findByProvider(provider, subjectHash) {
       for (const [id, record] of identities) {
-        if (record.providers.get(provider) === subjectHash) return { id };
+        if (record.providers.get(provider)?.has(subjectHash)) return { id };
       }
       return null;
     },
@@ -257,11 +248,13 @@ function makeFakeStore(): OidcIdentityStore & {
       const record = identities.get(identityId);
       if (!record) throw new Error("no such identity");
       for (const [id, other] of identities) {
-        if (id !== identityId && other.providers.get(provider) === subjectHash) {
+        if (id !== identityId && other.providers.get(provider)?.has(subjectHash)) {
           throw Object.assign(new Error("already linked"), { code: "ALREADY_LINKED" });
         }
       }
-      record.providers.set(provider, subjectHash);
+      const subjects = record.providers.get(provider) ?? new Set<string>();
+      subjects.add(subjectHash);
+      record.providers.set(provider, subjects);
     },
     async recordEmailHash(identityId, emailHash) {
       identities.get(identityId)?.emailHashes.add(emailHash);
@@ -290,12 +283,12 @@ function makeFakeStore(): OidcIdentityStore & {
   check("collision did not steal the first identity's link",
     (await store.findByProvider("google", subject))?.id === created.identityId);
 
-  // Link-while-signed-in: current identity links Apple.
-  const linked = await resolveOidcLogin({ provider: "apple", subjectHash: providerSubjectHash(APPLE_ISSUER, "apple-sub-1"), display: null, currentIdentityId: created.identityId }, store);
+  // Link-while-signed-in: current identity links a second Google account.
+  const linked = await resolveOidcLogin({ provider: "google", subjectHash: providerSubjectHash(GOOGLE_ISSUER, "google-sub-2"), display: null, currentIdentityId: created.identityId }, store);
   check("link-while-signed-in links to the SAME identity", linked.action === "linked" && linked.identityId === created.identityId);
 
   // Same provider again while signed in -> already-linked.
-  const already = await resolveOidcLogin({ provider: "apple", subjectHash: providerSubjectHash(APPLE_ISSUER, "apple-sub-1"), display: null, currentIdentityId: created.identityId }, store);
+  const already = await resolveOidcLogin({ provider: "google", subjectHash: providerSubjectHash(GOOGLE_ISSUER, "google-sub-2"), display: null, currentIdentityId: created.identityId }, store);
   check("re-linking the same provider is already-linked", already.action === "already-linked" && already.identityId === created.identityId);
 
   // Provider linked to a DIFFERENT identity -> provider-taken, no steal.
@@ -314,37 +307,7 @@ function makeFakeStore(): OidcIdentityStore & {
   check("ALREADY_LINKED race maps to provider-taken", race.action === "provider-taken");
 }
 
-// --- 8. Apple client_secret JWT ----------------------------------------------
-{
-  const { publicKey: ecPublic, privateKey: ecPrivate } = await generateKeyPair("ES256", { extractable: true });
-  const { exportPKCS8 } = await import("jose");
-  const pem = await exportPKCS8(ecPrivate);
-  process.env.APPLE_CLIENT_ID = "com.spiralid.signin";
-  process.env.APPLE_TEAM_ID = "TEAMID1234";
-  process.env.APPLE_KEY_ID = "KEYID12345";
-  process.env.APPLE_PRIVATE_KEY = pem.replace(/\n/g, "\\n"); // env-style escaped newlines
-  check("apple configured once all four vars are set", getProviderStatus("apple").configured === true);
-  const clientSecret = await makeAppleClientSecret();
-  const { payload, protectedHeader } = await jwtVerify(clientSecret, ecPublic, {
-    issuer: "TEAMID1234",
-    audience: "https://appleid.apple.com",
-    algorithms: ["ES256"],
-  });
-  check("Apple client_secret is a valid ES256 JWT (iss=team, sub=client, aud=appleid)",
-    protectedHeader.alg === "ES256" && protectedHeader.kid === "KEYID12345" &&
-    payload.iss === "TEAMID1234" && payload.sub === "com.spiralid.signin");
-  delete process.env.APPLE_PRIVATE_KEY;
-  let threw = false;
-  try {
-    await makeAppleClientSecret();
-  } catch {
-    threw = true;
-  }
-  check("makeAppleClientSecret fails closed without env", threw);
-  check("apple unconfigured again without the key", getProviderStatus("apple").configured === false);
-}
-
-// --- 9. Identity session token round-trip -------------------------------------
+// --- 8. Identity session token round-trip -------------------------------------
 {
   const token = await signSessionToken({
     address: "",

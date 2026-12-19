@@ -741,7 +741,7 @@ export async function verifyRegistration(
   }
   if (fmt !== "none" && fmt !== "packed") {
     // We accept only self-attestation-free ("none") and packed
-    // self-attestation. Anything else (android-key, TPM, Apple, …)
+    // self-attestation. Anything else (android-key, TPM, …)
     // would need certificate-chain verification we do not implement —
     // rejecting it is safer than trusting it unchecked.
     throw new PasskeyError("UNSUPPORTED_ATTESTATION", `Attestation format "${String(fmt)}" is not supported`);

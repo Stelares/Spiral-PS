@@ -94,3 +94,14 @@ things the law requires that the text does not provide.
 9. Read the ZK sections against ZK-DESIGN.md (commitments, nullifiers,
    local-ceremony caveat) for accuracy.
 10. Sign off, then publish with a new "Last updated" date.
+
+## Update 2026-12-19 (Front 6 — docs audit)
+
+- The drafts (`legal/privacy-draft-2026-12-17.md`,
+  `legal/terms-draft-2026-12-17.md`) are STILL unpublished and STILL
+  need a lawyer — nothing changed on that front.
+- L4: the Postgres provider is now confirmed as Neon (publicly trusted
+  certificate, no extra CA needed) — the "[TO CONFIRM]" for the provider
+  name can be filled as Neon; the sub-processor list still needs the
+  lawyer.
+- Live `/privacy` and `/terms` are still the 2026-12-15 versions.

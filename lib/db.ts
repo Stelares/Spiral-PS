@@ -301,6 +301,31 @@ ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAUL
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_known BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_fresh BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS v2_trust_shadow_created_idx ON v2_trust_shadow (created_at);
+-- Spiral Shield audit log (Front 3, 2026-12-19): one row per
+-- evaluateShield call on a real guarded action, append-only — rows
+-- are never updated or deleted by the code. Privacy: NO wallet,
+-- pass id or Discord user id in plaintext — the applicant is only
+-- the scoped SHA-256 shieldApplicantHash(guildId, userId) (see
+-- lib/shield.ts); guild_id is plaintext because the log is reviewed
+-- per guild and a server id is not a person. The table doubles as
+-- the velocity counter source (shieldAttemptCounts counts rows in
+-- the last hour/day), so no second counter table is needed.
+CREATE TABLE IF NOT EXISTS v2_shield_decisions (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  applicant_hash TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  value_tier TEXT NOT NULL,
+  method TEXT NOT NULL,
+  seal TEXT NOT NULL,
+  legacy_score DOUBLE PRECISION NOT NULL,
+  rules_version TEXT NOT NULL,
+  decided_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS v2_shield_decisions_guild_time_idx ON v2_shield_decisions (guild_id, decided_at);
+CREATE INDEX IF NOT EXISTS v2_shield_decisions_applicant_time_idx ON v2_shield_decisions (applicant_hash, decided_at);
 CREATE TABLE IF NOT EXISTS v2_zk_commitments (
   commitment TEXT PRIMARY KEY,
   pass_hash TEXT NOT NULL,

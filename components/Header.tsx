@@ -32,7 +32,7 @@ interface HeaderSession {
  * Logged out: public nav + "Sign In" and "Create Account" links and the
  * "Get Verified" CTA. Get Verified is the humanity flow (wallet);
  * Sign In / Create Account is the identity flow (passkey, Google,
- * Apple, wallet) — the two are separate on purpose.
+ * wallet) — the two are separate on purpose.
  * Logged in: Dashboard highlighted, masked wallet chip and Sign Out.
  * On /dashboard the header stays slim (brand + public links) because the
  * dashboard sidebar carries wallet, sections and Sign Out.

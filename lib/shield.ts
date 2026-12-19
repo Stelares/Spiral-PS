@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
+
 /**
  * Spiral Shield — configurable eligibility rules engine (PURE).
  *
@@ -298,4 +301,142 @@ export function evaluateShield(
     decidedAt: now.toISOString(),
   };
   return { decision, reason, detail, audit };
+}
+
+/* ---------------- audit log (persistence adapter) ----------------
+ *
+ * evaluateShield above stays pure — this section is the only part
+ * that touches a database. The caller passes its pool (or null when
+ * there is no DB); every function here is best-effort and never
+ * throws, so a dead audit store can never fail the guarded action.
+ *
+ * Table: v2_shield_decisions (additive, CREATE TABLE IF NOT EXISTS
+ * in lib/db.ts). One row per evaluation, append-only — rows are
+ * never updated or deleted by this module.
+ *
+ * Privacy (deliberate, minimal):
+ *  - NO wallet address, NO pass id, NO Discord user id in
+ *    plaintext. The applicant is stored only as
+ *    shieldApplicantHash(guildId, userId) — a scoped SHA-256, so
+ *    repeat attempts by the same applicant in the same guild can
+ *    still be counted (the velocity inputs) without the table
+ *    identifying anyone on its own. The same hash in another guild
+ *    differs (guildId is in the scope), so rows cannot be joined
+ *    across servers either.
+ *  - guild_id IS stored in plaintext: the audit log is reviewed
+ *    per guild (an admin asks "what did Shield decide here?"), and
+ *    a server id identifies a community, not a person.
+ *  - `detail` is the same human-readable reason the applicant or
+ *    an admin sees — it carries counts and scores, never identity.
+ *  - The table doubles as the velocity counter source (see
+ *    shieldAttemptCounts): attempts are evaluations of the guarded
+ *    action, counted from the log itself, so no second counter
+ *    table or new personal-data store is needed. Counts start at
+ *    zero and accumulate from the first wired evaluation.
+ */
+
+export const SHIELD_AUDIT_VERSION = "shield-audit-v1" as const;
+
+/** Scoped applicant hash for the audit log: stable per (guild,
+ *  user), unlinkable across guilds, never the raw Discord id. */
+export function shieldApplicantHash(guildId: string, userId: string): string {
+  return createHash("sha256").update(`shield-applicant-v1:${guildId}:${userId}`).digest("hex");
+}
+
+/**
+ * Appends one audit row. Returns false when there is no DB or the
+ * insert failed (the caller logs it); never throws.
+ */
+export async function recordShieldDecision(
+  db: Pool | null,
+  entry: ShieldAuditEntry,
+  applicantHash: string,
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await db.query(
+      `INSERT INTO v2_shield_decisions
+         (guild_id, applicant_hash, decision, reason, detail, value_tier,
+          method, seal, legacy_score, rules_version, decided_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        entry.guildId,
+        applicantHash,
+        entry.decision,
+        entry.reason,
+        entry.detail,
+        entry.valueTier,
+        entry.method,
+        entry.seal,
+        entry.legacyScore,
+        entry.rulesVersion,
+        entry.decidedAt,
+      ],
+    );
+    return true;
+  } catch (error) {
+    console.warn(
+      "[shield] audit insert failed (non-fatal)",
+      error instanceof Error ? error.message : error,
+    );
+    return false;
+  }
+}
+
+export interface ShieldAttemptCounts {
+  /** Evaluations for this applicant in this guild in the last hour. */
+  applicantHour: number;
+  /** Evaluations in this guild in the last hour. */
+  guildHour: number;
+  /** Evaluations in this guild in the last 24 hours. */
+  guildDay: number;
+}
+
+const ZERO_COUNTS: ShieldAttemptCounts = { applicantHour: 0, guildHour: 0, guildDay: 0 };
+
+/**
+ * Velocity counters read from the audit log itself: how many Shield
+ * evaluations happened for this applicant / guild in the last hour
+ * and day. The current attempt is not counted yet (its row is
+ * written after the evaluation). Returns zeros when there is no DB
+ * or the query fails — the engine then decides without velocity
+ * signal rather than blocking the action. Never throws. `now` is
+ * injectable for tests.
+ */
+export async function shieldAttemptCounts(
+  db: Pool | null,
+  guildId: string,
+  applicantHash: string,
+  now = new Date(),
+): Promise<ShieldAttemptCounts> {
+  if (!db) return { ...ZERO_COUNTS };
+  try {
+    const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+    const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const { rows } = await db.query<{
+      applicant_hour: string | number;
+      guild_hour: string | number;
+      guild_day: string | number;
+    }>(
+      `SELECT
+         count(*) FILTER (WHERE applicant_hash = $2 AND decided_at >= $3)::int AS applicant_hour,
+         count(*) FILTER (WHERE decided_at >= $3)::int AS guild_hour,
+         count(*) FILTER (WHERE decided_at >= $4)::int AS guild_day
+       FROM v2_shield_decisions WHERE guild_id = $1`,
+      [guildId, applicantHash, hourAgo, dayAgo],
+    );
+    const row = rows[0];
+    if (!row) return { ...ZERO_COUNTS };
+    return {
+      applicantHour: Number(row.applicant_hour ?? 0) || 0,
+      guildHour: Number(row.guild_hour ?? 0) || 0,
+      guildDay: Number(row.guild_day ?? 0) || 0,
+    };
+  } catch (error) {
+    console.warn(
+      "[shield] attempt counts failed (non-fatal, zeros)",
+      error instanceof Error ? error.message : error,
+    );
+    return { ...ZERO_COUNTS };
+  }
 }

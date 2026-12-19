@@ -5,11 +5,11 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
 
 ## What the big techs use
 
-- **In transit — TLS 1.3 everywhere** (Google, Apple, Meta, Microsoft,
+- **In transit — TLS 1.3 everywhere** (Google, Meta, Microsoft,
   Stripe): authenticated encryption with forward secrecy on every
   connection, HSTS so browsers never fall back to plain HTTP.
 - **At rest — AES-256 in an authenticated mode** (AES-256-GCM/XTS) for
-  stored data, the baseline across Google Cloud, Azure, AWS and Apple
+  stored data, the baseline across Google Cloud, Azure and AWS
   platforms. Authenticated modes detect tampering, not just hide content.
 - **Envelope encryption with KMS/HSM**: data is encrypted with a per-object
   data-encryption key (DEK); the DEK is wrapped by a key-encryption key
@@ -18,11 +18,10 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   instead of re-encrypting data, and a leaked DEK exposes little.
 - **End-to-end encryption** where the product is messaging: WhatsApp and
   Signal use the Signal Protocol (X3DH + Double Ratchet, AES-256 + HMAC),
-  so the server only relays ciphertext. Apple applies the same idea to
-  iMessage and Advanced Data Protection for iCloud.
+  so the server only relays ciphertext.
 - **Passwords** are never stored reversibly: Argon2id/bcrypt hashing where
   passwords exist at all, increasingly replaced by **passkeys/WebAuthn**
-  (Apple, Google, Microsoft) — phishing-resistant public-key sign-in.
+  (Google, Microsoft) — phishing-resistant public-key sign-in.
 - **Zero trust + minimization**: verify every request, least-privilege
   access, collect the minimum data, and prefer designs where the server
   learns as little as possible — the same spirit as zero-knowledge proofs,
@@ -38,7 +37,11 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
 - **No passwords at all**: sign-in is a wallet signature over a one-time,
   10-minute nonce with domain and statement in the message. Nothing to
   hash, nothing to phish, seed phrases never requested, no transactions or
-  token approvals — ever.
+  token approvals — ever. Since 2026-12-18 there are also Google sign-in
+  and passkeys/WebAuthn as login methods (see `AUTH-FUNCTIONAL.md`) —
+  passkeys are phishing-resistant public-key sign-in, still no passwords.
+  Social/passkey login proves access, never humanity, and never grants a
+  seal by itself.
 - **Envelope encryption at rest (AES-256-GCM)** for sensitive fields —
   today the sign-in nonce: a fresh random DEK per value, wrapped by a KEK
   derived with HKDF from `SPIRALID_ENCRYPTION_KEY` (preferred) or
@@ -57,7 +60,9 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   are ignored (tested). Nonce consumption is atomic, replay is rejected
   (tested), signatures from another wallet are rejected (tested).
 - **Sessions**: signed JWT in an http-only, Secure, SameSite=Lax cookie,
-  7-day expiry. Logout clears the cookie and revokes the token
+  30-day expiry with rotation every 7 days (changed 2026-12-17/18; was
+  7 days — sessions issued before the change still expire in 7 days).
+  Logout clears the cookie and revokes the token
   server-side: each token carries a `jti`, and logout stores its hash in
   the additive `v2_revoked_sessions` denylist, so a copied cookie stops
   working immediately (tested). Tokens issued before revocation existed
@@ -102,19 +107,27 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   documented here so it isn't forgotten.
 - **E2EE**: there is no user-to-user messaging to encrypt end-to-end. If a
   messaging or private-data feature appears, Signal Protocol is the model.
-- **Real zero-knowledge proofs**: ZK is part of the Spiral ID design and
-  presented as available in Docs, but the current score is an on-chain
-  activity signal computed on the server — not a ZK proof by itself. The
-  Trust page and Docs say this plainly. A real ZK circuit for the score is
-  the flagship future work.
-- **Passkeys/WebAuthn**: wallet signatures already give phishing-resistant
-  sign-in for our users; passkeys become relevant if a non-wallet account
-  type is ever added.
+- **Real zero-knowledge proofs**: LIVE since 2026-12-17 — Groth16 proofs
+  of the Verified Human seal with a per-audience nullifier (see
+  `ZK-DESIGN.md`); the score itself is still an on-chain activity signal
+  computed on the server, not a ZK proof by itself, and the Trust page
+  and Docs say so plainly. Remaining: a multi-party ceremony (the
+  current setup is a single-operator local ceremony, stated honestly)
+  and, as research, on-chain activity inside the circuit.
+- **Passkeys/WebAuthn**: IMPLEMENTED and live since 2026-12-18
+  (`lib/passkey.ts`, `AUTH-FUNCTIONAL.md`) — passkeys are a login
+  method for wallet-free accounts (Google sign-in too); they prove
+  access, never humanity. Remaining: the real-device browser ceremony
+  test (fake-authenticator tests only so far).
 - **Shared rate-limit store**: done in the 2026-12-15 security phase
   (Redis → Postgres → memory; see below).
-- **Database TLS certificate verification**: strict mode is implemented
-  behind `SPIRALID_DB_TLS_VERIFY=1` (+ optional provider CA); enabling
-  it after a preview proof is the remaining step (see below).
+- **Database TLS certificate verification**: DONE — strict mode
+  (`rejectUnauthorized: true`) is the code default for every
+  non-localhost database since the 2026-12-18 audit fix (P1-3);
+  `SPIRALID_DB_TLS_VERIFY=1` is now redundant (kept accepted, ignored).
+  The provider CA comes from `SPIRALID_DB_CA_CERT` when the provider's
+  cert is not system-trusted — Neon's cert is publicly trusted, so no
+  extra CA is needed there.
 - **Dependency audit**: `bun audit` was blocked by the registry (403) and
   npm has no lockfile here; versions are current (Next 16.5.1, React
   19.3.1). Re-run audit in CI once the GitHub repo is synced.
@@ -128,8 +141,12 @@ The score is computed only on the server (`lib/score.ts`) from public
 on-chain activity — transaction count (nonce) and native-balance presence —
 read through public RPC fallbacks with short timeouts, no paid keys.
 Total 0–100 points, exposed as 0–1 for API compatibility; the Verified
-Human seal requires 50 points (0.5). It is an activity signal, not a
-zero-knowledge proof by itself.
+Human seal requires 50 points (0.5) **plus, since 2026-12-18 (bar A,
+`lib/verification.ts`), a fresh human check (Turnstile, valid 30 days)
+and a wallet whose first activity is 90+ days old** — legacy seals
+verified before 2026-12-19 keep the seal while the score is fresh
+(grandfathering; the human check is required at the next 90-day
+revalidation). It is an activity signal, not a zero-knowledge proof by itself.
 
 Per-network activity points use diminishing returns,
 `cap * (1 - exp(-txCount / scale))`:
@@ -210,14 +227,15 @@ against today, and where each is handled:
 - **RPC outages/manipulation** — multiple public fallbacks per network,
   partial reads never lower a stored score, results cached briefly.
 
-Next phase, in order: dedicated `SPIRALID_ENCRYPTION_KEY` /
-`SPIRALID_API_KEY_PEPPER` values with a rotation schedule; KMS/HSM for the
-key-encryption key; shared rate-limit store (Redis) and database TLS CA
-pinning; monitoring/alerts on auth failures, RPC health and API-key abuse;
-then, once there are real users, an external audit and a bug-bounty
-program. Known risks are recorded here rather than hidden: in-memory rate
-limits are per-instance, activity-based scoring can be bought, and
-dependency audit needs CI once the GitHub repo is synced.
+Next phase, in order: KMS/HSM for the key-encryption key (the dedicated
+`SPIRALID_ENCRYPTION_KEY` / `SPIRALID_API_KEY_PEPPER` values are already
+set, 2026-12-15 autonomy round); monitoring/alerts on auth failures, RPC
+health and API-key abuse; then, once there are real users, an external
+audit and a bug-bounty program. Already done since this list was written:
+shared rate-limit store (Redis → Postgres → memory) and verified database
+TLS by default. Known risks are recorded here rather than hidden:
+activity-based scoring can be bought, and dependency audit needs CI once
+the GitHub repo is synced.
 
 ## Audit log (continued)
 
@@ -392,15 +410,17 @@ Done autonomously, no manual step left for the dedicated keys:
 
 ## Security round (2026-12-17) — rotation + real ZK
 
-- **SESSION_SECRET rotated** (pre-rebuild value → fresh 48-byte random, Vercel Production+Preview+Development, old value never read). Old sessions invalidated; users sign in again. Nonces/API keys/credentials unaffected (dedicated keys already primary). `SPIRAL_ID_SECRET` legacy fallback NEUTRALIZED 2026-12-17: removed as a session secret in `lib/session.ts` — it can no longer mint or validate sessions even if the env var still exists; it remains only as a decrypt/verify candidate for pre-rebuild artifacts in `lib/crypto.ts`, `lib/api-keys.ts`, `lib/credential.ts`. Rotation via API was impossible (no reviewed MCP permission for env vars); to finish, delete the env var in the Vercel dashboard (Settings → Environment Variables → `SPIRAL_ID_SECRET` → delete), then redeploy.
+- **SESSION_SECRET rotated** (pre-rebuild value → fresh 48-byte random, Vercel Production+Preview+Development, old value never read). Old sessions invalidated; users sign in again. Nonces/API keys/credentials unaffected (dedicated keys already primary). `SPIRAL_ID_SECRET` legacy fallback NEUTRALIZED 2026-12-17: removed as a session secret in `lib/session.ts` — it can no longer mint or validate sessions even if the env var still exists; it remains only as a decrypt/verify candidate for pre-rebuild artifacts in `lib/crypto.ts`, `lib/api-keys.ts`, `lib/credential.ts`. Rotation via API was impossible (no reviewed MCP permission for env vars); to finish, delete the env var in the Vercel dashboard (Settings → Environment Variables → `SPIRAL_ID_SECRET` → delete), then redeploy. **Update 2026-12-19: done — `SPIRAL_ID_SECRET` was deleted from Vercel on 2026-12-17 and confirmed absent from the env-var list; later deployments already reflect the deletion.**
 - **DB TLS verify already on**: `SPIRALID_DB_TLS_VERIFY=1` confirmed in production env vars.
 - **Test-row cleanup — script ready, NOT run**: `scripts/cleanup-test-rows.sql`. No database access from here without reading the `DATABASE_URL` secret, and a fresh real user is indistinguishable from a test wallet (private, handle-less, score 0). The script deletes only expired rows and lists candidates for human confirmation.
 - **Real ZK implemented**: see ZK-DESIGN.md. Groth16 circuit, local single-operator ceremony (documented caveat), commitment registry + nullifier anti-replay, browser proving, offline verification. Tests 11/11.
 - **Legal review (internal, not professional)** and **audit/bug-bounty scope (prepared, not hired)**: see LEGAL-REVIEW-2026-12-17.md and SECURITY-AUDIT-SCOPE.md.
 
-## Stage 1 + Stage 2 (2026-12-18, local only — credential/API security & bot firewall)
+## Stage 1 + Stage 2 (2026-12-18 — credential/API security & bot firewall; PUBLISHED)
 
-Local code changes, NOT deployed. Full test record:
+**Published to production 2026-12-18 ~15:34 -03** as steps 1–2 of the
+8-step implementation order (`dpl_8TemARsrUr3thTZkztXZRqN8E4UM`).
+Full test record:
 `scripts/test-stage1-stage2.ts` (**30/30**).
 
 **Stage 1 — credential & API security (gaps found by audit, fixed):**
@@ -417,9 +437,11 @@ Local code changes, NOT deployed. Full test record:
 
 **Verified in this round:** `test-stage1-stage2` 30/30, `test-connect-e2e` 47/47, `test-connect` 53, `test-credential` 9/9, `test-stripe` 13/13, `test-discord` 32/32, `test-p1p2-fixes` 37/37, `test-wallet-sign` 8/8, `test-social` 76/76, `test-trust-engine` 67/67, `tsc --noEmit` clean on all changed files, `eslint` clean on all 22 changed/new files, `next build` exit 0. Pre-existing tsc noise untouched: 2 errors in `scripts/test-connect.ts:225` (literal-type comparison, file not touched here) and `TS6053` for deleted `scripts/bench-zk-tmp.ts`.
 
-## P1/P2 fixes (2026-12-18, local only — audit 2026-12-18)
+## P1/P2 fixes (2026-12-18 — audit 2026-12-18 §3 (P1-1..P1-7) + §4 (P2-1,2,4,5,6,7,8,9,12); PUBLISHED)
 
-Local code changes for the 2026-12-18 audit, NOT deployed. Full
+**Published to production 2026-12-18 ~06:44 -03** with the roadmap
+package (`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`). Local code changes for
+the 2026-12-18 audit. Full
 record: `ROADMAP-PROGRESS.md` ("P1/P2 fixes (local)").
 
 - **P1-3 DB TLS:** verified TLS is now the code default (`lib/db.ts`
@@ -436,8 +458,9 @@ record: `ROADMAP-PROGRESS.md` ("P1/P2 fixes (local)").
   everywhere, gated by `SPIRALID_LEGACY_SECRETS`, removal date
   2027-06-18. Credentials now FAIL CLOSED in production without a
   dedicated `SPIRALID_CREDENTIAL_SIGNING_KEY` (no `SESSION_SECRET`
-  fallback for signing). **Still to verify in Vercel: the env var
-  is deleted, and the dedicated credential key is actually set.**
+  fallback for signing). **Verified in production 2026-12-18:
+  `SPIRALID_CREDENTIAL_SIGNING_KEY` is set (Production + Preview)
+  and `SPIRAL_ID_SECRET` is absent.**
 - **P1-6 Stripe:** webhook returns 500 on fulfillment failure (Stripe
   retries; upsert is idempotent). Claim requires `guild_id` metadata
   match when the order already carries one, is rate-limited, and is

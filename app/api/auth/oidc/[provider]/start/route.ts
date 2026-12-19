@@ -16,7 +16,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/auth/oidc/[provider]/start — begins a Google/Apple sign-in.
+ * GET /api/auth/oidc/[provider]/start — begins a Google sign-in.
  *
  * Unconfigured provider (no env vars): 501 with the setup info, never
  * a fake login. Configured: creates a signed state+nonce cookie

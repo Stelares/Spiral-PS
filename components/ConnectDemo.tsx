@@ -17,11 +17,6 @@ import { useState } from "react";
  *   consents, and the callback page exchanges the code for tokens
  *   and shows the verified ID-token claims. No wallet address and
  *   no exact score is ever shown.
- *
- * Sign in with Apple was removed from the demo on 2026-12-18 (Dev
- * decision: no budget for Apple's paid Developer Program). The
- * Apple OIDC integration code in lib/oidc.ts is preserved untouched
- * for future activation — only the button was removed here.
  */
 
 const DEMO_CLIENT_ID = "spiral-demo";

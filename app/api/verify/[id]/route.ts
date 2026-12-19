@@ -58,7 +58,13 @@ export async function GET(request: Request, { params }: Props) {
   let authenticated = false;
   if (presented) {
     // Bound key-guessing attempts per IP before any database lookup.
-    if (!(await rateLimit(clientKey(request, "public-verify-auth"), 300, 60_000))) {
+    // The bound must not sit below the documented keyed limit
+    // (600/min): it runs on every keyed request, so a lower value
+    // would cap legitimate keyed traffic instead of just guessing.
+    // Guessing a 256-bit key is infeasible at any such bound; the
+    // real protection is key entropy + the per-key limit + the
+    // abuse-strike escalation on repeated bad keys below.
+    if (!(await rateLimit(clientKey(request, "public-verify-auth"), API_KEY_RATE_LIMIT, 60_000))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     if (hasApiKey(request)) {

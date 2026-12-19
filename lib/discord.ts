@@ -826,6 +826,133 @@ export async function getFreshPassScore(
   return { ...stored, fresh: false, scoreUpdatedAt };
 }
 
+/**
+ * Spiral Shield — SHADOW MODE wiring for /verify (Front 3,
+ * 2026-12-19). Evaluates evaluateShield for one linked-wallet
+ * /verify attempt with REAL counters, persists the audit row, and
+ * logs one structured line — and changes NOTHING about the grant:
+ * V1 (score bar + free cap + revocation, decided by the caller)
+ * stays the only decision. The result is observed, never applied.
+ *
+ * Why shadow, not enforcement: there is no admin review surface
+ * yet (a `review` has nowhere to land — no queue, no approve
+ * button), and Shield's thresholds have never been calibrated on
+ * real /verify traffic. Shadow accumulates the audit rows first;
+ * turning a `review`/`deny` into a held or blocked grant is a
+ * product decision for Dev after calibration.
+ *
+ * Counters (all real, no invented values):
+ *  - grantsThisMonth / alreadyGrantedThisMonth — lib/plans.ts
+ *    (monthlyVerifiedCount / alreadyGrantedThisMonth, same source
+ *    the free-cap check uses).
+ *  - monthlyGrantLimit — the guild's plan (Free: 100, paid: null).
+ *  - minLegacyScore — the guild's own /setup bar (config.minScore),
+ *    so Shield mirrors the V1 bar instead of imposing a second one.
+ *  - attemptsLastHour / guildAttemptsLastHour / guildAttemptsLastDay
+ *    — counted from the audit log itself (shieldAttemptCounts):
+ *    evaluations of this guarded action in the last hour/day.
+ *  - valueTier "low": a /verify role grant is community access
+ *    (<~US$ 10). There is no per-action tier config yet — a guild
+ *    running a high-value giveaway cannot raise the tier through
+ *    /verify today (follow-up: per-action tier on the guarded
+ *    route, not on the role grant).
+ *
+ * Applicant mapping from getFreshPassScore: the seal is the V1
+ * Verified Human state, the score is the fresh 0–100 value, and
+ * evidenceComplete / verificationFresh come from the read itself —
+ * an RPC-outage fallback (fresh:false) is incomplete/stale
+ * evidence, so Shield reviews it instead of allowing on a number
+ * nobody could re-read. A missing timestamp is stale (isScoreStale
+ * fails closed).
+ *
+ * Never throws and never returns a deny-by-default: any failure
+ * (DB down, counters unreadable, audit insert failed) degrades to
+ * "no row / zero counters" and the caller proceeds with V1 alone.
+ * Returns null only when the evaluation itself could not run.
+ */
+export async function evaluateShieldForVerify(input: {
+  guildId: string;
+  userId: string;
+  /** Fresh pass score, 0–1, as returned by getFreshPassScore. */
+  score: number;
+  isVerified: boolean;
+  fresh: boolean;
+  scoreUpdatedAt: string | null;
+  /** The guild's own /setup bar (0–100). */
+  minScore: number;
+}): Promise<import("./shield").ShieldResult | null> {
+  try {
+    const { evaluateShield, recordShieldDecision, shieldAttemptCounts, shieldApplicantHash, DEFAULT_SHIELD_RULES } =
+      await import("./shield");
+    const plans = await import("./plans");
+    const db = getDb();
+    const applicantHash = shieldApplicantHash(input.guildId, input.userId);
+    const [counts, grantsThisMonth, alreadyGranted, guildPlan] = await Promise.all([
+      shieldAttemptCounts(db, input.guildId, applicantHash).catch(() => ({
+        applicantHour: 0,
+        guildHour: 0,
+        guildDay: 0,
+      })),
+      plans.monthlyVerifiedCount(input.guildId).catch(() => 0),
+      plans.alreadyGrantedThisMonth(input.guildId, input.userId).catch(() => false),
+      plans.getGuildPlan(input.guildId).catch(() => ({ guildId: input.guildId, plan: "free" as const, endsAt: null })),
+    ]);
+    const result = evaluateShield(
+      {
+        legacyScore: Math.round((input.score ?? 0) * 100),
+        seal: input.isVerified ? "verified-human" : "none",
+        method: "wallet",
+        evidenceComplete: input.fresh,
+        verificationFresh: !isScoreStale(input.scoreUpdatedAt),
+      },
+      {
+        valueTier: "low",
+        guildId: input.guildId,
+        grantsThisMonth,
+        alreadyGrantedThisMonth: alreadyGranted,
+        attemptsLastHour: counts.applicantHour,
+        guildAttemptsLastHour: counts.guildHour,
+        guildAttemptsLastDay: counts.guildDay,
+      },
+      {
+        ...DEFAULT_SHIELD_RULES,
+        minLegacyScore: input.minScore,
+        monthlyGrantLimit: plans.PLANS[guildPlan.plan].monthlyLimit,
+      },
+    );
+    // Audit: append-only row (best-effort) + one structured log
+    // line for the log monitor. No Discord user id, no wallet, no
+    // pass id in either — only the scoped applicant hash.
+    if (db) {
+      await recordShieldDecision(db, result.audit, applicantHash).catch(() => null);
+    }
+    console.info(
+      JSON.stringify({
+        event: "shield.decision",
+        decision: result.decision,
+        reason: result.reason,
+        guildId: input.guildId,
+        valueTier: result.audit.valueTier,
+        method: result.audit.method,
+        seal: result.audit.seal,
+        legacyScore: result.audit.legacyScore,
+        rulesVersion: result.audit.rulesVersion,
+        applicantHash: applicantHash.slice(0, 16),
+        shadow: true,
+        decidedAt: result.audit.decidedAt,
+      }),
+    );
+    return result;
+  } catch (error) {
+    // Shadow must never fail /verify: log and let V1 decide alone.
+    console.warn(
+      "[shield] evaluateShieldForVerify failed (non-fatal, V1 decides alone)",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+}
+
 /** Stored social pass score (points 0-40 as 0-0.40). `isVerified` is
  *  always false for social passes: they never earn the Verified
  *  Human seal. `sealed` is the Community Verified bar (28). */

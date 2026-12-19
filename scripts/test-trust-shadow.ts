@@ -173,6 +173,51 @@ const failAge = await lookupWalletAgeDays("0x00000000000000000000000000000000000
 });
 check("stubbed chain: RPC failure returns null (never throws)", failAge === null);
 
+// --- 6b. Cache rule: only a COMPLETED search is cached (2026-12-19) ---
+// A timeout / RPC failure returns null but must NOT pin the wallet as
+// "age unknown" for 24 h — the next verify must re-probe. A completed
+// search that found no activity (definitive null) is a fact and stays
+// cached. Fresh addresses so no earlier check's cache entry interferes
+// (earlier checks above all use noCache: true).
+const slowProbe = {
+  latestBlock: async () => 1_000_000n,
+  nonceAt: async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    return 3;
+  },
+  blockTimestamp: async () => 1_700_000_000,
+};
+const timedOut = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a1", {
+  probe: slowProbe,
+  timeoutMs: 50,
+});
+check("cache: timed-out lookup returns null", timedOut === null);
+const afterTimeout = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a1", {
+  probe: stubProbe,
+  timeoutMs: 5_000,
+});
+check("cache: timed-out null is NOT cached — next verify re-probes and finds the age", afterTimeout === expectedAge, `age=${afterTimeout} expected=${expectedAge}`);
+const failedOnce = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a2", {
+  probe: failingProbe,
+  timeoutMs: 5_000,
+});
+check("cache: RPC-failure lookup returns null", failedOnce === null);
+const afterFail = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a2", {
+  probe: stubProbe,
+  timeoutMs: 5_000,
+});
+check("cache: RPC-failure null is NOT cached — next verify re-probes and finds the age", afterFail === expectedAge, `age=${afterFail} expected=${expectedAge}`);
+const neverOnce = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a3", {
+  probe: neverSentProbe,
+  timeoutMs: 5_000,
+});
+check("cache: never-sent lookup returns null", neverOnce === null);
+const neverAgain = await lookupWalletAgeDays("0x00000000000000000000000000000000000000a3", {
+  probe: stubProbe,
+  timeoutMs: 5_000,
+});
+check("cache: definitive null (never sent) STAYS cached — re-probe does not resurrect an age", neverAgain === null);
+
 // --- 7. Multi-chain wallet age (stubbed chains, no network) ---
 check(
   "multi-chain covers 5 EVM chains",
@@ -214,6 +259,40 @@ const multiAllFail = await lookupWalletAgeDaysMultiChain("0x00000000000000000000
   noCache: true,
 });
 check("multi-chain: every chain failing returns null (never throws)", multiAllFail === null);
+
+// --- 7b. Multi-chain cache rule: only a fully completed observation is cached ---
+// Same rule as §6b, on the combined result (the shadow path uses
+// multi-chain by default). If any chain timed out / failed, the
+// combined null is a lower bound, not a fact — the next verify
+// re-probes instead of reusing it for 24 h.
+const slowMultiProbe = () => ({
+  latestBlock: async () => 1_000_000n,
+  nonceAt: async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    return 2;
+  },
+  blockTimestamp: async (b: bigint) => Number(1_700_000_000n + b * 12n),
+});
+const multiTimedOut = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000a4", {
+  probeForChain: () => slowMultiProbe(),
+  timeoutMsPerChain: 50,
+});
+check("cache: multi-chain all-timeout returns null", multiTimedOut === null);
+const multiAfterTimeout = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000a4", {
+  probeForChain: (id) => (id === "polygon" ? multiProbe(100_000n) : multiProbe(null)),
+  timeoutMsPerChain: 5_000,
+});
+check("cache: multi-chain timeout null is NOT cached — next verify re-probes and finds the age", multiAfterTimeout === expectedMultiAge, `age=${multiAfterTimeout} expected=${expectedMultiAge}`);
+const multiNeverOnce = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000a5", {
+  probeForChain: () => multiProbe(null),
+  timeoutMsPerChain: 5_000,
+});
+check("cache: multi-chain no-activity-anywhere returns null", multiNeverOnce === null);
+const multiNeverAgain = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000a5", {
+  probeForChain: (id) => (id === "polygon" ? multiProbe(100_000n) : multiProbe(null)),
+  timeoutMsPerChain: 5_000,
+});
+check("cache: multi-chain definitive null STAYS cached", multiNeverAgain === null);
 
 // --- 8. Source tracking (web vs Discord) ---
 check("shadow row defaults to source web", row.source === "web");

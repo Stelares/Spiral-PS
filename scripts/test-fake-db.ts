@@ -77,6 +77,19 @@ export class FakePool {
     { discordUserId: string; guildId: string; expiresAt: Date; usedAt: Date | null }
   >();
   discordGrants = new Map<string, { passId: string; grantedAt: Date }>();
+  shieldDecisions: {
+    guildId: string;
+    applicantHash: string;
+    decision: string;
+    reason: string;
+    detail: string;
+    valueTier: string;
+    method: string;
+    seal: string;
+    legacyScore: number;
+    rulesVersion: string;
+    decidedAt: Date;
+  }[] = [];
   passes = new Map<string, FakePass>();
   socialPasses = new Map<string, FakeSocialPass>();
   socialLinks = new Map<string, { socialPassId: string }>();
@@ -347,6 +360,53 @@ export class FakePool {
       const [guildId, userId, month] = p as [string, string, string];
       this.freeReservations.set(`${guildId}:${userId}:${month}`, { reservedAt: new Date() });
       return { rows: [], rowCount: 1 };
+    }
+
+    // --- Shield audit log (lib/shield.ts) ---------------------------------
+    // Append-only: one row per evaluation. The counts query reads the
+    // log itself (velocity inputs), with the same parameter order as
+    // the real SQL: guild, applicant hash, hour-ago, day-ago.
+    if (s.startsWith("INSERT INTO v2_shield_decisions")) {
+      const [
+        guildId,
+        applicantHash,
+        decision,
+        reason,
+        detail,
+        valueTier,
+        method,
+        seal,
+        legacyScore,
+        rulesVersion,
+        decidedAt,
+      ] = p as [string, string, string, string, string, string, string, string, number, string, string];
+      this.shieldDecisions.push({
+        guildId,
+        applicantHash,
+        decision,
+        reason,
+        detail,
+        valueTier,
+        method,
+        seal,
+        legacyScore,
+        rulesVersion,
+        decidedAt: new Date(decidedAt),
+      });
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.includes("FROM v2_shield_decisions") && s.includes("FILTER")) {
+      const [guildId, applicantHash, hourAgo, dayAgo] = p as [string, string, Date, Date];
+      const inGuild = this.shieldDecisions.filter((r) => r.guildId === guildId);
+      const applicantHour = inGuild.filter(
+        (r) => r.applicantHash === applicantHash && r.decidedAt >= hourAgo,
+      ).length;
+      const guildHour = inGuild.filter((r) => r.decidedAt >= hourAgo).length;
+      const guildDay = inGuild.filter((r) => r.decidedAt >= dayAgo).length;
+      return {
+        rows: [{ applicant_hour: applicantHour, guild_hour: guildHour, guild_day: guildDay } as T],
+        rowCount: 1,
+      };
     }
 
     // --- Discord guild config --------------------------------------------

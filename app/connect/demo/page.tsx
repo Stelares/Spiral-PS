@@ -13,9 +13,7 @@ export const metadata: Metadata = {
  * Spiral Connect demo page (dev/test only). The only interactive
  * elements are the exactly two buttons in ConnectDemo. "Continue
  * with Spiral ID" runs the real flow for the public demo client
- * `spiral-demo`; Google remains an integrator placeholder. (Apple
- * was removed 2026-12-18 — Dev decision, no budget for Apple's
- * paid Developer Program; the Apple OIDC code is preserved.)
+ * `spiral-demo`; Google remains an integrator placeholder.
  */
 export default function ConnectDemoPage() {
   return (

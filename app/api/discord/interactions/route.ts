@@ -72,6 +72,19 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
     // P1-7: fresh score, not the stored one — a stale stored score
     // (wallet sold/emptied since the last check) must not grant.
     const pass = await getFreshPassScore(link.passId);
+    // Spiral Shield (shadow): evaluate with real counters and
+    // persist the audit row. The result is OBSERVED, never applied
+    // — V1 below stays the only grant decision. Best-effort: the
+    // helper never throws, so a Shield failure cannot fail /verify.
+    await lib.evaluateShieldForVerify({
+      guildId,
+      userId,
+      score: pass?.score ?? 0,
+      isVerified: pass?.isVerified ?? false,
+      fresh: pass?.fresh ?? false,
+      scoreUpdatedAt: pass?.scoreUpdatedAt ?? null,
+      minScore: config.minScore,
+    });
     const scorePct = Math.round((pass?.score ?? 0) * 100);
     if (pass && meetsThreshold(pass.score, config.minScore)) {
       // P1: a revoked verification does not grant, even with a

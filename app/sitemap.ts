@@ -10,11 +10,11 @@ const ENTRIES: { url: string; priority: number }[] = [
   { url: "https://www.spiralid.com/pass", priority: 0.7 },
   { url: "https://www.spiralid.com/@demo", priority: 0.7 },
   { url: "https://www.spiralid.com/discord", priority: 0.7 },
-  // /giveaway is intentionally NOT listed: the page exists only
-  // locally in app/giveaway/page.tsx and 404s in production. Add the
-  // entry back (https://www.spiralid.com/giveaway) only when the page
-  // is published with Dev's approval — never list a route that does
-  // not serve in production.
+  // /giveaway IS listed (Dev decision, 2026-12-19): the page is
+  // live in production since 2026-12-18 (200 confirmed) and must
+  // be discoverable. /explorer stays OUT of the sitemap — no
+  // approval from Dev yet.
+  { url: "https://www.spiralid.com/giveaway", priority: 0.7 },
   { url: "https://www.spiralid.com/pricing", priority: 0.7 },
   { url: "https://support.spiralid.com/", priority: 0.7 },
   { url: "https://status.spiralid.com/", priority: 0.7 },

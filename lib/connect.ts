@@ -4,7 +4,7 @@ import { pairwisePseudonym } from "./credential";
 /**
  * Spiral Connect (Roadmap §3) — dev/test-only OAuth 2.0 / OpenID
  * Connect helpers. Pure functions + an in-memory store; NO production
- * wiring, NO external calls, NO Google/Apple providers (those belong
+ * wiring, NO external calls, NO Google provider (that belongs
  * to the integrator — see app/connect/demo and SPIRAL-CONNECT.md).
  *
  * Design invariants:

@@ -75,6 +75,10 @@ export default async function HomePage() {
             <h1>
               Prove you&apos;re <span className="accent">human.</span>
             </h1>
+            {/* Proposed positioning tagline (2026-12-19, awaiting Dev's
+                approval — NOT a decided rebrand): the H1 and the
+                "Prove you're human." line stay exactly as they are. */}
+            <p className="hero-tagline">The Trust Layer for the Internet</p>
             <p className="lead">
               AI made fake people free. Spiral ID makes them{" "}
               <strong>expensive</strong>: one signature, your real on-chain

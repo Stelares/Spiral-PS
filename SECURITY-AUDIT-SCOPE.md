@@ -20,6 +20,15 @@
   (`lib/zk-prove.ts`), verification (`lib/zk.ts`,
   `POST /api/zk/verify`), offline verification via
   `/.well-known/zk-vkey.json`.
+- **Functional auth (live since 2026-12-18):** Google OIDC +
+  passkeys/WebAuthn + recovery codes (`lib/auth-identity.ts`,
+  `lib/passkey.ts`, `lib/oidc.ts`), Spiral Connect OAuth/OIDC server
+  (`lib/connect-server.ts`), Turnstile human check
+  (`POST /api/auth/human-check`), verification state machine
+  (`lib/verification.ts`, bar A: wallet + score ≥ 50 + fresh human
+  check + wallet age ≥ 90 days), Basic Verified + Discord basic
+  linking, Trust Engine V2 shadow (`lib/trust-shadow.ts`,
+  `lib/wallet-age.ts` — observation only, V1 decides).
 - Infrastructure as configured: Vercel project `code-id`, env-var
   hygiene, database TLS verification (`SPIRALID_DB_TLS_VERIFY=1`).
 
@@ -101,6 +110,9 @@ out-of-scope reports.
       — still needs a DB connection to run (see SECURITY.md).
 - [ ] SPIRAL_ID_SECRET legacy fallback rotation — blocked via API;
       manual step in Vercel dashboard (see report).
+      **Update 2026-12-19: done — deleted from Vercel 2026-12-17,
+      confirmed absent from the env-var list; legacy fallback
+      neutralized in code.**
 - [ ] Legal drafts validated by a lawyer (see LEGAL-REVIEW-2026-12-17.md).
 - [ ] ZK multi-party ceremony or PLONK migration (see ZK-DESIGN.md §5).
 - [ ] Dependency audit (`bun audit`) once the registry/GitHub sync

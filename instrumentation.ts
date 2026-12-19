@@ -14,28 +14,33 @@
  * catches during a request (route handler throws, render fails):
  * the request id/digest is logged so a 500 in the dashboard can be
  * traced to the failing route instead of guessed at.
+ *
+ * Runtime split (why the handlers live in instrumentation.node.ts):
+ * Next compiles this file for BOTH the Node.js and the Edge
+ * runtime (the proxy in proxy.ts runs on Edge), and Turbopack
+ * warns on any statically reachable process.on /
+ * process.listenerCount in the Edge bundle — a NEXT_RUNTIME guard
+ * alone does NOT silence it (verified: 4 warnings remain), and
+ * neither does `export const runtime = "nodejs"` (Next ignores it
+ * here). So the Node-only code is a separate module loaded with a
+ * dynamic import only when the runtime is not Edge; the Edge
+ * bundle never references it and the build emits 0 Edge Runtime
+ * warnings. Behavior is unchanged on Node.js (verified by
+ * scripts/test-stage34.ts). onRequestError is runtime-agnostic
+ * (console.error only) and stays in this file, active in both
+ * runtimes.
  */
 
 export async function register(): Promise<void> {
-  if (typeof process === "undefined") return;
-  try {
-    if (!process.listenerCount("unhandledRejection")) {
-      process.on("unhandledRejection", (reason: unknown) => {
-        console.error(
-          "[node] unhandledRejection",
-          reason instanceof Error ? reason.stack ?? reason.message : reason,
-        );
-      });
-    }
-    if (!process.listenerCount("uncaughtException")) {
-      process.on("uncaughtException", (error: Error) => {
-        console.error("[node] uncaughtException", error?.stack ?? error?.message ?? error);
-      });
-    }
-  } catch (error) {
-    // Instrumentation must never break startup: log and continue.
-    console.error("[node] instrumentation register failed", (error as Error)?.message ?? error);
-  }
+  // Skip only in the Edge runtime: Next sets NEXT_RUNTIME to
+  // "nodejs" on the Node.js server and "edge" on Edge. Anything
+  // else (bun test runner, plain node) is a Node-like runtime and
+  // must still get the handlers — guarding on === "nodejs" would
+  // silently disable them outside Next (scripts/test-stage34.ts
+  // caught exactly that).
+  if (process.env.NEXT_RUNTIME === "edge") return;
+  const { registerNodeHandlers } = await import("./instrumentation.node");
+  registerNodeHandlers();
 }
 
 export function onRequestError(

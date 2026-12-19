@@ -21,7 +21,13 @@ Base URL: `https://api.spiralid.com`
 Response envelope: `{ "success": true, "data": { … } }`.
 Errors: `{ "success": false, "error": { "message", "code" } }`.
 
-Pass response fields:
+Pass response fields (score is 0–1, three decimals; the wallet is
+masked — the API never returns a full wallet address for a pass;
+the wallet branch echoes the address you queried, which you
+already know). What never reveals an exact score or a wallet is
+the signed credential and the ZK proof (§3, `ZK-DESIGN.md`) — the
+API itself returns the score, so integrators must check
+`verifiedHuman`, not the score, for the strong proof.
 
 ```json
 {
@@ -54,7 +60,11 @@ true` either (Community Verified is its own, weaker seal).
 Wallet and pass responses carry
 `"verification": { "accountVerified", "walletLinked",
 "humanCheckPassed", "humanCheckExpiresAt", "basicVerified",
-"communityVerified" }`. `"basicVerified"` is the wallet-free level:
+"communityVerified" }` — except when no verification state exists
+(the `demo` pass has no owner wallet; in degraded mode without a
+database the wallet branch omits `verification` and
+`verifiedHuman` falls back to the legacy score seal — see the route
+header in `app/api/verify/[id]/route.ts`). `"basicVerified"` is the wallet-free level:
 true when the identity holds an authenticated account (Google or
 passkey sign-in) plus a fresh human check (valid 30 days). It means
 exactly that — never the Verified Human seal, never a unique
@@ -78,7 +88,8 @@ whitelists — those need `verifiedHuman: true`.
 
 Send the key as `Authorization: Bearer spiral_live_…` or the
 `x-api-key` header. A presented but invalid or revoked key returns
-401 — it does not fall back to the public limit. Keys are issued by
+401 — it does not fall back to the public limit. (Repeated bad keys
+from one IP escalate 401 → 429 via abuse strikes.) Keys are issued by
 hand (dashboard → API keys, max 10 active); only an HMAC hash is
 stored server-side, so a database leak does not leak usable keys.
 
@@ -88,8 +99,8 @@ stored server-side, so a database leak does not leak usable keys.
 | --- | --- | --- |
 | 404 | `NOT_FOUND` | Pass not found — **or private**. Private passes 404 by design, exactly like a missing pass; do not treat 404 as "unverified". |
 | 401 | `INVALID_API_KEY` | Presented key is invalid or revoked |
-| 429 | `RATE_LIMITED` | Over the limit — back off; `Retry-After` is not currently sent, use exponential backoff |
-| 400 | `VALIDATION_ERROR` | Bad input |
+| 429 | `RATE_LIMITED` | Over the limit — back off; `Retry-After` (seconds) is sent on 429, together with `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset` |
+| 400 | `VALIDATION_ERROR` | Bad input — raised client-side by the SDK for a malformed wallet address, and returned by the ZK POST endpoints for malformed bodies. `GET /api/verify` itself never returns 400: an unknown id (including a malformed wallet-looking string) answers 404 |
 | 500 | `INTERNAL_ERROR` | Server-side failure — retry later |
 
 ### Example
@@ -213,7 +224,9 @@ in-flight deliveries.
 
 ## 5. Explorer (local demo page)
 
-`/explorer` (local, not in the sitemap yet): look up a public pass
+`/explorer` (live in production since 2026-12-18 ~06:44 -03,
+`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`; still not in the sitemap — add only
+with Dev's approval): look up a public pass
 by id, handle, or short code through the live public API above —
 private passes answer 404, exactly as the API does — and view
 aggregate counts only (public passes, Verified Human public

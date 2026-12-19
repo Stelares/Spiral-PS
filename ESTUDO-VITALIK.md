@@ -168,3 +168,27 @@ Referências técnicas e críticas:
 - Semaphore — Proofs — https://docs.semaphore.pse.dev/guides/proofs
 - MACI — What is MACI? — https://maci.pse.dev/docs/introduction
 - Críticas a SBTs/pluralidade e ao World ID: debates públicos citados na seção 6 (Polynya sobre SBTs; Vinay Gupta sobre pluralidade; reguladores sobre coleta biométrica e consentimento, incluindo o Brasil).
+
+## Addendum — status 2026-12-19 (Front 6)
+
+O estudo acima não muda; só o status do que a §7 ("Próxima fase")
+previa:
+
+- **Nullifier por contexto na API: ENTREGUE** — ZK Groth16 com
+  nullifier por audiência ao vivo desde 2026-12-17 (ver
+  `ZK-DESIGN.md`); cerimônia multi-party segue pendente.
+- **Sinais sociais como segunda perna: ENTREGUE (parcial)** — caminho
+  social Discord ao vivo desde 2026-12-17 (Community Verified, teto
+  40); vouching com custo ainda não existe.
+- **Idade e diversidade de sinais: ENTREGUE (parcial)** — fonte de
+  idade da carteira existe (multi-chain, 2026-12-18) e o bar A exige
+  90+ dias; pesos V2 seguem em shadow, sem calibração.
+- **Re-registro e recuperação: PENDENTE** — recuperação existe via
+  códigos (contas passkey); rotação da carteira do passe cancelando
+  a anterior ainda não existe.
+- **Credencial soulbound opcional: ENTREGUE (parcial)** — credencial
+  Ed25519 com pseudônimo por audiência; sem token, sem mercado
+  secundário (por desenho).
+- **Transparência verificável: EM ANDAMENTO** — health/status
+  públicos, security.txt, auditorias internas no repo; auditoria
+  externa e bug bounty seguem não contratados.

@@ -249,10 +249,13 @@ export async function issueCredential(input: {
   score: number;
   isVerified: boolean;
   audience: string;
+  /** Test hook (mirrors issueBasicCredential): issue as-of this time. */
+  nowMs?: number;
 }): Promise<IssuedCredential> {
   const [signer] = signingKeys();
   const band = scoreBand(input.score);
-  const expiresAt = new Date(Date.now() + CREDENTIAL_TTL_SECONDS * 1000);
+  const nowMs = input.nowMs ?? Date.now();
+  const expiresAt = new Date(nowMs + CREDENTIAL_TTL_SECONDS * 1000);
   const credential = await new SignJWT({
     verifiedHuman: input.isVerified,
     scoreBand: band,
@@ -263,7 +266,7 @@ export async function issueCredential(input: {
     .setAudience(input.audience)
     .setSubject(pairwiseSubject(input.passId, input.audience))
     .setJti(randomUUID())
-    .setIssuedAt()
+    .setIssuedAt(Math.floor(nowMs / 1000))
     .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
     .sign(signer.privateKey);
   return {

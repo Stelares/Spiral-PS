@@ -84,16 +84,99 @@ check("invalid date needs revalidation", passNeedsRevalidation("not-a-date", now
 const issued = await issueCredential({ passId: "spiral_0123456789abcdef0123456789abcdef", score: 0.92, isVerified: true, audience: "my-discord" });
 const jti = JSON.parse(Buffer.from(issued.credential.split(".")[1], "base64url").toString("utf8")).jti as string;
 check("credential carries a jti", typeof jti === "string" && jti.length > 0);
-check("no-db revoke returns false (graceful dev behaviour)", (await revokeCredential(jti, Date.now() + 3600_000)) === false);
-check("no-db revocation check returns false", (await isCredentialRevoked(jti)) === false);
-const verified = await verifyCredential(issued.credential, "my-discord");
+// Revocation behaviour depends on the environment: without a database
+// revoke/isRevoked degrade gracefully (false); with a database they
+// revoke for real. Either way the issued credential must verify
+// afterwards — so with a DB we revoke, assert, then verify a FRESH
+// credential (different jti) instead of the revoked one.
+const hasDbForRevocation = Boolean(process.env.DATABASE_URL);
+if (!hasDbForRevocation) {
+  check("no-db revoke returns false (graceful dev behaviour)", (await revokeCredential(jti, Date.now() + 3600_000)) === false);
+  check("no-db revocation check returns false", (await isCredentialRevoked(jti)) === false);
+} else {
+  check("db revoke returns true", (await revokeCredential(jti, Date.now() + 3600_000)) === true);
+  check("db revocation check returns true", (await isCredentialRevoked(jti)) === true);
+  let revokedRejected = false;
+  try {
+    await verifyCredential(issued.credential, "my-discord");
+  } catch (error) {
+    revokedRejected = /revoked/.test((error as Error).message);
+  }
+  check("revoked credential is rejected even with a valid signature", revokedRejected);
+}
+const issuedFresh = hasDbForRevocation
+  ? await issueCredential({ passId: "spiral_0123456789abcdef0123456789abcdef", score: 0.92, isVerified: true, audience: "my-discord" })
+  : issued;
+const verified = await verifyCredential(issuedFresh.credential, "my-discord");
 check("non-revoked credential verifies (revocation-aware verify)", verified.payload.verifiedHuman === true);
 let wrongAud = false;
 try {
-  await verifyCredential(issued.credential, "other-community");
+  await verifyCredential(issuedFresh.credential, "other-community");
 } catch {
   wrongAud = true;
 }
 check("revocation-aware verify still rejects wrong audience", wrongAud);
 
-console.log(`\n${passed} pass-qr checks passed`);
+// --- Revalidation never revokes (DB-gated) ---------------------------------
+// The 90d flag is a nudge, not a revocation: a pass whose last score
+// read is 100 days old must still report its seal (isVerified true)
+// AND needsRevalidation true. A fresh pass reports the seal with the
+// flag false. Same skip pattern as test-basic-verification.ts.
+const { getDb } = await import("../lib/db");
+const { getPassForAddress } = await import("../lib/pass");
+let skipped = 0;
+const db = getDb();
+const dbTestNames = [
+  "DB: stale pass (100d) keeps its seal and flags needsRevalidation",
+  "DB: fresh pass keeps its seal with needsRevalidation false",
+];
+if (!db) {
+  for (const name of dbTestNames) {
+    skipped++;
+    console.log(`skip - ${name} (no database configured)`);
+  }
+} else {
+  const staleAddr = "0x00000000000000000000000000000000000000f1";
+  const freshAddr = "0x00000000000000000000000000000000000000f2";
+  try {
+    await db.query(
+      `INSERT INTO v2_users (address, score, is_verified, updated_at)
+       VALUES ($1, 0.9, true, now() - interval '100 days')
+       ON CONFLICT (address) DO UPDATE SET score = 0.9, is_verified = true, updated_at = now() - interval '100 days'`,
+      [staleAddr],
+    );
+    await db.query(
+      `INSERT INTO v2_passes (id, address, short_code) VALUES ($1, $2, $3)
+       ON CONFLICT (address) DO NOTHING`,
+      ["spiral_test_stale_90d", staleAddr, "tstale90"],
+    );
+    await db.query(
+      `INSERT INTO v2_users (address, score, is_verified, updated_at)
+       VALUES ($1, 0.9, true, now())
+       ON CONFLICT (address) DO UPDATE SET score = 0.9, is_verified = true, updated_at = now()`,
+      [freshAddr],
+    );
+    await db.query(
+      `INSERT INTO v2_passes (id, address, short_code) VALUES ($1, $2, $3)
+       ON CONFLICT (address) DO NOTHING`,
+      ["spiral_test_fresh_90d", freshAddr, "tfresh90"],
+    );
+    const stalePass = await getPassForAddress(staleAddr);
+    check(
+      dbTestNames[0],
+      stalePass !== null && stalePass.isVerified === true && stalePass.needsRevalidation === true,
+      stalePass ? `verified=${stalePass.isVerified} needsRevalidation=${stalePass.needsRevalidation}` : "null",
+    );
+    const freshPass = await getPassForAddress(freshAddr);
+    check(
+      dbTestNames[1],
+      freshPass !== null && freshPass.isVerified === true && freshPass.needsRevalidation === false,
+      freshPass ? `verified=${freshPass.isVerified} needsRevalidation=${freshPass.needsRevalidation}` : "null",
+    );
+  } finally {
+    await db.query("DELETE FROM v2_passes WHERE id IN ($1, $2)", ["spiral_test_stale_90d", "spiral_test_fresh_90d"]).catch(() => null);
+    await db.query("DELETE FROM v2_users WHERE address IN ($1, $2)", [staleAddr, freshAddr]).catch(() => null);
+  }
+}
+
+console.log(`\n${passed} pass-qr checks passed${skipped > 0 ? `, ${skipped} skipped` : ""}`);

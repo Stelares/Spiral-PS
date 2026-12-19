@@ -5,12 +5,10 @@ verification of Ed25519-signed credentials via the public JWKS.
 
 ## Install
 
-```bash
-npm install @spiral-id/sdk
-```
-
-(Not published yet — this folder is the local skeleton. Copy it into
-your project or point your package manager at the folder.)
+Not published on npm yet — this folder is the local skeleton.
+Copy it into your project or point your package manager at the
+folder; `npm install @spiral-id/sdk` will work only once it is
+published.
 
 ## Verify a pass
 

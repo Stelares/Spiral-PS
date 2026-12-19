@@ -6,7 +6,8 @@ suites green). Adjusted 2026-12-17 from the study
 (`estudo-social-verify-2026-12-17.md`): age 18→12, roles 8→4 counted-only,
 seal 30→28, floors 90d/30d→180d/60d, re-verification 90d→30d, velocity
 5/3→3/2 per IP + guild wave detection, partial reads lower the score
-after a 7-day grace. Publishing is a separate step — see "To publish" below.
+after a 7-day grace. The code is published; what remains are live
+confirmations — see "To publish" below.
 
 ## The idea in one paragraph
 
@@ -229,7 +230,11 @@ accepts the weaker seal, labelled as such.
 - **Discord OAuth web login** for social users (session + dashboard
   for no-wallet users): needs a Discord OAuth app + `DISCORD_CLIENT_SECRET`
   in Vercel. Until then, social users have no website session — by
-  design, not by omission.
+  design, not by omission. **Update 2026-12-19:** wallet-free
+  identities CAN now link Discord through Basic Verified (`linkBasic`,
+  `v2_identity_discord_links`, published 2026-12-18) — a Discord-OAuth
+  web login for social users per se still does not exist, and social
+  users still have no website session/dashboard of their own.
 - **Linked accounts (X / Telegram):** real OAuth only — X OAuth app
   with server-side token exchange; Telegram Login Widget hash check
   against the bot token. Each verified connection would become a scored
@@ -260,5 +265,5 @@ accepts the weaker seal, labelled as such.
    NOT use it for airdrops, votes with value, paid campaigns, or
    token whitelists (see "Use policy" above). The copy already says
    "expensive to fake, not magic".
-5. Do NOT publish the social path as "bot-proof" anywhere. The copy
+6. Do NOT publish the social path as "bot-proof" anywhere. The copy
    already says "expensive to fake, not magic".

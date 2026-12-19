@@ -36,7 +36,13 @@ import { arbitrum, base, mainnet, optimism, polygon } from "viem/chains";
  *    unknown age. Callers MUST treat null as "unknown", never as 0.
  *  - Results are cached in memory (24 h, max 1000 addresses): age
  *    only grows, and a re-verify within a day must not pay for the
- *    search twice.
+ *    search twice. ONLY a completed search is cached: a null from a
+ *    timeout or RPC failure is transient, so it is NOT cached — a
+ *    wallet that timed out once must be re-probed on the next
+ *    verify instead of staying "age unknown" for 24 h and
+ *    depressing the shadow `walletAgeKnownRate`. A null from a
+ *    search that completed (nonce 0 at the latest block — the wallet
+ *    truly never sent a tx) is a fact and stays cached.
  *  - This module never decides anything. It only supplies an
  *    optional input to the pure Trust Engine; V1 never sees it.
  */
@@ -157,7 +163,9 @@ export function clearWalletAgeCache(): void {
 /**
  * Days since the wallet's first sent Ethereum transaction, or null
  * when unknown (never sent an Ethereum tx, RPC failure, or timeout).
- * Never throws.
+ * Never throws. Only a search that COMPLETED is cached (see below);
+ * a timeout / RPC failure returns null without caching it, so the
+ * next verify re-probes instead of reusing a transient null.
  */
 export async function lookupWalletAgeDays(
   address: string,
@@ -168,21 +176,43 @@ export async function lookupWalletAgeDays(
     const hit = ageCache.get(key);
     if (hit && hit.expires > Date.now()) return hit.ageDays;
   }
+  const { age, settled } = await lookupWalletAgeDaysSettled(key, opts);
+  // Only cache a completed search. A timeout / RPC failure is
+  // transient: caching its null would pin the wallet as "age
+  // unknown" for 24 h even after the RPCs recover, depressing the
+  // shadow walletAgeKnownRate. A completed search that found no
+  // activity (null) is a fact and stays cached.
+  if (!opts.noCache && settled) {
+    if (ageCache.size >= 1000) ageCache.clear();
+    ageCache.set(key, { expires: Date.now() + CACHE_TTL_MS, ageDays: age });
+  }
+  return age;
+}
+
+/**
+ * The lookup with its completion flag. `settled` is true only when
+ * the binary search itself finished — with an age, or with a
+ * definitive null (nonce 0 at the latest block, i.e. the wallet
+ * truly never sent a tx). A timeout or a probe throw is unsettled:
+ * the null it produces says nothing about the wallet.
+ */
+async function lookupWalletAgeDaysSettled(
+  address: string,
+  opts: WalletAgeOptions,
+): Promise<{ age: number | null; settled: boolean }> {
   const timeoutMs = opts.timeoutMs ?? 8_000;
-  let result: number | null = null;
   try {
-    result = await Promise.race([
-      findFirstActivityAgeDays(key, opts.probe ?? defaultProbe(key)),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    return await Promise.race([
+      findFirstActivityAgeDays(address, opts.probe ?? defaultProbe(address))
+        .then((age) => ({ age, settled: true as const }))
+        .catch(() => ({ age: null as number | null, settled: false as const })),
+      new Promise<{ age: null; settled: false }>((resolve) =>
+        setTimeout(() => resolve({ age: null, settled: false }), timeoutMs),
+      ),
     ]);
   } catch {
-    result = null;
+    return { age: null, settled: false };
   }
-  if (!opts.noCache) {
-    if (ageCache.size >= 1000) ageCache.clear();
-    ageCache.set(key, { expires: Date.now() + CACHE_TTL_MS, ageDays: result });
-  }
-  return result;
 }
 
 async function findFirstActivityAgeDays(
@@ -259,19 +289,26 @@ export async function lookupWalletAgeDaysMultiChain(
       try {
         const probe =
           opts.probeForChain?.(config.id) ?? defaultProbeForChain(address, config);
-        return await lookupWalletAgeDays(address, {
+        return await lookupWalletAgeDaysSettled(address, {
           probe,
           timeoutMs: timeoutMsPerChain,
-          noCache: true,
         });
       } catch {
-        return null;
+        return { age: null as number | null, settled: false as const };
       }
     }),
   );
-  const known = perChain.filter((age): age is number => age !== null);
+  const known = perChain
+    .map((r) => r.age)
+    .filter((age): age is number => age !== null);
   const result = known.length === 0 ? null : Math.max(...known);
-  if (!opts.noCache) {
+  // Same rule as the single-chain cache: only cache a fully
+  // completed observation. If any chain timed out or failed, the
+  // combined result is a lower bound that could improve — caching
+  // it (in particular a null) would pin the wallet as younger /
+  // unknown for 24 h on a transient failure.
+  const allSettled = perChain.every((r) => r.settled);
+  if (!opts.noCache && allSettled) {
     if (multiChainCache.size >= 1000) multiChainCache.clear();
     multiChainCache.set(key, { expires: Date.now() + CACHE_TTL_MS, ageDays: result });
   }

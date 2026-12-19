@@ -13,11 +13,6 @@ export interface LinkedMethod {
 const PROVIDER_LABELS: Record<string, string> = {
   wallet: "Wallet",
   google: "Google",
-  // "Apple" stays as a label only: an identity that linked Apple
-  // before the button was hidden (2026-12-18, no budget for the
-  // paid program) still displays correctly. The Apple OIDC code in
-  // lib/oidc.ts is preserved untouched for future activation.
-  apple: "Apple",
   passkey: "Passkey",
   recovery: "Recovery code",
 };

@@ -71,4 +71,86 @@ const subOf = (t: string) => JSON.parse(Buffer.from(t.split(".")[1], "base64url"
 check("pseudonym stable per audience", subOf(issued.credential) === subOf(again.credential));
 check("pseudonym differs across audiences", subOf(issued.credential) !== subOf(other.credential));
 
-console.log(`\n${passed} credential checks passed`);
+// Credential TTL is 30 days (CREDENTIAL_TTL_SECONDS): exp is iat + 30d.
+const ttlMs = new Date(issued.expiresAt).getTime() - Date.now();
+check("credential TTL is 30 days", Math.abs(ttlMs - 30 * 24 * 60 * 60_000) < 60_000, `${Math.round(ttlMs / 3_600_000)}h`);
+
+// Expired credential (>30d) is rejected: issue as-of 31 days ago, so
+// exp is already a day in the past — the verifier rejects on expiry
+// alone, no API call, no revocation row needed.
+const expiredIssued = await issueCredential({
+  passId,
+  score: 0.92,
+  isVerified: true,
+  audience: "my-discord",
+  nowMs: Date.now() - 31 * 24 * 60 * 60_000,
+});
+let expiredRejected = false;
+let expiredName = "";
+try {
+  await verifyCredential(expiredIssued.credential, "my-discord");
+} catch (error) {
+  expiredRejected = true;
+  expiredName = (error as Error).name ?? "";
+}
+check("credential expired after 30d is rejected", expiredRejected, expiredName);
+
+// --- DB tests (skipped without a database) --------------------------------
+// Revocation with a real DB: a revoked credential is rejected by
+// verifyCredential EVEN WITH a valid signature — the jti denylist
+// is checked before the signature is trusted. Same pattern as
+// scripts/test-basic-verification.ts: named skips, cleanup after.
+const { getDb } = await import("../lib/db");
+const { decodeJwt: decodeJwtDb } = await import("jose");
+const { revokeCredential, isCredentialRevoked } = await import("../lib/credential");
+const { createHash } = await import("node:crypto");
+let skipped = 0;
+const dbTestNames = [
+  "DB: revoked credential (valid signature) is rejected by verifyCredential",
+  "DB: expired revocation row does not block (isCredentialRevoked false)",
+];
+const db = getDb();
+if (!db) {
+  for (const name of dbTestNames) {
+    skipped++;
+    console.log(`skip - ${name} (no database configured)`);
+  }
+} else {
+  const jtiHash = (jti: string) => createHash("sha256").update(jti).digest("hex");
+  // 1. Revoke, then verify must reject with "credential revoked".
+  const toRevoke = await issueCredential({ passId, score: 0.92, isVerified: true, audience: "my-discord" });
+  const revokedJti = (decodeJwtDb(toRevoke.credential).jti ?? "") as string;
+  let revokedOk = false;
+  try {
+    const revoked = await revokeCredential(revokedJti, new Date(toRevoke.expiresAt).getTime());
+    const listed = await isCredentialRevoked(revokedJti);
+    let rejected = false;
+    let message = "";
+    try {
+      await verifyCredential(toRevoke.credential, "my-discord");
+    } catch (error) {
+      rejected = true;
+      message = (error as Error).message;
+    }
+    revokedOk = revoked === true && listed === true && rejected && /revoked/.test(message);
+  } finally {
+    await db.query("DELETE FROM v2_revoked_credentials WHERE jti_hash = $1", [jtiHash(revokedJti)]).catch(() => null);
+  }
+  check(dbTestNames[0], revokedOk);
+  // 2. A revocation row whose expires_at is already past does not
+  // block: the credential verifies (rows expire with the credential).
+  const staleRevoke = await issueCredential({ passId, score: 0.92, isVerified: true, audience: "my-discord" });
+  const staleJti = (decodeJwtDb(staleRevoke.credential).jti ?? "") as string;
+  let staleOk = false;
+  try {
+    await revokeCredential(staleJti, Date.now() - 1000);
+    const listed = await isCredentialRevoked(staleJti);
+    const verified = await verifyCredential(staleRevoke.credential, "my-discord");
+    staleOk = listed === false && verified.payload.verifiedHuman === true;
+  } finally {
+    await db.query("DELETE FROM v2_revoked_credentials WHERE jti_hash = $1", [jtiHash(staleJti)]).catch(() => null);
+  }
+  check(dbTestNames[1], staleOk);
+}
+
+console.log(`\n${passed} credential checks passed${skipped > 0 ? `, ${skipped} skipped` : ""}`);

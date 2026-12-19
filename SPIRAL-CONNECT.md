@@ -1,8 +1,14 @@
 # Spiral Connect — Design & Demo (Roadmap §3, local/dev only)
 
-Status: **dev/test only**. No production wiring, no external calls, no
-real tokens issued. Pure helpers in `lib/connect.ts`, a demo page at
-`app/connect/demo/`, tests in `scripts/test-connect.ts`.
+Status: **the pure helpers + demo in this file are dev/test only; the
+production Connect implementation exists separately** — the real
+OAuth2/OIDC server (`lib/connect-server.ts`: DB-backed codes, token
+endpoint issuing Ed25519 access + ID tokens, rotating refresh tokens,
+`/userinfo`, `/revoke`, `/logout`) is documented in
+`AUTH-FUNCTIONAL.md` and published to production 2026-12-18
+(`dpl_3Rq3gtnJHiVuT2LLgthc4NNeqThr`). This file stays the companion
+for the pure helpers (`lib/connect.ts`), the demo page
+(`app/connect/demo/`, no real tokens issued) and the design notes.
 
 ## Protocol: OAuth 2.0 / OpenID Connect, Authorization Code + PKCE
 
@@ -46,11 +52,6 @@ Reuses the site's page styles (`wrap page signature-page`,
    entirely in the browser (WebCrypto: verifier, S256 challenge, state,
    nonce) and shows the authorization URL that *would* be used. **No
    request is sent anywhere.**
-
-Sign in with Apple was removed from the demo on 2026-12-18 (Dev
-decision: no budget for Apple's paid Developer Program). The Apple
-OIDC integration code in `lib/oidc.ts` is preserved untouched for
-future activation — only the button was removed.
 
 The page is `robots: noindex` and states it is a demo in the copy.
 
@@ -103,11 +104,13 @@ with `invalid_grant` AND the replacement token is dead too.
 
 - Developer panel to register applications + redirect URIs (test env
   first); client registry with secrets.
-- Production token endpoint: DB-backed code store, ID/access token
+- ~~Production token endpoint: DB-backed code store, ID/access token
   signing (Ed25519/JWKS, same pattern as credentials), refresh +
-  revocation, `/userinfo`.
+  revocation, `/userinfo`.~~ **Done and live since 2026-12-18**
+  (`lib/connect-server.ts`, see `AUTH-FUNCTIONAL.md`).
 - DB revocation table for authorizations (design above).
-- Consent screen UI (real grant/deny, per-scope).
+- ~~Consent screen UI (real grant/deny, per-scope).~~ **Done (Stage 8,
+  2026-12-18):** per-scope consent with `narrowScopes()` — live.
 - Google: explicitly **not** Spiral ID's to build — integrators
   configure their own provider.
 - Passkeys: implemented (see above); remaining is the real-device
@@ -115,5 +118,5 @@ with `invalid_grant` AND the replacement token is dead too.
   passkey never strands the account — wallet sign-in remains).
 - Security review of the full flow before any test-env launch
   (redirect, replay, consent, revocation cases are already covered by
-  `scripts/test-connect.ts` — 53 checks — and `test-connect-e2e.ts`
+  `scripts/test-connect.ts` — 55 checks — and `test-connect-e2e.ts`
   — 47 checks).

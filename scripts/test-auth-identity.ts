@@ -290,8 +290,8 @@ if (!db) {
     createdIdentityIds.push(a.id, b.id);
     const subjectHash = hashSubject("shared-subject-value");
     await linkAccount(a.id, "google", subjectHash, "g•••");
-    const linked = await linkAccount(b.id, "apple", subjectHash, "a•••");
-    assert(linked.identityId === b.id && linked.provider === "apple", "per-provider uniqueness");
+    const linked = await linkAccount(b.id, "passkey", subjectHash, "p•••");
+    assert(linked.identityId === b.id && linked.provider === "passkey", "per-provider uniqueness");
   });
 
   await check("DB: unlink last login method refused, unlink one of two succeeds", async () => {
