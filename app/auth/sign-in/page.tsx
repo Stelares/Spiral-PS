@@ -66,11 +66,16 @@ const ERROR_MESSAGES: Record<string, string> = {
   rate_limited: "Too many sign-in attempts. Please wait a minute and try again.",
 };
 
-/** Same-site post-login destinations. `/dashboard` is the app root. */
+/** Same-site post-login destinations. `/dashboard` is the app root.
+ *  `/verify` is allowlisted too: the wallet-free card there links to
+ *  passkey signup with return=/verify, so a brand-new passkey user
+ *  comes back to /verify for the human check instead of landing on
+ *  the dashboard. Fixed allowlist — never an open redirect. */
 function resolveDashboardReturn(value: string | null | undefined): string | null {
   if (!value) return null;
   if (value === "/dashboard") return APP_URL;
   if (value === "/auth/account") return "https://www.spiralid.com/auth/account";
+  if (value === "/verify") return "/verify";
   if (value === "/") return "/";
   return null;
 }

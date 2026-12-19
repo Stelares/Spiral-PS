@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import VerifyFlow from "@/components/VerifyFlow";
+import VerifyWithoutWallet from "@/components/VerifyWithoutWallet";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
@@ -106,8 +107,20 @@ export default async function VerifyPage({
         </div>
       </div>
 
-      <div className="rise rise-1">
-        <VerifyFlow nextPath={nextPath} mode={linkMode ? "link-wallet" : undefined} />
+      {/* The two verification entries share one wrapper so their
+          visual order can swap by viewport without duplicating either
+          card in the DOM (see .verify-choices in globals.css):
+          wallet first on desktop, wallet-free first on mobile.
+          Server-rendered for anonymous visitors only: once signed
+          in, the identity session gets the human check inside
+          VerifyFlow instead. Hidden in link-wallet mode (the account
+          page's "Link a wallet" flow is wallet-only by definition). */}
+      <div className="verify-choices">
+        <div className="rise rise-1">
+          <VerifyFlow nextPath={nextPath} mode={linkMode ? "link-wallet" : undefined} />
+        </div>
+
+        {!session && !linkMode ? <VerifyWithoutWallet /> : null}
       </div>
 
       <section className="card feature-card" aria-label="Verify without a wallet">
@@ -128,14 +141,15 @@ export default async function VerifyPage({
       <section className="card feature-card" aria-label="Basic Verified without a wallet">
         <h3>Signed in? Basic Verified needs no wallet.</h3>
         <p>
-          Sign in with Google or a passkey and take the human check below
-          to earn <strong>Basic Verified</strong>: your authenticated
-          account plus a passed antibot check, valid for 30 days. You can
-          share it as a signed credential or through Spiral Connect, and
-          a server can grant you its Basic Verified role for it. It is
-          not the Verified Human seal and never implies a unique identity
-          — the seal needs a wallet, 50+ points, and a wallet active 90+
-          days, and linking a wallet stays optional.
+          Sign in with Google or a passkey using the card above — you will
+          come right back here — and take the human check to earn{" "}
+          <strong>Basic Verified</strong>: your authenticated account plus
+          a passed antibot check, valid for 30 days. You can share it as
+          a signed credential or through Spiral Connect, and a server can
+          grant you its Basic Verified role for it. It is not the
+          Verified Human seal and never implies a unique identity — the
+          seal needs a wallet, 50+ points, and a wallet active 90+ days,
+          and linking a wallet stays optional.
         </p>
       </section>
 

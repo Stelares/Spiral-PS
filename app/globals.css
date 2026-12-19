@@ -493,6 +493,19 @@ input::placeholder { color: var(--faint); }
 
 /* Verify flow */
 .verify-card { max-width: 640px; margin: 2.5rem auto 0; padding: 2.6rem; text-align: center; }
+/* Verify choices: the wallet card and the wallet-free card share one
+ * wrapper so their visual order can swap by viewport without
+ * duplicating either card in the DOM (see app/verify/page.tsx).
+ * On desktop the wrapper is display: contents, so the layout is
+ * exactly today's block stack (wallet first). On mobile — the
+ * project's 640px breakpoint — the wrapper becomes a flex column
+ * and the wallet-free card moves first (order: -1). Gap stays 0,
+ * as today: only the order changes. */
+.verify-choices { display: contents; }
+@media (max-width: 640px) {
+  .verify-choices { display: flex; flex-direction: column; }
+  .verify-choices > .verify-without-wallet { order: -1; }
+}
 .verify-seal { width: 104px; height: auto; display: block; margin: 0 auto 1.2rem; filter: drop-shadow(0 12px 30px rgb(190 242 100 / 0.3)); }
 .flow-steps {
   display: flex; justify-content: center; margin: 1.8rem auto 0.5rem;

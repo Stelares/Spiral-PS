@@ -248,7 +248,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
           className="btn btn-primary"
           onClick={() => window.location.assign(returnTo ?? APP_URL)}
         >
-          Continue to Dashboard
+          {returnTo === "/verify" ? "Continue to Verify" : "Continue to Dashboard"}
         </button>
       </div>
     );
