@@ -1,0 +1,129 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  hkdfSync,
+  randomBytes,
+} from "node:crypto";
+
+/**
+ * Encryption at rest for sensitive fields (today: sign-in nonces).
+ *
+ * Envelope encryption, the same pattern the big clouds use, sized for us:
+ * each value gets a fresh random data-encryption key (DEK), the value is
+ * encrypted with AES-256-GCM under the DEK, and the DEK is wrapped with
+ * AES-256-GCM under a key-encryption key (KEK) derived via HKDF from
+ * SPIRALID_ENCRYPTION_KEY (preferred) or SESSION_SECRET.
+ *
+ * Rotating the KEK later only requires re-wrapping DEKs, not re-encrypting
+ * data. Moving the KEK into a KMS/HSM is the documented next step
+ * (see SECURITY.md). Format: enc:v1:<wrapped-dek>:<ciphertext>, each part
+ * base64url(iv).base64url(tag).base64url(data).
+ */
+
+const PREFIX = "enc:v1:";
+
+/**
+ * P1-5 — legacy-secret grace. `SPIRAL_ID_SECRET` (pre-rebuild) stays
+ * ONLY as a decrypt candidate for ciphertext created before the
+ * rebuild, and only while `SPIRALID_LEGACY_SECRETS` is not "0".
+ * Removal date: 2027-06-18 — after that date the candidate is
+ * deleted from the code (and the env var must already be deleted in
+ * Vercel). Nothing new is ever encrypted with it. Set
+ * `SPIRALID_LEGACY_SECRETS=0` to disable legacy candidates now.
+ */
+export const LEGACY_SECRET_REMOVAL_DATE = "2027-06-18";
+export function legacySecretsEnabled(): boolean {
+  return process.env.SPIRALID_LEGACY_SECRETS !== "0";
+}
+
+function kekFrom(secret: string): Buffer {
+  // Accept a raw 32-byte key (base64/hex) or any passphrase (HKDF-stretched).
+  const raw = /^[A-Za-z0-9+/=_-]{43,44}$/.test(secret)
+    ? Buffer.from(secret, "base64")
+    : /^[a-fA-F0-9]{64}$/.test(secret)
+      ? Buffer.from(secret, "hex")
+      : null;
+  if (raw && raw.length === 32) return raw;
+  return Buffer.from(hkdfSync("sha256", secret, "spiral-id", "field-encryption-v1", 32));
+}
+
+/**
+ * KEK candidates in preference order. Encryption always uses the first
+ * (dedicated key when set); decryption tries each, so defining
+ * SPIRALID_ENCRYPTION_KEY later — or rotating it while keeping the old
+ * value in SPIRALID_ENCRYPTION_KEY_PREVIOUS — never strands existing
+ * ciphertext. See the rotation runbook in SECURITY.md.
+ */
+function kekCandidates(): Buffer[] {
+  // P1-5: SPIRAL_ID_SECRET stays ONLY as a decrypt candidate for
+  // ciphertext created pre-rebuild; it never encrypts anything new
+  // (secrets[0], the dedicated key, does). Removed entirely on
+  // LEGACY_SECRET_REMOVAL_DATE (2027-06-18); disable sooner with
+  // SPIRALID_LEGACY_SECRETS=0. Safe to drop once the env var itself
+  // is deleted in Vercel — see SECURITY.md.
+  const secrets = [
+    process.env.SPIRALID_ENCRYPTION_KEY,
+    process.env.SPIRALID_ENCRYPTION_KEY_PREVIOUS,
+    process.env.SESSION_SECRET,
+    ...(legacySecretsEnabled() ? [process.env.SPIRAL_ID_SECRET] : []),
+  ].filter((value): value is string => Boolean(value));
+  const unique = [...new Set(secrets)];
+  if (unique.length === 0) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SPIRALID_ENCRYPTION_KEY or SESSION_SECRET is required in production");
+    }
+    return [
+      Buffer.from(
+        hkdfSync("sha256", "dev-fallback-not-for-production", "spiral-id", "field-encryption-v1", 32),
+      ),
+    ];
+  }
+  return unique.map(kekFrom);
+}
+
+function kek(): Buffer {
+  return kekCandidates()[0];
+}
+
+function seal(key: Buffer, plaintext: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [iv, tag, data].map((b) => b.toString("base64url")).join(".");
+}
+
+function open(key: Buffer, sealed: string): Buffer {
+  const [iv, tag, data] = sealed.split(".").map((p) => Buffer.from(p, "base64url"));
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]);
+}
+
+export function encryptField(plaintext: string): string {
+  const dek = randomBytes(32);
+  const wrappedDek = seal(kek(), dek);
+  const ciphertext = seal(dek, Buffer.from(plaintext, "utf8"));
+  return `${PREFIX}${wrappedDek}:${ciphertext}`;
+}
+
+/** Decrypts an enc:v1 value; legacy plaintext values pass through unchanged
+ *  so existing rows keep working during the additive migration. */
+export function decryptField(value: string): string {
+  if (!value.startsWith(PREFIX)) return value;
+  const [wrappedDek, ciphertext] = value.slice(PREFIX.length).split(":");
+  let lastError: unknown;
+  for (const candidate of kekCandidates()) {
+    try {
+      const dek = open(candidate, wrappedDek);
+      return open(dek, ciphertext).toString("utf8");
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+export function isEncryptedField(value: string): boolean {
+  return value.startsWith(PREFIX);
+}

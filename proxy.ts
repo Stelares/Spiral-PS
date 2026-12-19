@@ -1,0 +1,139 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/**
+ * Content-Security-Policy with a per-request nonce (no 'unsafe-inline'
+ * for scripts or style elements).
+ *
+ * Next.js reads the nonce from the CSP request header and stamps it on
+ * the scripts/styles it emits, so hydration works without inline-script
+ * allowances. 'strict-dynamic' lets those nonce-trusted scripts load the
+ * app chunks. Inline style *attributes* (React style props) still need
+ * style-src-attr 'unsafe-inline' — they cannot execute code.
+ *
+ * Other security headers (HSTS, nosniff, frame denial, referrer and
+ * permissions policies) stay in next.config.ts so static assets get
+ * them too.
+ */
+export function proxy(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const isDev = process.env.NODE_ENV === "development";
+  // Host comes from the Host header, not nextUrl: Next builds nextUrl
+  // from the server's local address (localhost in dev), while the Host
+  // header carries the real domain on Vercel and locally.
+  const hostname = (request.headers.get("host") || request.nextUrl.hostname).split(":")[0].toLowerCase();
+  // Subdomain -> the ONE page that lives at its root, with no
+  // trailing path. Nothing else is served on that host: any other
+  // page path redirects (308) to the same path on www.spiralid.com,
+  // which is where that page actually lives — so no page ever leaks
+  // onto the wrong subdomain. The canonical path on www keeps
+  // working unchanged, and on the subdomain it redirects to the
+  // clean root, so there is exactly one URL per surface.
+  // api.* has no page at all: it serves only /api/* (the proxy
+  // matcher skips /api/, so those never reach this code) and its
+  // root redirects to the API reference on www.
+  // NOT created on purpose: one subdomain per page (pass./score./
+  // pricing./...) — each would be another config, cert and login
+  // surface to maintain for no benefit.
+  const SUBDOMAIN_ROOTS: Record<string, string> = {
+    app: "/dashboard",
+    docs: "/docs",
+    support: "/support",
+    status: "/status",
+  };
+  const subdomain = hostname.endsWith(".spiralid.com")
+    ? hostname.slice(0, -".spiralid.com".length)
+    : hostname.endsWith(".localhost")
+      ? hostname.slice(0, -".localhost".length)
+      : null;
+  const rootPath = subdomain ? SUBDOMAIN_ROOTS[subdomain] : undefined;
+  const pathname = request.nextUrl.pathname;
+  // The dashboard lives on app.spiralid.com — www.spiralid.com/dashboard
+  // is the old address and redirects there. Without this, a sign-in
+  // that landed on www/dashboard showed the logged-out empty state
+  // ("Prove you're human" + Get Verified) even though the signature
+  // had verified and the session cookie existed. Localhost and
+  // previews have no app subdomain, so they keep serving /dashboard
+  // locally. (The /dashboard#section hash is not sent to the server,
+  // so an anchored link lands on the app overview — acceptable.)
+  if ((hostname === "www.spiralid.com" || hostname === "spiralid.com") && pathname === "/dashboard") {
+    return NextResponse.redirect(new URL("https://app.spiralid.com/"), 308);
+  }
+  // Same-origin plumbing every subdomain needs to keep working:
+  // the PWA manifest and the service worker must be served from the
+  // host that installed them. Everything else that is not the
+  // subdomain's root is out of scope.
+  const SAME_ORIGIN_ONLY = ["/manifest.webmanifest", "/sw.js"];
+  if (subdomain === "api") {
+    const target = new URL(request.url);
+    target.protocol = "https:";
+    target.host = "www.spiralid.com";
+    target.port = "";
+    if (pathname === "/") {
+      target.pathname = "/docs";
+      target.hash = "#api-reference";
+    }
+    return NextResponse.redirect(target, 308);
+  }
+  if (rootPath && pathname === rootPath) {
+    return NextResponse.redirect(new URL("/", request.url), 308);
+  }
+  if (rootPath && pathname !== "/" && !SAME_ORIGIN_ONLY.includes(pathname)) {
+    const target = new URL(request.url);
+    target.protocol = "https:";
+    target.host = "www.spiralid.com";
+    target.port = "";
+    return NextResponse.redirect(target, 308);
+  }
+  const isSubdomainRoot = Boolean(rootPath) && pathname === "/";
+  // P2-7: connect-src/img-src restricted (was `https:` / `https:`
+  // anywhere). The browser only ever talks to same-origin APIs and
+  // *.spiralid.com (app/api subdomains); RPCs, Discord and Stripe
+  // are called server-side, never from the page, so they need no
+  // connect-src entry. Images are local assets, data: QR codes and
+  // blob: object URLs only — no arbitrary remote images.
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self' 'nonce-${nonce}'`,
+    "style-src-attr 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self' https://*.spiralid.com wss://*.spiralid.com",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "upgrade-insecure-requests",
+  ].join("; ");
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+
+  // A subdomain root rewrites to its page internally (URL stays "/"),
+  // but still goes through the same CSP/nonce path as every page.
+  const response = isSubdomainRoot
+    ? NextResponse.rewrite(new URL(rootPath as string, request.url), {
+        request: { headers: requestHeaders },
+      })
+    : NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
+export const config = {
+  matcher: [
+    /*
+     * All routes except static assets and image optimization, which do
+     * not execute script and keep the headers from next.config.ts.
+     */
+    {
+      source: "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "purpose", value: "prefetch" },
+      ],
+    },
+  ],
+};

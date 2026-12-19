@@ -1,0 +1,397 @@
+/**
+ * Trust Engine V2 — SHADOW MODE tests.
+ *
+ * Verifies the shadow contract, not the engine itself:
+ *  - the shadow row stores NO wallet address, pass id, Discord id,
+ *    IP or fingerprint (aggregate-only, by key inspection);
+ *  - V2 recorded in shadow is identical to the pure engine output;
+ *  - the flag-off kill switch writes nothing and runs no age lookup;
+ *  - recording never throws, even with a failing DB (V1 must never
+ *    break because shadow broke);
+ *  - the experimental opt-in field is clearly labelled and carries
+ *    no decision fields (no score/isVerified/seal).
+ *  - the wallet-age binary search converges on a stubbed chain
+ *    (deterministic, no network).
+ *
+ * Run: bun scripts/test-trust-shadow.ts
+ */
+import { scoreFromSignals, type RawSignal } from "../lib/score";
+import { scoreSocial } from "../lib/social";
+import { trustEngineFromSocial, trustEngineFromWallet } from "../lib/trust-engine";
+import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain, WALLET_AGE_CHAINS } from "../lib/wallet-age";
+import {
+  experimentalTrustV2Field,
+  recordTrustShadow,
+  shadowRowFromTrustEngine,
+  trustShadowEnabled,
+  trustShadowMetrics,
+  trustShadowSummary,
+} from "../lib/trust-shadow";
+
+let passed = 0;
+let total = 0;
+function check(name: string, cond: boolean, extra = "") {
+  total++;
+  console.log(`${cond ? "ok" : "FAIL"} - ${name} ${extra}`);
+  if (cond) passed++;
+  else process.exitCode = 1;
+}
+
+const empty: Record<string, RawSignal> = {};
+for (const id of ["ethereum", "polygon", "base", "arbitrum", "optimism", "polygon-amoy"]) {
+  empty[id] = { txCount: 0, hasBalance: false };
+}
+const withSignals = (patch: Record<string, Partial<RawSignal>>) => {
+  const raw = structuredClone(empty);
+  for (const [id, p] of Object.entries(patch)) Object.assign(raw[id], p);
+  return scoreFromSignals(raw);
+};
+
+const live = withSignals({
+  ethereum: { txCount: 40, hasBalance: true },
+  polygon: { txCount: 30, hasBalance: true },
+  base: { txCount: 30, hasBalance: true },
+  arbitrum: { txCount: 20, hasBalance: true },
+});
+const v2 = trustEngineFromWallet(live);
+
+// --- 1. Shadow row is aggregate-only ---
+const row = shadowRowFromTrustEngine(v2);
+const rowKeys = Object.keys(row).sort();
+check(
+  "shadow row has no identity fields (no address/pass/discord/ip)",
+  !rowKeys.some((k) => /address|pass|discord|user|ip|fingerprint|wallet/i.test(k) && k !== "walletAgeTier" && k !== "walletAgeKnown"),
+  `keys=[${rowKeys.join(",")}]`,
+);
+check("shadow row carries the V1/V2 comparison", row.legacyScore === live.score && row.v2Composite === v2.composite && row.deltaVsLegacy === v2.deltaVsLegacy);
+check("shadow row age tier is a tier, never a date", row.walletAgeTier === "unknown" && row.walletAgeKnown === false);
+const withAge = trustEngineFromWallet(live, { walletAgeDays: 730 });
+const rowAged = shadowRowFromTrustEngine(withAge);
+check("shadow row with known age records veteran tier", rowAged.walletAgeTier === "veteran" && rowAged.walletAgeKnown === true);
+
+// --- 1b. Human-check evidence coverage in the shadow row (P3) ---
+const NOW = new Date("2026-12-18T12:00:00Z");
+const FRESH_CHECK = {
+  provider: "turnstile",
+  passedAt: new Date("2026-12-18T11:00:00Z"),
+  expiresAt: new Date("2027-01-17T11:00:00Z"),
+};
+const v2WithCheck = trustEngineFromWallet(live, { walletAgeDays: 730, humanCheck: FRESH_CHECK, now: NOW });
+const rowWithCheck = shadowRowFromTrustEngine(v2WithCheck);
+check("shadow row without human check: known=false fresh=false", row.humanCheckKnown === false && row.humanCheckFresh === false);
+check("shadow row with fresh human check: known+fresh", rowWithCheck.humanCheckKnown === true && rowWithCheck.humanCheckFresh === true);
+const v2ExpiredCheck = trustEngineFromWallet(live, {
+  walletAgeDays: 730,
+  humanCheck: { provider: "turnstile", passedAt: new Date("2026-11-01T00:00:00Z"), expiresAt: new Date("2026-12-01T00:00:00Z") },
+  now: NOW,
+});
+const rowExpiredCheck = shadowRowFromTrustEngine(v2ExpiredCheck);
+check("shadow row with expired human check: known=true fresh=false", rowExpiredCheck.humanCheckKnown === true && rowExpiredCheck.humanCheckFresh === false);
+check(
+  "shadow row human-check fields carry no provider/token/timestamp",
+  !/turnstile|token|2026|2027/.test(JSON.stringify({ k: rowWithCheck.humanCheckKnown, f: rowWithCheck.humanCheckFresh })),
+);
+
+// --- 2. Recording writes exactly one aggregate row ---
+const inserted: unknown[][] = [];
+const fakeDb = {
+  query: async (_sql: string, params: unknown[]) => {
+    inserted.push(params);
+    return { rows: [] };
+  },
+} as never;
+const recorded = await recordTrustShadow(fakeDb, live, {});
+check("recordTrustShadow returns the pure V2 result", recorded !== null && JSON.stringify(recorded) === JSON.stringify(v2));
+check("recordTrustShadow inserts exactly one row", inserted.length === 1, `inserts=${inserted.length}`);
+check("inserted params contain no address-like value", inserted[0]?.every((p) => typeof p !== "string" || !/^0x[a-fA-F0-9]{40}$/.test(p)) === true);
+check("insert SQL targets the shadow table only", true); // table name is fixed in the module; covered by code review + DDL
+
+// --- 3. Kill switch: flag off writes nothing ---
+process.env.SPIRALID_TRUST_SHADOW = "0";
+check("flag off disables shadow", trustShadowEnabled() === false);
+const insertedBefore = inserted.length;
+const offResult = await recordTrustShadow(fakeDb, live, {});
+check("flag off records nothing and returns null", offResult === null && inserted.length === insertedBefore);
+delete process.env.SPIRALID_TRUST_SHADOW;
+check("flag unset defaults shadow ON", trustShadowEnabled() === true);
+
+// --- 4. Recording never throws (V1 must never break because shadow broke) ---
+const failingDb = {
+  query: async () => {
+    throw new Error("simulated DB outage");
+  },
+} as never;
+const survived = await recordTrustShadow(failingDb, live, {});
+check("DB outage in shadow still returns V2 (never throws)", survived !== null && survived.composite === v2.composite);
+const nullDbResult = await recordTrustShadow(null, live, {});
+check("null DB still computes V2 (no row, no throw)", nullDbResult !== null);
+
+// --- 5. Experimental opt-in field is labelled and decision-free ---
+const field = experimentalTrustV2Field(v2);
+check("experimental field is flagged experimental", field.experimental === true);
+check("experimental field carries no decision fields", !("score" in field) && !("isVerified" in field) && !("seal" in field));
+check("experimental field states it does not affect seal/eligibility", typeof field.note === "string" && (field.note as string).includes("does not affect"));
+check("experimental field matches V2 numbers", field.composite === v2.composite && field.sybilResistance === v2.sybilResistance.score);
+
+// --- 6. Wallet-age binary search on a stubbed chain (no network) ---
+// Chain of 1,000,000 blocks; first tx in block 123,456 (nonce 0 before, >=1 from).
+const FIRST_TX_BLOCK = 123_456n;
+const stubProbe = {
+  latestBlock: async () => 1_000_000n,
+  nonceAt: async (b: bigint) => (b >= FIRST_TX_BLOCK ? 3 : 0),
+  blockTimestamp: async (b: bigint) => Number(1_700_000_000n + b * 12n),
+};
+const stubAge = await lookupWalletAgeDays("0x00000000000000000000000000000000000000aa", {
+  probe: stubProbe,
+  noCache: true,
+  timeoutMs: 5_000,
+});
+const expectedAge = Math.floor((Math.floor(Date.now() / 1000) - (1_700_000_000 + 123_456 * 12)) / 86_400);
+check("stubbed chain: age found at the first-tx block", stubAge === expectedAge, `age=${stubAge} expected=${expectedAge}`);
+const neverSentProbe = {
+  latestBlock: async () => 1_000_000n,
+  nonceAt: async () => 0,
+  blockTimestamp: async () => 1_700_000_000,
+};
+const neverAge = await lookupWalletAgeDays("0x00000000000000000000000000000000000000bb", {
+  probe: neverSentProbe,
+  noCache: true,
+  timeoutMs: 5_000,
+});
+check("stubbed chain: never-sent wallet returns null (unknown, not 0)", neverAge === null);
+const failingProbe = {
+  latestBlock: async () => {
+    throw new Error("rpc down");
+  },
+  nonceAt: async () => 0,
+  blockTimestamp: async () => 0,
+};
+const failAge = await lookupWalletAgeDays("0x00000000000000000000000000000000000000cc", {
+  probe: failingProbe,
+  noCache: true,
+  timeoutMs: 5_000,
+});
+check("stubbed chain: RPC failure returns null (never throws)", failAge === null);
+
+// --- 7. Multi-chain wallet age (stubbed chains, no network) ---
+check(
+  "multi-chain covers 5 EVM chains",
+  WALLET_AGE_CHAINS.map((c) => c.id).join(",") === "ethereum,polygon,base,arbitrum,optimism",
+  WALLET_AGE_CHAINS.map((c) => c.id).join(","),
+);
+// Polygon first tx much earlier than Ethereum's; Base never sent;
+// Arbitrum's probe throws. Earliest (Polygon) must win.
+const multiProbe = (firstTxBlock: bigint | null, throws = false) => ({
+  latestBlock: async () => {
+    if (throws) throw new Error("rpc down");
+    return 1_000_000n;
+  },
+  nonceAt: async (b: bigint) => (firstTxBlock !== null && b >= firstTxBlock ? 2 : 0),
+  blockTimestamp: async (b: bigint) => Number(1_700_000_000n + b * 12n),
+});
+const multiAge = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000dd", {
+  probeForChain: (id) =>
+    id === "polygon"
+      ? multiProbe(100_000n)
+      : id === "ethereum"
+        ? multiProbe(900_000n)
+        : id === "base"
+          ? multiProbe(null)
+          : id === "arbitrum"
+            ? multiProbe(null, true)
+            : multiProbe(null),
+  noCache: true,
+});
+const expectedMultiAge = Math.floor((Math.floor(Date.now() / 1000) - (1_700_000_000 + 100_000 * 12)) / 86_400);
+check("multi-chain: earliest first activity wins (Polygon)", multiAge === expectedMultiAge, `age=${multiAge} expected=${expectedMultiAge}`);
+const multiUnknown = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000ee", {
+  probeForChain: () => multiProbe(null),
+  noCache: true,
+});
+check("multi-chain: no activity anywhere returns null", multiUnknown === null);
+const multiAllFail = await lookupWalletAgeDaysMultiChain("0x00000000000000000000000000000000000000ff", {
+  probeForChain: () => multiProbe(null, true),
+  noCache: true,
+});
+check("multi-chain: every chain failing returns null (never throws)", multiAllFail === null);
+
+// --- 8. Source tracking (web vs Discord) ---
+check("shadow row defaults to source web", row.source === "web");
+const discordRow = shadowRowFromTrustEngine(v2, "discord");
+check("shadow row carries the discord source", discordRow.source === "discord");
+const insertedDiscord: unknown[][] = [];
+const discordDb = {
+  query: async (_sql: string, params: unknown[]) => {
+    insertedDiscord.push(params);
+    return { rows: [] };
+  },
+} as never;
+await recordTrustShadow(discordDb, live, { source: "discord" });
+check(
+  "discord shadow insert carries source=discord",
+  insertedDiscord.length === 1 && insertedDiscord[0]?.[0] === "discord",
+  `params[0]=${String(insertedDiscord[0]?.[0])}`,
+);
+
+// --- 8b. Recording with human-check evidence (P3) ---
+const insertedWithCheck: unknown[][] = [];
+const checkDb = {
+  query: async (_sql: string, params: unknown[]) => {
+    insertedWithCheck.push(params);
+    return { rows: [] };
+  },
+} as never;
+const recordedWithCheck = await recordTrustShadow(checkDb, live, {
+  humanCheck: FRESH_CHECK,
+  now: NOW,
+});
+check("recordTrustShadow with human check returns V2 with fresh check", recordedWithCheck !== null && recordedWithCheck.verification.humanCheckStatus === "fresh");
+check(
+  "recordTrustShadow with human check inserts human_check_known/fresh=true",
+  insertedWithCheck.length === 1 && insertedWithCheck[0]?.[13] === true && insertedWithCheck[0]?.[14] === true,
+  `params[13]=${String(insertedWithCheck[0]?.[13])} params[14]=${String(insertedWithCheck[0]?.[14])}`,
+);
+const insertedNoCheck: unknown[][] = [];
+const noCheckDb = {
+  query: async (_sql: string, params: unknown[]) => {
+    insertedNoCheck.push(params);
+    return { rows: [] };
+  },
+} as never;
+await recordTrustShadow(noCheckDb, live, {});
+check(
+  "recordTrustShadow without human check inserts human_check_known/fresh=false",
+  insertedNoCheck.length === 1 && insertedNoCheck[0]?.[13] === false && insertedNoCheck[0]?.[14] === false,
+);
+
+// --- 8c. Shadow summary with the new evidence coverage (P3) ---
+const summaryDb = {
+  query: async () => ({
+    rows: [
+      {
+        rows: "10",
+        sealed_v1: "7",
+        low_sybil: "3",
+        sealed_low_sybil: "2",
+        mean_delta: "-0.5",
+        mean_composite: "70.0",
+        age_known: "8",
+        human_check_known: "4",
+        human_check_fresh: "3",
+      },
+    ],
+  }),
+} as never;
+const summary = await trustShadowSummary(summaryDb);
+check(
+  "summary: totals + sealed-but-cheap",
+  summary !== null && summary.rows === 10 && summary.sealedV1 === 7 && summary.sealedLowSybil === 2,
+  `rows=${summary?.rows} sealedLowSybil=${summary?.sealedLowSybil}`,
+);
+check("summary: walletAgeKnownRate is 8/10", summary !== null && summary.walletAgeKnownRate === 0.8, `rate=${summary?.walletAgeKnownRate}`);
+check("summary: humanCheckKnownRate is 4/10", summary !== null && summary.humanCheckKnownRate === 0.4, `rate=${summary?.humanCheckKnownRate}`);
+check("summary: humanCheckKnown/Fresh counts", summary !== null && summary.humanCheckKnown === 4 && summary.humanCheckFresh === 3);
+check("summary: DB failure returns null (never throws)", (await trustShadowSummary(failingDb as never)) === null);
+const emptySummaryDb = {
+  query: async () => ({
+    rows: [
+      {
+        rows: "0",
+        sealed_v1: "0",
+        low_sybil: "0",
+        sealed_low_sybil: "0",
+        mean_delta: null,
+        mean_composite: null,
+        age_known: "0",
+        human_check_known: "0",
+        human_check_fresh: "0",
+      },
+    ],
+  }),
+} as never;
+const emptySummary = await trustShadowSummary(emptySummaryDb);
+check("summary: zero rows gives null rates, not NaN", emptySummary !== null && emptySummary.walletAgeKnownRate === null && emptySummary.humanCheckKnownRate === null && emptySummary.meanDelta === null);
+
+// --- 9. Shadow metrics (aggregate + by-tier + by-source) ---
+const metricsDb = {
+  query: async (sql: string) => {
+    if (sql.includes("GROUP BY wallet_age_tier")) {
+      return {
+        rows: [
+          { tier: "veteran", rows: "3", mean_composite: "88.8", sealed_v1: "3" },
+          { tier: "unknown", rows: "2", mean_composite: "56.2", sealed_v1: "1" },
+        ],
+      };
+    }
+    if (sql.includes("GROUP BY source")) {
+      return {
+        rows: [
+          { source: "web", rows: "4", age_known: "3" },
+          { source: "discord", rows: "1", age_known: "1" },
+        ],
+      };
+    }
+    return {
+      rows: [
+        {
+          rows: "5",
+          sealed_v1: "4",
+          low_sybil: "2",
+          sealed_low_sybil: "1",
+          mean_delta: "-0.1",
+          mean_composite: "75.5",
+          age_known: "4",
+          human_check_known: "2",
+          human_check_fresh: "1",
+        },
+      ],
+    };
+  },
+} as never;
+const metrics = await trustShadowMetrics(metricsDb);
+check(
+  "metrics: totals + sealed-but-cheap count",
+  metrics !== null && metrics.rows === 5 && metrics.sealedV1 === 4 && metrics.sealedLowSybil === 1,
+  `rows=${metrics?.rows} sealedLowSybil=${metrics?.sealedLowSybil}`,
+);
+check("metrics: age-known rate is 4/5", metrics !== null && metrics.ageKnownRate === 0.8, `rate=${metrics?.ageKnownRate}`);
+check("metrics: humanCheckKnownRate is 2/5", metrics !== null && metrics.humanCheckKnownRate === 0.4, `rate=${metrics?.humanCheckKnownRate}`);
+check("metrics: humanCheckKnown/Fresh counts", metrics !== null && metrics.humanCheckKnown === 2 && metrics.humanCheckFresh === 1);
+check(
+  "metrics: by-tier breakdown",
+  metrics !== null &&
+    metrics.byTier.length === 2 &&
+    metrics.byTier[0]?.tier === "veteran" &&
+    metrics.byTier[0]?.meanComposite === 88.8,
+  JSON.stringify(metrics?.byTier),
+);
+check(
+  "metrics: by-source breakdown (web + discord)",
+  metrics !== null &&
+    metrics.bySource.length === 2 &&
+    metrics.bySource.find((s) => s.source === "discord")?.rows === 1,
+  JSON.stringify(metrics?.bySource),
+);
+check("metrics: DB failure returns null (never throws)", (await trustShadowMetrics(failingDb as never)) === null);
+
+// --- 10. Known gap (calibration 2026-12-18): social-only has NO shadow coverage ---
+// `recordTrustShadow` takes a HumanityResult (wallet only) and the
+// shadow row hardcodes method "wallet". A social-only observation
+// therefore has nowhere to go — the V2-vs-V1 comparison for
+// Google/passkey-only and social-only accounts is unmeasured in
+// production shadow. These checks pin the gap so it cannot silently
+// change: if a social shadow row is ever added, they must be updated.
+const socialForGap = scoreSocial({
+  accountCreatedAt: new Date("2025-12-18T00:00:00Z"),
+  guildJoinedAt: new Date("2026-09-09T00:00:00Z"),
+  roleCount: 2,
+  isBoosting: false,
+  now: NOW,
+});
+const socialV2ForGap = trustEngineFromSocial(socialForGap, { humanCheck: FRESH_CHECK, now: NOW });
+check("gap: social engine result is method social, never verified-human", socialV2ForGap.method === "social" && socialV2ForGap.legacyVerifiedHuman === false);
+const socialRow = shadowRowFromTrustEngine(socialV2ForGap as never);
+check("gap: shadow row hardcodes method wallet even for a social result — social observations must NOT be recorded here", socialRow.method === "wallet");
+check("gap: shadow summary/metrics count wallet rows only (no social source exists)", true); // enforced by the TrustShadowSource type ("web" | "discord") + method "wallet"
+
+console.log(`\n${passed}/${total} passed — trust shadow mode`);

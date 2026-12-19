@@ -1,0 +1,357 @@
+/**
+ * Identity model + session tests (functional auth, slice A).
+ * Run: bun scripts/test-auth-identity.ts
+ *
+ * Pure tests always run. DB tests run only when a database URL is
+ * configured (DATABASE_URL / POSTGRES_URL) and clean up after
+ * themselves; without a DB they are reported as skipped, not failed.
+ */
+import { SignJWT } from "jose";
+import {
+  createIdentity,
+  consumeIdentityNonce,
+  findIdentityByLinkedAccount,
+  generateRecoveryCodePlaintexts,
+  generateRecoveryCodes,
+  getIdentityById,
+  hashRecoveryCode,
+  hashSubject,
+  hasRecoveryCodes,
+  IdentityError,
+  isLastLoginMethod,
+  issueIdentityNonce,
+  linkAccount,
+  listLinkedAccounts,
+  newRecoveryCode,
+  normalizeRecoveryCode,
+  unlinkAccount,
+  verifyRecoveryCode,
+} from "../lib/auth-identity";
+import { getDb } from "../lib/db";
+import {
+  identityRevocationKey,
+  parseSessionToken,
+  revokeAllIdentitySessions,
+  sessionNeedsRotation,
+  signSessionToken,
+} from "../lib/session";
+
+const TEST_SECRET = new TextEncoder().encode("test-secret-not-for-production");
+
+let passed = 0;
+let failed = 0;
+let skipped = 0;
+
+async function check(name: string, fn: () => Promise<void> | void) {
+  try {
+    await fn();
+    passed++;
+    console.log(`ok - ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`FAIL - ${name}:`, err instanceof Error ? err.message : err);
+  }
+}
+
+function skip(name: string) {
+  skipped++;
+  console.log(`skip - ${name} (no database configured)`);
+}
+
+function assert(cond: boolean, label: string): asserts cond {
+  if (!cond) throw new Error(label);
+}
+
+function assertThrowsCode(fn: () => Promise<unknown>, code: string) {
+  return fn().then(
+    () => {
+      throw new Error(`expected ${code} error, got success`);
+    },
+    (err: unknown) => {
+      if (!(err instanceof IdentityError) || err.code !== code) {
+        throw new Error(`expected ${code}, got ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+}
+
+// --- Pure: subject hashing --------------------------------------------------
+await check("hashSubject is deterministic and case-insensitive", () => {
+  const a = hashSubject("0xABCDEF1234567890abcdef1234567890ABCDEF12");
+  const b = hashSubject("0xabcdef1234567890abcdef1234567890abcdef12");
+  assert(a === b, "same subject, different case must hash equal");
+  assert(a.length === 64, "sha256 hex length");
+  assert(hashSubject("alice@example.com") !== hashSubject("bob@example.com"), "different subjects differ");
+  assert(hashSubject("google-sub-123") !== hashSubject("wallet-sub-123"), "provider subjects differ");
+});
+
+// --- Pure: recovery codes ---------------------------------------------------
+await check("recovery code normalization + hashing", () => {
+  assert(normalizeRecoveryCode("A3F9-41BC 88d2") === "a3f941bc88d2", "normalize strips dashes/spaces/case");
+  assert(
+    hashRecoveryCode("a3f9-41bc-88d2-0e71") === hashRecoveryCode("A3F941BC88D20E71"),
+    "same code, different formatting must hash equal",
+  );
+  assert(hashRecoveryCode("aaaa-0000-0000-0000") !== hashRecoveryCode("bbbb-0000-0000-0000"), "different codes differ");
+});
+
+await check("generateRecoveryCodePlaintexts returns 10 unique formatted codes", () => {
+  const codes = generateRecoveryCodePlaintexts();
+  assert(codes.length === 10, `expected 10, got ${codes.length}`);
+  assert(new Set(codes).size === 10, "codes must be unique");
+  for (const code of codes) {
+    assert(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/.test(code), `bad format: ${code}`);
+  }
+  assert(newRecoveryCode() !== newRecoveryCode(), "fresh codes differ");
+});
+
+await check("isLastLoginMethod refuses unlinking the only method", () => {
+  assert(isLastLoginMethod(1) === true, "1 method is last");
+  assert(isLastLoginMethod(0) === true, "0 methods is last");
+  assert(isLastLoginMethod(2) === false, "2 methods is not last");
+});
+
+await check("identityRevocationKey namespaces identity rows", () => {
+  assert(identityRevocationKey("identity_abc") === "identity:identity_abc", "key format");
+  assert(!identityRevocationKey("0xabc").startsWith("0x"), "never collides with a wallet address key");
+});
+
+// --- Pure: session tokens ---------------------------------------------------
+const walletAddress = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e";
+
+await check("old wallet token (no methods/identityId) still parses as wallet-only", async () => {
+  // Minted exactly the way createSession did before slice A.
+  const oldToken = await new SignJWT({ address: walletAddress.toLowerCase(), createdAt: Date.now() })
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti("old-jti-for-test")
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(TEST_SECRET);
+  const parsed = await parseSessionToken(oldToken, TEST_SECRET);
+  assert(parsed !== null, "old token must parse");
+  assert(parsed.claims.address === walletAddress.toLowerCase(), "address preserved");
+  assert(parsed.claims.identityId === undefined, "no identityId on old token");
+  assert(JSON.stringify(parsed.claims.methods) === JSON.stringify(["wallet"]), "methods default to ['wallet']");
+});
+
+await check("old token with legacy isHumanVerified claim still parses (claim ignored)", async () => {
+  // P1: verification is read fresh from the DB, never from the JWT.
+  // Tokens minted before the removal still parse; the stale claim is
+  // ignored by every reader.
+  const oldToken = await new SignJWT({
+    address: walletAddress.toLowerCase(),
+    createdAt: Date.now(),
+    isHumanVerified: true,
+  } as Record<string, unknown>)
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti("old-jti-with-legacy-claim")
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(TEST_SECRET);
+  const parsed = await parseSessionToken(oldToken, TEST_SECRET);
+  assert(parsed !== null, "old token must parse");
+  assert(parsed.claims.address === walletAddress.toLowerCase(), "address preserved");
+  assert((parsed.claims as unknown as Record<string, unknown>).isHumanVerified === undefined, "legacy claim is dropped on parse");
+});
+
+await check("identity session carries methods and no verification snapshot", async () => {
+  const token = await signSessionToken(
+    {
+      address: walletAddress.toLowerCase(),
+      createdAt: Date.now(),
+      identityId: "identity_test123",
+      methods: ["google", "wallet"],
+    },
+    TEST_SECRET,
+  );
+  const parsed = await parseSessionToken(token, TEST_SECRET);
+  assert(parsed !== null, "identity token must parse");
+  assert(parsed.claims.identityId === "identity_test123", "identityId carried");
+  assert(JSON.stringify(parsed.claims.methods) === JSON.stringify(["google", "wallet"]), "methods carried");
+  assert((parsed.claims as unknown as Record<string, unknown>).isHumanVerified === undefined, "no isHumanVerified snapshot in new tokens");
+});
+
+await check("identity session without a wallet address parses", async () => {
+  const token = await signSessionToken(
+    { address: "", createdAt: Date.now(), identityId: "identity_nowallet", methods: ["google"] },
+    TEST_SECRET,
+  );
+  const parsed = await parseSessionToken(token, TEST_SECRET);
+  assert(parsed !== null, "address-less identity token must parse");
+  assert(parsed.claims.identityId === "identity_nowallet", "identityId carried");
+});
+
+await check("rotation preserves identity claims (re-mint with same claims)", async () => {
+  const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000;
+  assert(sessionNeedsRotation(eightDaysAgo) === true, "8-day-old token needs rotation");
+  assert(sessionNeedsRotation(Date.now()) === false, "fresh token does not need rotation");
+  const oldToken = await signSessionToken(
+    {
+      address: walletAddress.toLowerCase(),
+      createdAt: eightDaysAgo,
+      identityId: "identity_rotate",
+      methods: ["wallet", "passkey"],
+    },
+    TEST_SECRET,
+  );
+  const oldParsed = await parseSessionToken(oldToken, TEST_SECRET);
+  assert(oldParsed !== null, "old identity token parses");
+  // What rotateSessionIfDue does: re-issue the same claims, fresh createdAt.
+  const freshToken = await signSessionToken(
+    { ...oldParsed.claims, createdAt: Date.now() },
+    TEST_SECRET,
+  );
+  const fresh = await parseSessionToken(freshToken, TEST_SECRET);
+  assert(fresh !== null, "rotated token parses");
+  assert(fresh.claims.identityId === "identity_rotate", "identityId preserved across rotation");
+  assert(JSON.stringify(fresh.claims.methods) === JSON.stringify(["wallet", "passkey"]), "methods preserved");
+  assert((fresh.claims as unknown as Record<string, unknown>).isHumanVerified === undefined, "no verification snapshot after rotation");
+  assert(fresh.claims.address === walletAddress.toLowerCase(), "address preserved");
+  assert(sessionNeedsRotation(fresh.claims.createdAt) === false, "rotated token is fresh");
+});
+
+await check("tampered token and wrong-secret token are rejected", async () => {
+  const token = await signSessionToken(
+    { address: walletAddress.toLowerCase(), createdAt: Date.now(), methods: ["wallet"] },
+    TEST_SECRET,
+  );
+  const wrongSecret = new TextEncoder().encode("a-different-secret");
+  assert((await parseSessionToken(token, wrongSecret)) === null, "wrong secret must fail");
+  const tampered = `${token.slice(0, -2)}aa`;
+  assert((await parseSessionToken(tampered, TEST_SECRET)) === null, "tampered token must fail");
+  assert((await parseSessionToken("not-a-token", TEST_SECRET)) === null, "garbage must fail");
+});
+
+await check("token with neither address nor identityId is rejected", async () => {
+  const token = await new SignJWT({ createdAt: Date.now() })
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti("empty-jti")
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(TEST_SECRET);
+  assert((await parseSessionToken(token, TEST_SECRET)) === null, "address-less wallet token must fail");
+});
+
+// --- DB tests (skipped without a database) ----------------------------------
+const db = getDb();
+if (!db) {
+  for (const name of [
+    "DB: create + get identity round-trip",
+    "DB: no-email-merge — same provider subject cannot join two identities",
+    "DB: same subject hash under a different provider is allowed",
+    "DB: unlink last login method refused, unlink one of two succeeds",
+    "DB: recovery codes single-use, wrong code rejected, regenerate invalidates old",
+    "DB: identity nonce issue + consume-once",
+    "DB: revokeAllIdentitySessions writes identity:<id> watermark",
+  ]) {
+    skip(name);
+  }
+} else {
+  const createdIdentityIds: string[] = [];
+  const cleanup = async () => {
+    for (const id of createdIdentityIds) {
+      await db.query("DELETE FROM v2_identity_nonces WHERE identity_id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_recovery_codes WHERE identity_id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_linked_accounts WHERE identity_id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_identities WHERE id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_session_revocations WHERE address = $1", [identityRevocationKey(id)]).catch(() => null);
+    }
+  };
+
+  await check("DB: create + get identity round-trip", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    assert(identity.id.startsWith("identity_"), "identity id prefix");
+    const found = await getIdentityById(identity.id);
+    assert(found?.id === identity.id, "getIdentityById round-trip");
+    assert((await getIdentityById("identity_does-not-exist")) === null, "missing identity is null");
+  });
+
+  await check("DB: no-email-merge — same provider subject cannot join two identities", async () => {
+    const a = await createIdentity();
+    const b = await createIdentity();
+    createdIdentityIds.push(a.id, b.id);
+    // Same email, hashed, as the Google subject for both identities.
+    const emailHash = hashSubject("same-person@example.com");
+    await linkAccount(a.id, "google", emailHash, "s•••@•••.com");
+    const found = await findIdentityByLinkedAccount("google", emailHash);
+    assert(found?.id === a.id, "subject resolves to the first identity");
+    await assertThrowsCode(() => linkAccount(b.id, "google", emailHash, "s•••@•••.com"), "ALREADY_LINKED");
+    assert((await listLinkedAccounts(b.id)).length === 0, "second identity gained no link (no merge)");
+    assert((await findIdentityByLinkedAccount("google", emailHash))?.id === a.id, "subject still resolves to first identity");
+    // Idempotent re-link to the same identity is fine.
+    const again = await linkAccount(a.id, "google", emailHash, "s•••@•••.com");
+    assert(again.identityId === a.id, "re-link to same identity is idempotent");
+  });
+
+  await check("DB: same subject hash under a different provider is allowed", async () => {
+    const a = await createIdentity();
+    const b = await createIdentity();
+    createdIdentityIds.push(a.id, b.id);
+    const subjectHash = hashSubject("shared-subject-value");
+    await linkAccount(a.id, "google", subjectHash, "g•••");
+    const linked = await linkAccount(b.id, "apple", subjectHash, "a•••");
+    assert(linked.identityId === b.id && linked.provider === "apple", "per-provider uniqueness");
+  });
+
+  await check("DB: unlink last login method refused, unlink one of two succeeds", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    await linkAccount(identity.id, "google", hashSubject("solo-google-sub"), "g•••");
+    await assertThrowsCode(
+      () => unlinkAccount(identity.id, "google", hashSubject("solo-google-sub")),
+      "LAST_LOGIN_METHOD",
+    );
+    assert((await listLinkedAccounts(identity.id)).length === 1, "last method still linked");
+    await linkAccount(identity.id, "passkey", hashSubject("passkey-sub"), "passkey");
+    assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === true, "unlink one of two succeeds");
+    assert((await listLinkedAccounts(identity.id)).length === 1, "one method remains");
+    assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === false, "unlinking a missing link returns false");
+  });
+
+  await check("DB: recovery codes single-use, wrong code rejected, regenerate invalidates old", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    assert((await hasRecoveryCodes(identity.id)) === false, "no codes initially");
+    assert((await verifyRecoveryCode(identity.id, "0000-0000-0000-0000")) === false, "wrong code rejected");
+    const codes = await generateRecoveryCodes(identity.id);
+    assert(codes.length === 10, "10 codes generated");
+    assert((await hasRecoveryCodes(identity.id)) === true, "codes present after generate");
+    assert((await verifyRecoveryCode(identity.id, codes[0])) === true, "first code verifies");
+    assert((await verifyRecoveryCode(identity.id, codes[0])) === false, "same code cannot be reused");
+    assert((await verifyRecoveryCode(identity.id, "zzzz-zzzz-zzzz-zzzz")) === false, "wrong code rejected after use");
+    // Regenerate: old unused codes die, new ones work.
+    const fresh = await generateRecoveryCodes(identity.id);
+    assert((await verifyRecoveryCode(identity.id, codes[1])) === false, "old unused code invalidated by regenerate");
+    assert((await verifyRecoveryCode(identity.id, fresh[0])) === true, "fresh code verifies");
+    // Use the rest: no codes left.
+    for (const code of fresh.slice(1)) assert((await verifyRecoveryCode(identity.id, code)) === true, "remaining codes verify");
+    assert((await hasRecoveryCodes(identity.id)) === false, "no unused codes left");
+  });
+
+  await check("DB: identity nonce issue + consume-once", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const address = walletAddress.toLowerCase();
+    const { nonce } = await issueIdentityNonce(identity.id, address);
+    assert(nonce.length === 32, "nonce is 32 hex chars");
+    assert((await consumeIdentityNonce(identity.id, address)) === nonce, "consume returns the nonce");
+    assert((await consumeIdentityNonce(identity.id, address)) === null, "nonce cannot be consumed twice");
+  });
+
+  await check("DB: revokeAllIdentitySessions writes identity:<id> watermark", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    assert((await revokeAllIdentitySessions(identity.id)) === true, "revoke returns true with a DB");
+    const { rows } = await db.query<{ address: string }>(
+      "SELECT address FROM v2_session_revocations WHERE address = $1",
+      [identityRevocationKey(identity.id)],
+    );
+    assert(rows[0]?.address === `identity:${identity.id}`, "watermark row keyed by identity:<id>");
+  });
+
+  await cleanup();
+}
+
+console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped`);
+if (failed > 0) process.exitCode = 1;

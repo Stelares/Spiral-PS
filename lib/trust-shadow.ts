@@ -1,0 +1,390 @@
+import type { Pool } from "pg";
+import type { HumanityResult } from "./score";
+import {
+  trustEngineFromWallet,
+  type HumanCheckInput,
+  type TrustEngineResult,
+} from "./trust-engine";
+import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain } from "./wallet-age";
+
+/**
+ * Trust Engine V2 — SHADOW MODE (live in production, decides NOTHING).
+ *
+ * On a real verification the caller computes V2 alongside V1 and
+ * records the comparison here. V1 remains the ONLY decision for
+ * seals, eligibility, Verified Human, the public API's
+ * `verifiedHuman`, Discord grants, and every V1 contract. Nothing
+ * in this module can change a seal, a score, or a response — it only
+ * observes and, when the caller asks, shapes an extra experimental
+ * field for the response.
+ *
+ * Privacy (deliberate, minimal):
+ *  - The shadow row stores NO wallet address, NO pass id, NO
+ *    Discord id, NO IP, NO fingerprint — only the numeric V1/V2
+ *    comparison, the age tier, generic labels, and the observation
+ *    source ("web" vs "discord"). Rows are aggregate statistics,
+ *    not per-user records; they cannot be joined back to a person
+ *    from this table alone.
+ *  - No new data retention beyond this one additive table
+ *    (`v2_trust_shadow`, CREATE TABLE IF NOT EXISTS in lib/db.ts).
+ *  - No wallet contents beyond what V1 already reads (txCount /
+ *    balance per network); the wallet-age lookup reuses the same
+ *    public Ethereum RPCs and the same address V1 already scored.
+ *
+ * Kill switch: set `SPIRALID_TRUST_SHADOW=0` and no row is written
+ * and no age lookup runs (default is ON — shadow is the point of
+ * this deployment). Removing the call sites reverts to V1-only with
+ * zero data impact, since V1 never reads this table.
+ */
+
+export const TRUST_SHADOW_VERSION = "trust-shadow-v1" as const;
+
+/** Flag-off kill switch. Default ON; `SPIRALID_TRUST_SHADOW=0` disables. */
+export function trustShadowEnabled(): boolean {
+  return process.env.SPIRALID_TRUST_SHADOW !== "0";
+}
+
+export interface TrustShadowRow {
+  /** Where the observation came from: the web verify/recheck flow or the Discord /verify flow. Aggregate metadata only. */
+  source: TrustShadowSource;
+  method: "wallet";
+  legacyScore: number;
+  legacyVerified: boolean;
+  v2Composite: number;
+  v2Reputation: number;
+  v2Trust: number;
+  v2Sybil: number;
+  deltaVsLegacy: number;
+  /** "unknown" | "new" | "established" | "mature" | "veteran" — tier only, never a date. */
+  walletAgeTier: string;
+  walletAgeKnown: boolean;
+  partial: boolean;
+  /** Generic engine labels only (e.g. "low-sybil-cost"), comma-joined. */
+  labels: string;
+  /**
+   * Human-check evidence coverage (V2 decision input, P3): true when
+   * the caller supplied a human-check record for this observation
+   * (fresh, expired, revoked or not-yet-valid — any record counts
+   * as "known"; missing means the caller had no record to report).
+   * Never a provider name, token, or timestamp — aggregate only.
+   */
+  humanCheckKnown: boolean;
+  /** True when the supplied human-check record was fresh at decision time. */
+  humanCheckFresh: boolean;
+}
+
+/** Observation source. "web" = /api/auth/verify + /api/pass/recheck; "discord" = the bot's /verify live re-read. */
+export type TrustShadowSource = "web" | "discord";
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Pure: build the aggregate-only shadow row from a V2 result. No I/O. */
+export function shadowRowFromTrustEngine(
+  v2: TrustEngineResult,
+  source: TrustShadowSource = "web",
+): TrustShadowRow {
+  const ageLabel = v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown";
+  return {
+    source,
+    method: "wallet",
+    legacyScore: round1(v2.legacyScore * 100) / 100,
+    legacyVerified: v2.legacyVerifiedHuman,
+    v2Composite: v2.composite,
+    v2Reputation: v2.reputation.score,
+    v2Trust: v2.trust.score,
+    v2Sybil: v2.sybilResistance.score,
+    deltaVsLegacy: v2.deltaVsLegacy,
+    walletAgeTier: ageLabel.replace("wallet-age-", ""),
+    walletAgeKnown: !v2.labels.includes("wallet-age-unknown"),
+    partial: v2.partial,
+    labels: v2.labels.join(","),
+    humanCheckKnown: v2.verification.humanCheckStatus !== "missing",
+    humanCheckFresh: v2.verification.humanCheckStatus === "fresh",
+  };
+}
+
+/**
+ * Compute V2 for a live HumanityResult and record the shadow row.
+ * Never throws and never blocks the caller's decision: every failure
+ * (flag off, DB down, age lookup timeout) degrades to "no row" and a
+ * console warning. The returned V2 result is for the caller's
+ * optional experimental field only — never for a decision.
+ *
+ * `agePromise` (optional): a `lookupWalletAgeDays` call the caller
+ * started in parallel with the V1 score read, so the age lookup
+ * hides inside the score latency instead of adding to it. When it
+ * does not resolve within `ageBudgetMs`, age stays unknown (the
+ * safe, capped default).
+ */
+export async function recordTrustShadow(
+  db: Pool | null,
+  live: HumanityResult,
+  opts: {
+    agePromise?: Promise<number | null>;
+    ageBudgetMs?: number;
+    /** Observation source; "web" by default, "discord" for the bot's /verify live re-read. */
+    source?: TrustShadowSource;
+    /**
+     * Human-check evidence for this identity, when the caller has
+     * it (P2's route / P1's verification-state helper). Optional:
+     * when absent the row records humanCheckKnown=false — the
+     * coverage rate then measures how much of real traffic carries
+     * the new evidence, it does not block the row.
+     */
+    humanCheck?: HumanCheckInput;
+    /** Evaluation time for human-check expiry; defaults to now. */
+    now?: Date | string;
+  } = {},
+): Promise<TrustEngineResult | null> {
+  try {
+    if (!trustShadowEnabled()) return null;
+    let walletAgeDays: number | null = null;
+    if (opts.agePromise) {
+      // Budget AFTER the V1 score read: the lookup already ran in
+      // parallel with the score, so 5 s here covers a ~6–7 s total
+      // lookup. On expiry age stays unknown (safe, capped default).
+      const budgetMs = opts.ageBudgetMs ?? 5_000;
+      walletAgeDays = await Promise.race([
+        opts.agePromise.catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
+      ]);
+    }
+    const v2 = trustEngineFromWallet(live, {
+      walletAgeDays,
+      humanCheck: opts.humanCheck ?? null,
+      now: opts.now,
+    });
+    if (db) {
+      const row = shadowRowFromTrustEngine(v2, opts.source ?? "web");
+      await db
+        .query(
+          `INSERT INTO v2_trust_shadow
+             (source, method, legacy_score, legacy_verified, v2_composite, v2_reputation,
+              v2_trust, v2_sybil, delta_vs_legacy, wallet_age_tier, wallet_age_known,
+              partial, labels, human_check_known, human_check_fresh)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            row.source,
+            row.method,
+            row.legacyScore,
+            row.legacyVerified,
+            row.v2Composite,
+            row.v2Reputation,
+            row.v2Trust,
+            row.v2Sybil,
+            row.deltaVsLegacy,
+            row.walletAgeTier,
+            row.walletAgeKnown,
+            row.partial,
+            row.labels,
+            row.humanCheckKnown,
+            row.humanCheckFresh,
+          ],
+        )
+        .catch((error: unknown) => {
+          console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : error);
+        });
+    }
+    return v2;
+  } catch (error) {
+    console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/**
+ * Start a wallet-age lookup in parallel with the V1 score read.
+ * Multi-chain by default (earliest first activity across Ethereum,
+ * Polygon, Base, Arbitrum, Optimism) — pass `{ multiChain: false }`
+ * for the Ethereum-only baseline. Never throws.
+ */
+export function startWalletAgeLookup(
+  address: string,
+  opts: { multiChain?: boolean } = {},
+): Promise<number | null> {
+  const multiChain = opts.multiChain ?? true;
+  return (multiChain ? lookupWalletAgeDaysMultiChain(address) : lookupWalletAgeDays(address)).catch(() => null);
+}
+
+/**
+ * The experimental opt-in response field. Additive only, clearly
+ * labelled: it NEVER changes `score`, `isVerified`, or any seal.
+ * The caller includes it only when the user explicitly opted in.
+ */
+export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, unknown> {
+  return {
+    experimental: true,
+    version: v2.version,
+    method: v2.method,
+    reputation: v2.reputation.score,
+    trust: v2.trust.score,
+    sybilResistance: v2.sybilResistance.score,
+    composite: v2.composite,
+    deltaVsLegacy: v2.deltaVsLegacy,
+    labels: v2.labels,
+    walletAgeTier: v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown",
+    partial: v2.partial,
+    note: "Experimental Trust Engine v2 preview — does not affect your score, seal, or eligibility. V1 remains the only decision.",
+  };
+}
+
+/** Aggregate-only summary over the shadow table (counts and means, no rows). */
+export async function trustShadowSummary(db: Pool): Promise<{
+  rows: number;
+  sealedV1: number;
+  lowSybilCost: number;
+  /** Sealed by V1 AND flagged low-sybil-cost by V2 — the FP/FN watch number. */
+  sealedLowSybil: number;
+  meanDelta: number | null;
+  meanComposite: number | null;
+  ageKnown: number;
+  /** Share of rows whose wallet age was known — the age-source coverage. */
+  walletAgeKnownRate: number | null;
+  humanCheckKnown: number;
+  /** Share of rows that carried a human-check record — the new-evidence coverage. */
+  humanCheckKnownRate: number | null;
+  humanCheckFresh: number;
+} | null> {
+  try {
+    const { rows } = await db.query<{
+      rows: string;
+      sealed_v1: string;
+      low_sybil: string;
+      sealed_low_sybil: string;
+      mean_delta: string | null;
+      mean_composite: string | null;
+      age_known: string;
+      human_check_known: string;
+      human_check_fresh: string;
+    }>(
+      `SELECT COUNT(*) AS rows,
+              COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1,
+              COUNT(*) FILTER (WHERE labels LIKE '%low-sybil-cost%') AS low_sybil,
+              COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%low-sybil-cost%') AS sealed_low_sybil,
+              AVG(delta_vs_legacy) AS mean_delta,
+              AVG(v2_composite) AS mean_composite,
+              COUNT(*) FILTER (WHERE wallet_age_known) AS age_known,
+              COUNT(*) FILTER (WHERE human_check_known) AS human_check_known,
+              COUNT(*) FILTER (WHERE human_check_fresh) AS human_check_fresh
+       FROM v2_trust_shadow`,
+    );
+    const r = rows[0];
+    if (!r) return null;
+    const total = Number(r.rows);
+    return {
+      rows: total,
+      sealedV1: Number(r.sealed_v1),
+      lowSybilCost: Number(r.low_sybil),
+      sealedLowSybil: Number(r.sealed_low_sybil),
+      meanDelta: r.mean_delta === null ? null : Number(r.mean_delta),
+      meanComposite: r.mean_composite === null ? null : Number(r.mean_composite),
+      ageKnown: Number(r.age_known),
+      walletAgeKnownRate: total === 0 ? null : Number(r.age_known) / total,
+      humanCheckKnown: Number(r.human_check_known),
+      humanCheckKnownRate: total === 0 ? null : Number(r.human_check_known) / total,
+      humanCheckFresh: Number(r.human_check_fresh),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface TrustShadowMetrics {
+  rows: number;
+  sealedV1: number;
+  lowSybilCost: number;
+  /** Sealed by V1 AND flagged low-sybil-cost by V2 — the FP/FN watch number. */
+  sealedLowSybil: number;
+  meanDelta: number | null;
+  meanComposite: number | null;
+  ageKnown: number;
+  /** Share of rows whose wallet age was known — the age-source coverage. */
+  ageKnownRate: number | null;
+  /** Share of rows that carried a human-check record — the new-evidence coverage. */
+  humanCheckKnownRate: number | null;
+  humanCheckKnown: number;
+  humanCheckFresh: number;
+  byTier: Array<{ tier: string; rows: number; meanComposite: number | null; sealedV1: number }>;
+  bySource: Array<{ source: string; rows: number; ageKnown: number }>;
+}
+
+/**
+ * Full shadow metrics for the activation decision: the same
+ * aggregate counts as the summary, plus the sealed-but-cheap
+ * count, the wallet-age coverage rate, and breakdowns by age tier
+ * and by observation source (web vs Discord). Aggregate SQL only —
+ * no individual rows ever leave the table.
+ */
+export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics | null> {
+  try {
+    const [agg, tiers, sources] = await Promise.all([
+      db.query<{
+        rows: string;
+        sealed_v1: string;
+        low_sybil: string;
+        sealed_low_sybil: string;
+        mean_delta: string | null;
+        mean_composite: string | null;
+        age_known: string;
+        human_check_known: string;
+        human_check_fresh: string;
+      }>(
+        `SELECT COUNT(*) AS rows,
+                COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1,
+                COUNT(*) FILTER (WHERE labels LIKE '%low-sybil-cost%') AS low_sybil,
+                COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%low-sybil-cost%') AS sealed_low_sybil,
+                AVG(delta_vs_legacy) AS mean_delta,
+                AVG(v2_composite) AS mean_composite,
+                COUNT(*) FILTER (WHERE wallet_age_known) AS age_known,
+                COUNT(*) FILTER (WHERE human_check_known) AS human_check_known,
+                COUNT(*) FILTER (WHERE human_check_fresh) AS human_check_fresh
+         FROM v2_trust_shadow`,
+      ),
+      db.query<{
+        tier: string;
+        rows: string;
+        mean_composite: string | null;
+        sealed_v1: string;
+      }>(
+        `SELECT wallet_age_tier AS tier, COUNT(*) AS rows,
+                AVG(v2_composite) AS mean_composite,
+                COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1
+         FROM v2_trust_shadow GROUP BY wallet_age_tier ORDER BY rows DESC`,
+      ),
+      db.query<{ source: string; rows: string; age_known: string }>(
+        `SELECT source, COUNT(*) AS rows,
+                COUNT(*) FILTER (WHERE wallet_age_known) AS age_known
+         FROM v2_trust_shadow GROUP BY source ORDER BY rows DESC`,
+      ),
+    ]);
+    const r = agg.rows[0];
+    if (!r) return null;
+    const total = Number(r.rows);
+    return {
+      rows: total,
+      sealedV1: Number(r.sealed_v1),
+      lowSybilCost: Number(r.low_sybil),
+      sealedLowSybil: Number(r.sealed_low_sybil),
+      meanDelta: r.mean_delta === null ? null : Number(r.mean_delta),
+      meanComposite: r.mean_composite === null ? null : Number(r.mean_composite),
+      ageKnown: Number(r.age_known),
+      ageKnownRate: total === 0 ? null : Number(r.age_known) / total,
+      humanCheckKnown: Number(r.human_check_known),
+      humanCheckKnownRate: total === 0 ? null : Number(r.human_check_known) / total,
+      humanCheckFresh: Number(r.human_check_fresh),
+      byTier: tiers.rows.map((t) => ({
+        tier: t.tier,
+        rows: Number(t.rows),
+        meanComposite: t.mean_composite === null ? null : Number(t.mean_composite),
+        sealedV1: Number(t.sealed_v1),
+      })),
+      bySource: sources.rows.map((s) => ({
+        source: s.source,
+        rows: Number(s.rows),
+        ageKnown: Number(s.age_known),
+      })),
+    };
+  } catch {
+    return null;
+  }
+}

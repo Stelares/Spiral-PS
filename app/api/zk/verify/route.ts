@@ -1,0 +1,95 @@
+import { z } from "zod";
+import { ensureSchema, getDb } from "@/lib/db";
+import { AUDIENCE_RE } from "@/lib/credential";
+import { clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
+import {
+  audienceToField,
+  isFieldElement,
+  nullifierHash,
+  verifyZkProof,
+} from "@/lib/zk";
+
+export const dynamic = "force-dynamic";
+
+// Stage 3: Groth16 verification is CPU-heavy single-thread work;
+// same 30s budget as the Discord/Stripe routes.
+export const maxDuration = 30;
+
+const FieldElement = z.string().refine(isFieldElement, "must be a bn128 field element");
+const Proof = z.object({
+  pi_a: z.tuple([FieldElement, FieldElement, FieldElement]),
+  pi_b: z.tuple([
+    z.tuple([FieldElement, FieldElement]),
+    z.tuple([FieldElement, FieldElement]),
+    z.tuple([FieldElement, FieldElement]),
+  ]),
+  pi_c: z.tuple([FieldElement, FieldElement, FieldElement]),
+  protocol: z.literal("groth16"),
+  curve: z.literal("bn128"),
+});
+
+const Body = z.object({
+  proof: Proof,
+  publicSignals: z.tuple([FieldElement, FieldElement, FieldElement, FieldElement]),
+  audience: z.string().regex(AUDIENCE_RE),
+});
+
+/**
+ * Verifies a Spiral ID zero-knowledge proof of humanity.
+ *
+ * Deliberately cross-origin: third-party verifiers call this from
+ * their own backends. There is no session and no CSRF token — the
+ * only state change is recording the nullifier (first-write-wins),
+ * which is exactly the anti-replay property.
+ *
+ * Checks, in order: Groth16 proof valid against the published
+ * verification key; the audience field matches the named audience;
+ * the commitment is registered and unexpired; the nullifier was never
+ * used for this audience. A replayed proof fails the nullifier check.
+ */
+export async function POST(request: Request) {
+  try {
+    if (!(await rateLimit(clientKey(request, "zk-verify"), 30, 60_000))) {
+      return fail("Too many requests", 429, "RATE_LIMITED");
+    }
+    const { proof, publicSignals, audience } = Body.parse((await readJson(request)) ?? {});
+    const [commitment, nullifier, thresholdBand, audienceField] = publicSignals;
+    if (audienceToField(audience) !== audienceField) {
+      return fail("Audience does not match the proof", 400, "AUDIENCE_MISMATCH");
+    }
+    if (!(await verifyZkProof(proof, publicSignals))) {
+      return fail("Invalid zero-knowledge proof", 400, "INVALID_PROOF");
+    }
+    const db = getDb();
+    if (!db) return fail("Database unavailable", 503, "DB_UNAVAILABLE");
+    await ensureSchema(db);
+    const { rows } = await db.query(
+      "SELECT 1 FROM v2_zk_commitments WHERE commitment = $1 AND expires_at > now()",
+      [commitment],
+    );
+    if (rows.length === 0) {
+      return fail("Commitment is not registered or has expired", 400, "COMMITMENT_NOT_REGISTERED");
+    }
+    const nh = nullifierHash(nullifier);
+    // Atomic first-write-wins: the SELECT-then-INSERT this replaced
+    // had a race — two concurrent replays of the same valid proof
+    // could both pass the SELECT and both verify. The INSERT itself
+    // is the check now (nullifier_hash is the primary key): if it
+    // inserts 0 rows, the nullifier was already used.
+    const inserted = await db.query(
+      "INSERT INTO v2_zk_nullifiers (nullifier_hash, audience) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1",
+      [nh, audience],
+    );
+    if ((inserted.rowCount ?? 0) === 0) {
+      return fail("This proof was already used for this audience", 400, "NULLIFIER_REUSED");
+    }
+    return ok({
+      verifiedHuman: true,
+      thresholdBand: Number(thresholdBand),
+      audience,
+      commitment,
+    });
+  } catch (error) {
+    return handleError(error);
+  }
+}

@@ -1,0 +1,430 @@
+import { createHash, randomUUID } from "node:crypto";
+import { SignJWT, jwtVerify } from "jose";
+import { cookies } from "next/headers";
+import { ensureSchema, getDb } from "./db";
+import {
+  createIdentity,
+  findIdentityByLinkedAccount,
+  hashSubject,
+  linkAccount,
+} from "./auth-identity";
+import { maskAddress } from "./pass";
+
+export interface SessionData {
+  address: string;
+  createdAt: number;
+  /** The token's jti, when present (all sessions minted after the
+   *  rotation change carry one). */
+  jti?: string;
+  /** True when this session is older than the rotation interval and
+   *  should be exchanged for a fresh token (see rotateSessionIfDue). */
+  needsRotation?: boolean;
+  /** Slice A — identity sessions. Absent on wallet-only sessions. */
+  identityId?: string;
+  /** Login methods this session was established with, e.g. ['wallet'].
+   *  Wallet-only sessions (old and new) report ['wallet']. */
+  methods?: string[];
+  // NOTE (P1, 2026-12-18): the session JWT carries NO verification
+  // snapshot. `isHumanVerified` used to be minted into identity
+  // sessions from the linked wallet's pass at login time and never
+  // re-validated during the session's 30-day life — a revoked or
+  // expired seal still read as verified until re-login. Verification
+  // state now lives in the DB (v2_verifications) and is read fresh
+  // by lib/verification.ts (getVerificationState). Old tokens that
+  // still carry the claim parse fine; the claim is ignored.
+}
+
+/** The claims carried in a session JWT (subset of SessionData). */
+export interface SessionClaims {
+  address: string;
+  createdAt: number;
+  identityId?: string;
+  methods?: string[];
+}
+
+const COOKIE_NAME = "spiral-session";
+// 30 days: a wallet sign-in is the whole login, and re-signing every
+// week is what made returning users feel logged out. The cookie is
+// HttpOnly + Secure + SameSite=Lax, scoped to .spiralid.com, and any
+// session can be revoked server-side on logout, so a longer life is
+// a UX choice, not an open door.
+const MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+
+/**
+ * P1-4 — rotation. A session older than this is exchanged for a fresh
+ * token (new jti, old jti revoked) on the next authenticated call that
+ * opts into rotation (today: GET /api/auth/session, which the
+ * dashboard calls on load). A stolen cookie is therefore useful for
+ * at most the rotation interval after the victim's next visit, not
+ * the full 30 days. The 30-day absolute expiry is unchanged.
+ */
+export const SESSION_ROTATION_INTERVAL_SECONDS = 60 * 60 * 24 * 7;
+
+/**
+ * P1-4 — jti grandfathering. Sessions minted before this cutoff
+ * (pre-rotation tokens, 7-day life at the time) may still lack a jti
+ * and stay valid until they expire. Any token minted at/after the
+ * cutoff without a jti is rejected: createSession always sets one,
+ * so a missing jti on a new token means it was not minted by us.
+ * Cutoff: 2026-12-18T00:00:00Z (the rotation change). All
+ * grandfathered tokens expire by 2027-01-17 at the latest.
+ */
+export const SESSION_JTI_REQUIRED_AFTER_MS = Date.UTC(2026, 11, 18);
+
+/** Pure: does a session created at `createdAtMs` need rotation now? */
+export function sessionNeedsRotation(createdAtMs: number, nowMs = Date.now()): boolean {
+  return nowMs - createdAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
+}
+
+/** Pure: must a token minted at `createdAtMs` carry a jti? */
+export function sessionJtiRequired(createdAtMs: number): boolean {
+  return createdAtMs >= SESSION_JTI_REQUIRED_AFTER_MS;
+}
+
+/**
+ * Shared session cookie across spiralid.com and app.spiralid.com.
+ * A host-only cookie set on www would never be sent to the app host
+ * (and vice versa), so on spiralid.com hosts the cookie is scoped to
+ * ".spiralid.com" — one sign-in works on both. Any other host
+ * (localhost, *.vercel.app previews) keeps a host-only cookie, where a
+ * ".spiralid.com" domain would silently drop the cookie entirely.
+ * Existing host-only cookies from before this change stay host-only
+ * until the next sign-in; see the logout route, which clears both.
+ */
+export function sessionCookieDomain(host: string | null | undefined): string | undefined {
+  if (!host) return undefined;
+  const hostname = host.split(":")[0].toLowerCase();
+  if (hostname === "spiralid.com" || hostname.endsWith(".spiralid.com")) return ".spiralid.com";
+  return undefined;
+}
+
+function cookieOptions(host?: string | null) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    domain: sessionCookieDomain(host),
+  };
+}
+
+function secretKey(): Uint8Array {
+  // SPIRAL_ID_SECRET (pre-rebuild fallback) was removed 2026-12-17:
+  // SESSION_SECRET is the only session secret now. The legacy value
+  // can no longer mint or validate sessions even if it still exists
+  // as an env var — delete it in the Vercel dashboard to finish.
+  const secret = process.env.SESSION_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET environment variable is required in production");
+  }
+  return new TextEncoder().encode(secret || "dev-fallback-secret-not-for-production");
+}
+
+export function isSessionConfigured(): boolean {
+  return Boolean(process.env.SESSION_SECRET) || process.env.NODE_ENV !== "production";
+}
+
+export interface ParsedSessionToken {
+  claims: SessionClaims;
+  jti?: string;
+  iat?: number;
+  exp?: number;
+}
+
+/**
+ * Pure: mint a session JWT from claims. Shared by createSession,
+ * createIdentitySession and rotateSessionIfDue so rotation re-issues
+ * exactly the claims the token already had. Exported for tests.
+ */
+export async function signSessionToken(
+  claims: SessionClaims,
+  secret: Uint8Array = secretKey(),
+): Promise<string> {
+  return new SignJWT({ ...claims })
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti(randomUUID())
+    .setIssuedAt()
+    .setExpirationTime(`${MAX_AGE_SECONDS}s`)
+    .sign(secret);
+}
+
+/**
+ * Pure: verify a session JWT and extract its claims. Old wallet tokens
+ * (no `methods`, no `identityId`) still parse: methods defaults to
+ * ['wallet']. Tokens minted after the rotation cutoff without a jti
+ * are rejected. Server-side revocation (jti denylist, revoke-all
+ * watermarks) is NOT checked here — getSession does that.
+ * Exported for tests.
+ */
+export async function parseSessionToken(
+  token: string,
+  secret: Uint8Array = secretKey(),
+): Promise<ParsedSessionToken | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret);
+    const createdAt = typeof payload.createdAt === "number" ? payload.createdAt : 0;
+    if (typeof payload.jti !== "string") {
+      if (createdAt === 0 || sessionJtiRequired(createdAt)) return null;
+    }
+    const address =
+      typeof payload.address === "string" ? payload.address.toLowerCase() : "";
+    const identityId =
+      typeof payload.identityId === "string" ? payload.identityId : undefined;
+    // An identity session without an address is valid; a wallet-only
+    // token without one is not a session we ever minted.
+    if (!address && !identityId) return null;
+    const methods = Array.isArray(payload.methods)
+      ? (payload.methods.filter((m): m is string => typeof m === "string"))
+      : ["wallet"];
+    // P1: a legacy `isHumanVerified` claim in an old token is ignored,
+    // never trusted — verification is read fresh from the DB.
+    return {
+      claims: {
+        address,
+        createdAt,
+        ...(identityId ? { identityId } : {}),
+        methods: methods.length > 0 ? methods : ["wallet"],
+      },
+      jti: typeof payload.jti === "string" ? payload.jti : undefined,
+      iat: typeof payload.iat === "number" ? payload.iat : undefined,
+      exp: typeof payload.exp === "number" ? payload.exp : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function setSessionCookie(token: string, host?: string | null): Promise<void> {
+  const store = await cookies();
+  store.set(COOKIE_NAME, token, {
+    ...cookieOptions(host),
+    maxAge: MAX_AGE_SECONDS,
+  });
+}
+
+export async function createSession(address: string, host?: string | null): Promise<void> {
+  const token = await signSessionToken({
+    address: address.toLowerCase(),
+    createdAt: Date.now(),
+    methods: ["wallet"],
+  });
+  await setSessionCookie(token, host);
+}
+
+/**
+ * Slice A — mint a session for an identity (multi-method login).
+ * `address` is the linked wallet when the identity has one, else null.
+ * `methods` lists the login methods behind this session (e.g.
+ * ['wallet'], ['google'], ['recovery']). The session carries NO
+ * verification claim: verification is read fresh from the DB by
+ * lib/verification.ts, never snapshotted into the token.
+ */
+export async function createIdentitySession(
+  identityId: string,
+  opts: { address?: string | null; methods: string[] },
+  host?: string | null,
+): Promise<void> {
+  const token = await signSessionToken({
+    address: opts.address ? opts.address.toLowerCase() : "",
+    createdAt: Date.now(),
+    identityId,
+    methods: opts.methods.length > 0 ? opts.methods : ["wallet"],
+  });
+  await setSessionCookie(token, host);
+}
+
+/** Revokes one token by jti (server-side denylist, until its expiry). */
+async function revokeJti(jti: string, expSeconds: number): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  await ensureSchema(db);
+  await db.query(
+    `INSERT INTO v2_revoked_sessions (jti_hash, expires_at)
+     VALUES ($1, to_timestamp($2)) ON CONFLICT (jti_hash) DO NOTHING`,
+    [jtiHash(jti), expSeconds],
+  );
+  // Opportunistic cleanup of expired denylist rows.
+  await db.query("DELETE FROM v2_revoked_sessions WHERE expires_at <= now()");
+}
+
+/**
+ * P1-4 — revoke ALL sessions for an address ("sign out everywhere").
+ * Records a watermark: any token whose iat predates it is rejected
+ * by getSession, even if its jti was never individually revoked.
+ * Returns false when there is no database to record it in (sessions
+ * then still expire on their own, and per-token logout still works).
+ */
+export async function revokeAllSessions(address: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  await db.query(
+    `INSERT INTO v2_session_revocations (address, revoked_before)
+     VALUES ($1, now())
+     ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
+    [address.toLowerCase()],
+  );
+  return true;
+}
+
+async function isAddressRevoked(address: string, issuedAtSeconds: number): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  const { rows } = await db.query<{ revoked_before: Date }>(
+    "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
+    [address.toLowerCase()],
+  );
+  const row = rows[0];
+  if (!row) return false;
+  return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+}
+
+/**
+ * Slice A — the v2_session_revocations row key for an identity.
+ * The `address` column holds `identity:<id>` so identity-wide
+ * revocation reuses the same watermark table as wallet revoke-all.
+ */
+export function identityRevocationKey(identityId: string): string {
+  return `identity:${identityId}`;
+}
+
+/** Revokes ALL identity sessions (any method) for one identity. */
+export async function revokeAllIdentitySessions(identityId: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  await db.query(
+    `INSERT INTO v2_session_revocations (address, revoked_before)
+     VALUES ($1, now())
+     ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
+    [identityRevocationKey(identityId)],
+  );
+  return true;
+}
+
+async function isIdentityRevoked(identityId: string, issuedAtSeconds: number): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  const { rows } = await db.query<{ revoked_before: Date }>(
+    "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
+    [identityRevocationKey(identityId)],
+  );
+  const row = rows[0];
+  if (!row) return false;
+  return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+}
+
+export async function getSession(): Promise<SessionData | null> {
+  const store = await cookies();
+  const token = store.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+  const parsed = await parseSessionToken(token);
+  if (!parsed) return null;
+  const { claims, jti, iat } = parsed;
+  // P1-4: individually revoked jti.
+  if (jti && (await isRevoked(jti))) return null;
+  // P1-4: revoke-all watermark (iat predates the revocation).
+  if (typeof iat === "number") {
+    if (claims.address && (await isAddressRevoked(claims.address, iat))) return null;
+    if (claims.identityId && (await isIdentityRevoked(claims.identityId, iat))) return null;
+  }
+  return {
+    address: claims.address,
+    createdAt: claims.createdAt,
+    jti,
+    needsRotation: sessionNeedsRotation(claims.createdAt),
+    ...(claims.identityId ? { identityId: claims.identityId } : {}),
+    methods: claims.methods,
+  };
+}
+
+/**
+ * P1-4 — rotation, called by routes that run on a normal signed-in
+ * visit (today: GET /api/auth/session). If the current token is older
+ * than the rotation interval, the old jti is revoked and a fresh
+ * token (new jti, fresh 30-day expiry) is set in the cookie.
+ * Returns "rotated" | "current" | "none" (no usable session).
+ * Deliberately NOT called inside getSession: rotating on every read
+ * would set cookies on public pages and break cached responses.
+ */
+export async function rotateSessionIfDue(host?: string | null): Promise<"rotated" | "current" | "none"> {
+  const store = await cookies();
+  const token = store.get(COOKIE_NAME)?.value;
+  if (!token) return "none";
+  const parsed = await parseSessionToken(token);
+  if (!parsed) return "none";
+  const { claims, jti, exp } = parsed;
+  if (claims.createdAt === 0 || !sessionNeedsRotation(claims.createdAt)) return "current";
+  if (jti && typeof exp === "number") {
+    await revokeJti(jti, exp).catch(() => null);
+  }
+  // P1 — wallet-only session upgrade. A wallet-only token that has
+  // reached rotation is re-issued as an identity session: the wallet
+  // is bound to a fresh identity (same pattern as the OIDC callback),
+  // or to the identity it is already linked to. Old wallet-only JWTs
+  // keep working until rotation; rotation never silently drops an
+  // identity session back to wallet-only, and a failed upgrade falls
+  // back to re-issuing the same claims instead of logging the user out.
+  let nextClaims = { ...claims };
+  if (!claims.identityId && claims.address) {
+    try {
+      const walletHash = hashSubject(claims.address);
+      let identity = await findIdentityByLinkedAccount("wallet", walletHash);
+      if (!identity) {
+        identity = await createIdentity();
+        await linkAccount(identity.id, "wallet", walletHash, maskAddress(claims.address), {
+          secret: claims.address,
+        });
+      }
+      nextClaims = {
+        ...claims,
+        identityId: identity.id,
+        methods: Array.from(new Set([...(claims.methods ?? ["wallet"]), "wallet"])),
+      };
+    } catch {
+      // No database / link failure: re-issue the wallet-only claims.
+    }
+  }
+  // Re-issue with the SAME claims (address, identityId, methods)
+  // and a fresh createdAt — rotation must never silently drop an
+  // identity session back to wallet-only.
+  const fresh = await signSessionToken({ ...nextClaims, createdAt: Date.now() });
+  await setSessionCookie(fresh, host);
+  return "rotated";
+}
+
+function jtiHash(jti: string): string {
+  return createHash("sha256").update(jti).digest("hex");
+}
+
+async function isRevoked(jti: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  const { rows } = await db.query(
+    "SELECT 1 FROM v2_revoked_sessions WHERE jti_hash = $1 AND expires_at > now()",
+    [jtiHash(jti)],
+  );
+  return rows.length > 0;
+}
+
+export async function clearSession(host?: string | null): Promise<void> {
+  const store = await cookies();
+  const token = store.get(COOKIE_NAME)?.value;
+  if (token) {
+    try {
+      const { payload } = await jwtVerify(token, secretKey());
+      if (typeof payload.jti === "string" && typeof payload.exp === "number") {
+        await revokeJti(payload.jti, payload.exp).catch(() => null);
+      }
+    } catch {
+      // Invalid/expired token: nothing to revoke; still clear the cookie.
+    }
+  }
+  store.set(COOKIE_NAME, "", {
+    ...cookieOptions(host),
+    maxAge: 0,
+  });
+}

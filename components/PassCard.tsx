@@ -1,0 +1,137 @@
+import Image from "next/image";
+import Link from "next/link";
+import QRCode from "qrcode";
+import PassActions from "./PassActions";
+import ScoreRing from "./ScoreRing";
+import { passAssetPath, passUrl, type SpiralPass } from "@/lib/pass";
+import { getVerificationStateForWalletAddress } from "@/lib/verification";
+import { APP_URL } from "@/lib/subdomains";
+
+/** The Spiral Pass card: compact premium card with the spiral seal,
+ *  verification state, humanity score, masked wallet, QR code and share
+ *  actions. Private previews show no share actions — sharing requires
+ *  making the pass public first. Server component.
+ *
+ *  P1: the seal label names the verification state
+ *  (lib/verification.ts) — a 50+ wallet score alone never renders
+ *  "Verified Human". */
+export default async function PassCard({ pass, privatePreview = false }: { pass: SpiralPass; privatePreview?: boolean }) {
+  const url = passUrl(pass);
+  const isPublic = pass.isPublic || pass.demo;
+  const qr = isPublic
+    ? await QRCode.toDataURL(url, {
+        width: 256,
+        margin: 1,
+        color: { dark: "#000000", light: "#bef264" },
+      }).catch(() => null)
+    : null;
+  const scorePct = Math.round(pass.score * 100);
+  const isSocial = pass.method === "social";
+  const verification =
+    !isSocial && pass.ownerAddress
+      ? await getVerificationStateForWalletAddress(pass.ownerAddress).catch(() => null)
+      : null;
+  const verifiedHuman = verification?.verifiedHuman ?? (pass.demo ? pass.isVerified : false);
+  const sealLabel = isSocial
+    ? pass.socialSealed
+      ? "Community Verified"
+      : "In Progress"
+    : verifiedHuman
+      ? "Verified"
+      : verification?.humanCheckPassed
+        ? "Human Check Passed"
+        : verification?.walletLinked
+          ? "Wallet Linked"
+          : "In Progress";
+  const badgeSnippet = `<a href="${url}"><img src="https://www.spiralid.com${passAssetPath(pass)}/badge" alt="Spiral Pass" height="28"></a>`;
+  const created = pass.createdAt
+    ? new Date(pass.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })
+    : null;
+
+  return (
+    <section className="card pass-card" aria-label="Spiral Pass">
+      <div className="pass-card-top">
+        <span className="pass-card-brand">Spiral Pass</span>
+        {pass.demo ? <span className="badge">Demo Pass</span> : null}
+        {privatePreview ? <span className="badge">Private Preview</span> : null}
+        {!pass.demo && !privatePreview ? (
+          <span className="badge">{sealLabel}</span>
+        ) : null}
+      </div>
+
+      <div className="pass-main">
+        <Image className="pass-seal" src="/logo.png" alt="Spiral ID seal" width={110} height={164} priority />
+        <div className="pass-main-text">
+          {isSocial && pass.socialSealed ? (
+            <p className="pass-state">
+              <span className="check" aria-hidden="true">✓</span> Community Verified
+            </p>
+          ) : verifiedHuman ? (
+            <p className="pass-state">
+              <span className="check" aria-hidden="true">✓</span> Verified Human
+            </p>
+          ) : verification?.humanCheckPassed ? (
+            <p className="pass-state">Human Check Passed</p>
+          ) : verification?.walletLinked ? (
+            <p className="pass-state">Wallet Linked</p>
+          ) : (
+            <p className="pass-state unverified">Not Verified Yet</p>
+          )}
+          <p className="pass-sub">
+            {isSocial
+              ? "Discord account proof, without a wallet — weaker than the wallet seal, and labelled as such."
+              : "Proof of humanity, without documents or biometrics."}
+          </p>
+          <p className="pass-url">
+            <a href={url}>{url.replace("https://www.", "")}</a>
+          </p>
+        </div>
+        <div className="pass-score">
+          <ScoreRing score={pass.score} size={84} />
+          <div className="pass-threshold">{isSocial ? "Seal at 30 / 40" : "Seal at 50 / 100"}</div>
+        </div>
+      </div>
+
+      <div className="pass-bar" role="presentation">
+        <div className="pass-bar-fill" style={{ width: `${scorePct}%` }} />
+      </div>
+
+      <dl className="pass-facts">
+        {pass.maskedWallet ? <div><dt>Wallet</dt><dd><code>{pass.maskedWallet}</code></dd></div> : null}
+        {isSocial ? <div><dt>Method</dt><dd>Discord — no wallet</dd></div> : null}
+        {created ? <div><dt>Member since</dt><dd>{created}</dd></div> : null}
+        <div><dt>Visibility</dt><dd>{isPublic ? "Public" : "Private"}</dd></div>
+        <div><dt>Score</dt><dd>{scorePct} / 100</dd></div>
+      </dl>
+
+      {privatePreview ? (
+        <p className="pass-private-note">
+          This is a private preview — only you can see it. Make your pass
+          public in the <Link href={APP_URL}>dashboard</Link> to share it.
+        </p>
+      ) : (
+        <div className="pass-share">
+          {qr ? (
+            <span className="pass-qr-wrap">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="pass-qr" src={qr} alt={`QR code linking to this Spiral Pass: ${url}`} width={96} height={96} />
+            </span>
+          ) : null}
+          <div className="pass-share-actions">
+            <PassActions url={url} />
+          </div>
+        </div>
+      )}
+
+      {isPublic ? (
+        <details className="pass-embed">
+          <summary>Embed this badge on your site</summary>
+          <p>Show your seal anywhere with this snippet:</p>
+          <pre>{badgeSnippet}</pre>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`${passAssetPath(pass)}/badge`} alt="Spiral Pass badge preview" height={28} />
+        </details>
+      ) : null}
+    </section>
+  );
+}

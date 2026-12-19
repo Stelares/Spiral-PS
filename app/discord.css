@@ -1,0 +1,73 @@
+/* Spiral ID for Discord — /discord and /discord/link.
+   Same black / olive / lime language as the rest of the site. */
+
+.discord-soon {
+  opacity: 0.65;
+  cursor: default;
+  pointer-events: none;
+}
+
+.discord-status-note {
+  margin: 0.9rem 0 0;
+  max-width: 34rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.discord-commands { margin-top: 2.6rem; }
+
+.discord-command-card {
+  padding: 0.4rem 1.2rem;
+}
+
+.discord-command-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: baseline;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid rgb(190 242 100 / 0.12);
+}
+.discord-command-row:last-child { border-bottom: 0; }
+.discord-command-row code {
+  color: var(--lime);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.discord-command-row span {
+  color: var(--muted);
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.discord-permissions {
+  margin: 1rem 0 0;
+  max-width: 44rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.discord-permissions a { color: var(--lime); }
+
+.discord-link-card {
+  max-width: 36rem;
+  padding: 1.6rem;
+}
+
+.discord-link-box p {
+  margin: 0 0 1.2rem;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.discord-link-box p strong { color: var(--text); }
+.discord-link-box code { color: var(--lime); }
+.discord-link-status { margin: 0; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .discord-command-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    padding: 0.75rem 0;
+  }
+  .discord-link-card { padding: 1.25rem; }
+}

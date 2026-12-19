@@ -1,0 +1,142 @@
+/* ============================================================
+   Dashboard mobile navigation (2026-12-16): Dev said the
+   sidebar on mobile "não tá legal" — it was the desktop
+   sidebar squeezed into a sticky card with a scrolling row
+   of pills plus a wrapping status/wallet/Sign Out footer,
+   eating the top of every panel. Mobile now gets app chrome
+   of its own, chosen over top tabs because the five panels
+   are destinations, not filters: thumbs live at the bottom,
+   every panel stays one tap away and always visible (no
+   horizontal scroll, no hidden active state), and the top
+   stays free for the panel itself.
+
+   ≤960px: public site header hidden on /dashboard, sidebar
+   hidden; slim sticky top bar (brand, seal/score, masked
+   wallet, Sign Out) + fixed bottom tab bar (Overview, Pass,
+   Score, Devs, Security; icon + short label; active lime;
+   ≥56px targets; safe-area aware). Desktop unchanged.
+   ============================================================ */
+
+/* Desktop: mobile chrome does not exist. */
+.dash-mobile-top, .dash-tabbar { display: none; }
+
+@media (max-width: 960px) {
+  /* The dashboard carries its own top bar; two headers is clutter. */
+  .site-header-dash { display: none; }
+  .dash-side, .dash-skeleton-side { display: none; }
+
+  .dash-page {
+    padding-top: 0;
+    /* Clear the fixed tab bar (+ home indicator) so the last card,
+       its actions and Sign Out are never hidden behind it. */
+    padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(.dash-tabbar) .site-footer {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* --- Slim sticky top bar --- */
+  .dash-mobile-top {
+    position: sticky; top: 0; z-index: 55;
+    display: flex; align-items: center; gap: 0.6rem;
+    min-height: calc(3.5rem + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 1.5rem 0;
+    margin-inline: -1.5rem;
+    background: rgb(0 0 0 / 0.72);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    backdrop-filter: saturate(160%) blur(18px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .dash-mobile-brand {
+    display: inline-flex; align-items: center; gap: 0.55rem;
+    min-height: 2.75rem; color: var(--text); white-space: nowrap;
+  }
+  .dash-mobile-brand:hover { text-decoration: none; }
+  .dash-mobile-brand img { width: 30px; height: 30px; border-radius: 8px; display: block; }
+  .dash-mobile-brand strong { font-size: 1.05rem; letter-spacing: -0.02em; }
+  .dash-mobile-top-actions {
+    display: flex; align-items: center; gap: 0.45rem; margin-left: auto;
+    min-width: 0;
+  }
+  .dash-mobile-score {
+    display: inline-flex; align-items: center; flex: none;
+    min-height: 2rem; padding: 0.2rem 0.7rem; border-radius: 999px;
+    border: 1px solid var(--border); background: rgb(255 255 255 / 0.03);
+    color: var(--muted); font-family: var(--font-mono);
+    font-size: 0.85rem; font-weight: 700; white-space: nowrap;
+  }
+  .dash-mobile-score.verified { color: #000; background: var(--lime); border-color: var(--lime); }
+  .dash-mobile-score-max { opacity: 0.65; font-weight: 500; }
+  .dash-mobile-wallet {
+    min-height: 2rem; padding: 0.2rem 0.7rem; font-size: 0.8rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dash-mobile-signout {
+    min-height: 2.75rem; padding-inline: 0.55rem; flex: none;
+    font-size: 0.92rem; color: var(--muted);
+  }
+  .dash-mobile-skeleton { width: 104px; height: 2rem; border-radius: 999px; }
+
+  /* Panel head sits right under the top bar, compact. */
+  .dash-head-compact { margin-top: 1.1rem; }
+  .dash-section { scroll-margin-top: calc(4.5rem + env(safe-area-inset-top, 0px)); }
+
+  /* --- Fixed bottom tab bar --- */
+  .dash-tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    display: block;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: rgb(5 8 3 / 0.86);
+    -webkit-backdrop-filter: saturate(160%) blur(20px);
+    backdrop-filter: saturate(160%) blur(20px);
+    border-top: 1px solid rgb(190 242 100 / 0.22);
+    box-shadow: 0 -18px 44px -22px rgb(0 0 0 / 0.95);
+  }
+  .dash-tabbar-inner {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-width: 640px; margin-inline: auto; padding: 0.4rem 0.5rem 0.45rem;
+  }
+  .dash-tabbar a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 0.18rem; min-height: 3.5rem; padding: 0.35rem 0.1rem;
+    border-radius: 14px; border: 1px solid transparent;
+    color: var(--faint); font-size: 0.72rem; font-weight: 600;
+    letter-spacing: 0.01em; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.18s var(--ease), background-color 0.18s var(--ease),
+      border-color 0.18s var(--ease);
+  }
+  .dash-tabbar a svg { width: 22px; height: 22px; flex: none; }
+  .dash-tabbar a:hover { color: var(--text); text-decoration: none; }
+  .dash-tabbar a.active {
+    color: var(--lime);
+    background: linear-gradient(180deg, rgb(190 242 100 / 0.18), rgb(190 242 100 / 0.07));
+    border-color: rgb(190 242 100 / 0.35);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06),
+      0 8px 22px -12px rgb(190 242 100 / 0.55);
+  }
+  .dash-tabbar a:focus-visible {
+    outline: 2px solid var(--lime); outline-offset: -2px;
+  }
+
+  /* Public header touch targets match the dashboard chrome. */
+  .site-nav a { min-height: 2.75rem; display: inline-flex; align-items: center; }
+  .header-cta, .header-signout { min-height: 2.75rem; }
+}
+
+@media (max-width: 640px) {
+  /* dash-page is calc(100% - 1.5rem) here: bleed the top bar to the edges. */
+  .dash-mobile-top { margin-inline: -0.75rem; padding-inline: 0.75rem; }
+  .dash-head-compact { margin-top: 0.9rem; }
+}
+
+@media (max-width: 479px) {
+  /* Score + Sign Out stay; the masked wallet would crowd the brand.
+     It remains visible in Overview facts and the Security panel. */
+  .dash-mobile-wallet { display: none; }
+  .dash-mobile-brand strong { font-size: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-tabbar a { transition: none; }
+}

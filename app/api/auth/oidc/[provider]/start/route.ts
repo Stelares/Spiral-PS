@@ -1,0 +1,70 @@
+import { NextResponse } from "next/server";
+import { clientKey, fail, rateLimit } from "@/lib/http";
+import {
+  buildAuthorizeUrl,
+  discoverProvider,
+  getProviderStatus,
+  isOidcProvider,
+  newOidcState,
+  OIDC_STATE_COOKIE,
+  providerNotConfiguredBody,
+  sanitizeNext,
+  signOidcState,
+  type OidcProvider,
+} from "@/lib/oidc";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/auth/oidc/[provider]/start — begins a Google/Apple sign-in.
+ *
+ * Unconfigured provider (no env vars): 501 with the setup info, never
+ * a fake login. Configured: creates a signed state+nonce cookie
+ * (HMAC, 10-min TTL, HttpOnly — never localStorage) and redirects to
+ * the provider's authorize URL (scope: openid email profile).
+ */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ provider: string }> },
+) {
+  const { provider } = await params;
+  if (!isOidcProvider(provider)) {
+    return fail("Unknown provider", 404, "UNKNOWN_PROVIDER");
+  }
+  const status = getProviderStatus(provider as OidcProvider);
+  if (!status.configured) {
+    return NextResponse.json(
+      { success: false, error: { message: status.reason, code: "PROVIDER_NOT_CONFIGURED" }, ...providerNotConfiguredBody(provider as OidcProvider) },
+      { status: 501 },
+    );
+  }
+  if (!(await rateLimit(clientKey(request, `oidc-start:${provider}`), 20, 60_000))) {
+    return fail("Too many requests", 429, "RATE_LIMITED");
+  }
+  const url = new URL(request.url);
+  const state = newOidcState(
+    provider as OidcProvider,
+    sanitizeNext(url.searchParams.get("next")),
+  );
+  const redirectUri = `${url.origin}/api/auth/oidc/${provider}/callback`;
+  let discovered;
+  try {
+    discovered = await discoverProvider(provider as OidcProvider);
+  } catch {
+    return fail("Provider discovery failed", 502, "OIDC_DISCOVERY_FAILED");
+  }
+  const authorizeUrl = buildAuthorizeUrl(provider as OidcProvider, discovered, {
+    redirectUri,
+    state: state.state,
+    nonce: state.nonce,
+  });
+  const response = NextResponse.redirect(authorizeUrl);
+  response.cookies.set(OIDC_STATE_COOKIE, signOidcState(state), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/api/auth/oidc",
+    maxAge: 600,
+  });
+  return response;
+}

@@ -1,0 +1,187 @@
+/* Spiral ID pricing — /pricing. Black / olive / lime, compact. */
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.6rem 0 1.2rem;
+  align-items: stretch;
+}
+
+.pricing-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.4rem;
+  border-radius: 16px;
+  border-top: 2px solid var(--lime-dim);
+}
+
+.pricing-card-featured {
+  border-color: var(--border-strong);
+  border-top-color: var(--lime);
+  background: linear-gradient(180deg, var(--lime-faint), transparent 55%);
+  box-shadow: 8px 8px 0 rgb(190 242 100 / 0.14);
+}
+
+.pricing-badge {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #000;
+  background: var(--lime);
+  border-radius: 999px;
+  padding: 0.28rem 0.65rem;
+  margin-bottom: 0.8rem;
+}
+
+.pricing-name {
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.5rem;
+}
+
+.pricing-price {
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--text);
+  margin: 0;
+}
+.pricing-price span {
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.pricing-tagline {
+  margin: 0.7rem 0 1rem;
+  line-height: 1.55;
+  min-height: 3.1em;
+}
+
+.pricing-features {
+  list-style: none;
+  margin: 0 0 1.3rem;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.pricing-features li {
+  position: relative;
+  padding-left: 1.35rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pricing-features li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--lime);
+  font-weight: 700;
+}
+
+.pricing-cta {
+  margin-top: auto;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+}
+
+/* Guild step on paid-plan cards: server pick before Stripe checkout.
+   ONE shared dialog for all paid plans, rendered as a centered
+   viewport overlay — never inline inside a pricing-card column
+   (~225px of content width at desktop), where the step used to
+   triple (one per paid card) and clip. Buttons wrap instead of
+   clipping: the global .btn is white-space: nowrap, which cut the
+   Skip label off at the card edge. Buttons here are sized to the
+   input, not oversized next to it. */
+.pricing-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4rem 1rem 1rem;
+  background: rgb(0 0 0 / 0.72);
+  overflow-y: auto;
+}
+.pricing-modal-panel {
+  width: min(26rem, 100%);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 1.4rem;
+  box-shadow: var(--shadow-card);
+}
+.pricing-modal-plan {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.pricing-guild-step {
+  margin-top: auto;
+  display: grid;
+  gap: 0.55rem;
+  text-align: left;
+  min-width: 0;
+}
+.pricing-guild-step > * { min-width: 0; }
+.pricing-guild-step h3 { margin: 0; font-size: 1rem; }
+.pricing-guild-step p { margin: 0; line-height: 1.5; font-size: 0.9rem; }
+.pricing-guild-step label { margin-top: 0; font-size: 0.9rem; }
+.pricing-guild-step form { display: grid; gap: 0.55rem; }
+.pricing-guild-step input {
+  min-height: 2.6rem;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.95rem;
+}
+.pricing-guild-step .pricing-cta { margin-top: 0; }
+/* Wrap, never clip: long labels break to a second line inside the
+   card instead of overflowing it. Same height as the input. */
+.pricing-guild-step .btn {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.pricing-note {
+  max-width: 44rem;
+  line-height: 1.65;
+}
+.pricing-note a { overflow-wrap: anywhere; }
+
+.pricing-faq { margin-top: 2.6rem; }
+.pricing-faq-row {
+  padding: 1rem 0;
+  border-bottom: 1px solid rgb(190 242 100 / 0.12);
+}
+.pricing-faq-row:last-child { border-bottom: 0; }
+.pricing-faq-row h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.pricing-faq-row p { margin: 0; line-height: 1.6; max-width: 46rem; }
+
+@media (max-width: 1080px) {
+  .pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .pricing-grid { grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
+  .pricing-card { padding: 1.2rem; }
+  .pricing-tagline { min-height: 0; }
+  .pricing-price { font-size: 2.2rem; }
+  .pricing-modal-backdrop { padding-top: 1.5rem; }
+  .pricing-modal-panel { padding: 1.2rem; }
+}

@@ -1,0 +1,105 @@
+/* Sign-in / account pages (slice D). Reuses the site palette; kept
+   small and separate so auth styling never leaks into other pages. */
+
+.auth-page .auth-card {
+  max-width: 560px;
+}
+
+.auth-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin: 1.2rem 0;
+}
+
+.auth-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.auth-method-note {
+  color: var(--muted, #9aa08a);
+  font-size: 0.92rem;
+  margin: 0 0 0.6rem;
+}
+
+.auth-error,
+.auth-notice {
+  background: rgba(190, 242, 100, 0.08);
+  border: 1px solid rgba(190, 242, 100, 0.35);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  margin: 0 0 1.2rem;
+}
+
+.auth-error {
+  background: rgba(255, 90, 90, 0.08);
+  border-color: rgba(255, 90, 90, 0.4);
+}
+
+.auth-alt {
+  margin-top: 1.4rem;
+}
+
+.auth-linked-list {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.auth-linked-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--border, rgba(190, 242, 100, 0.2));
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+}
+
+.auth-linked-display {
+  color: var(--muted, #9aa08a);
+  font-size: 0.92rem;
+}
+
+.auth-unlink {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+.auth-link-row {
+  margin-top: 1.2rem;
+}
+
+.auth-codes ul {
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.4rem;
+}
+
+.auth-codes code {
+  font-size: 0.95rem;
+}
+
+.recovery-codes {
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.4rem;
+}
+
+.recovery-codes code {
+  font-size: 0.95rem;
+}
+
+.header-signin {
+  padding-inline: 0.6rem;
+}

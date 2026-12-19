@@ -1,0 +1,484 @@
+import { z } from "zod";
+import {
+  consumeLinkCode,
+  createIdentityLink,
+  createLink,
+  createSocialLink,
+  decideBasicGrant,
+  discordConfigured,
+  getGuildConfig,
+  getIdentityLinkByDiscordUser,
+  getIdentityLinkByIdentity,
+  getLinkByDiscordUser,
+  getLinkByPass,
+  getSocialLinkByDiscordUser,
+  getSocialLinkByPass,
+  grantRole,
+  meetsThreshold,
+  peekLinkCode,
+  recordGrant,
+} from "@/lib/discord";
+import { clientKey, fail, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { getPassForAddress } from "@/lib/pass";
+import { getSession } from "@/lib/session";
+import {
+  SOCIAL_SEAL_POINTS,
+  computeSocialScore,
+  getOrCreateSocialPass,
+} from "@/lib/social";
+import {
+  recordSocialGuildVelocity,
+  recordSocialVelocity,
+  socialGuildWaveBlocked,
+  socialVelocityBlocked,
+  validFingerprint,
+  velocityMessage,
+} from "@/lib/abuse";
+
+export const dynamic = "force-dynamic";
+
+const Body = z.object({
+  code: z.string().min(8).max(32),
+  /** "wallet" (default, existing flow), "social" (no wallet) or
+   *  "basic" (Google/passkey identity + fresh human check, no wallet). */
+  method: z.enum(["wallet", "social", "basic"]).optional(),
+  /** Optional device fingerprint (64-hex SHA-256, client-computed).
+   *  Weak velocity signal only — never an identity, never a MAC
+   *  (browsers do not expose one). */
+  fp: z.string().optional(),
+});
+
+/**
+ * Completes a Discord link in one of two ways.
+ *
+ * Wallet (default, unchanged): the signed-in wallet owner presents the
+ * single-use code Discord issued them. Anti-Sybil is enforced by the
+ * 1:1 unique constraints — one pass per Discord account, one Discord
+ * account per pass. The role is granted only if the score meets the
+ * guild threshold; linking alone never grants it.
+ *
+ * Social (no wallet): no website session exists — the single-use code
+ * IS the authentication, because Discord issued it to exactly that
+ * user (signed interaction) and it expires in 15 minutes. The server
+ * scores the Discord account (account age from the snowflake +
+ * guild join date from the bot REST API, max 40 points) and grants
+ * the role only when the guild opted in (`/setup social:true`) and
+ * the score reaches the 28-point Community Verified bar. A social
+ * pass never earns the Verified Human seal and never counts as
+ * verifiedHuman. One Discord account holds exactly one identity
+ * total — wallet or social — enforced across both link tables.
+ */
+export async function POST(request: Request) {
+  try {
+    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+    if (!discordConfigured()) {
+      return fail("Discord bot not configured yet", 503, "NOT_CONFIGURED");
+    }
+    if (!(await rateLimit(clientKey(request, "discord-link"), 20, 60_000))) {
+      return fail("Too many attempts", 429, "RATE_LIMITED");
+    }
+    const { code, method, fp } = Body.parse((await readJson(request)) ?? {});
+    if (method === "social") return linkSocial(request, code.trim(), validFingerprint(fp));
+    if (method === "basic") return linkBasic(request, code.trim());
+    return linkWallet(request, code.trim());
+  } catch (error) {
+    console.error("[discord] link failed", (error as Error)?.message);
+    return fail("Internal server error", 500, "INTERNAL_ERROR");
+  }
+}
+
+async function linkSocial(request: Request, code: string, fingerprint: string | null) {
+  // Peek first: preconditions are checked BEFORE the single-use code
+  // is burned, so a "social not enabled" answer doesn't waste the
+  // member's link — they can still use it with a wallet.
+  const peeked = await peekLinkCode(code);
+  if (!peeked.ok) {
+    const message =
+      peeked.reason === "expired"
+        ? "That link expired. Run /verify in Discord for a fresh one."
+        : peeked.reason === "used"
+          ? "That link was already used. Run /verify in Discord for a fresh one."
+          : "That link isn't valid. Run /verify in Discord for a fresh one.";
+    return fail(message, 400, "LINK_CODE_INVALID");
+  }
+  if (!(await rateLimit(`discord-link-social:${peeked.discordUserId}`, 10, 60_000))) {
+    return fail("Too many attempts for this Discord account", 429, "RATE_LIMITED");
+  }
+
+  const config = await getGuildConfig(peeked.guildId);
+  if (!config) {
+    return fail("Spiral ID isn't set up in this server yet. An admin needs to run /setup first.", 400, "NOT_CONFIGURED");
+  }
+  if (!config.allowSocial) {
+    return fail(
+      "This server hasn't enabled verification without a wallet. Ask an admin to run /setup with social on, or verify with a wallet instead.",
+      403,
+      "SOCIAL_NOT_ENABLED",
+    );
+  }
+
+  // One identity per Discord account, across both methods.
+  const walletLink = await getLinkByDiscordUser(peeked.discordUserId);
+  if (walletLink) {
+    return fail(
+      "That Discord account is already linked to a wallet Spiral Pass. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+
+  // Abuse velocity, checked BEFORE the code is burned (it needs only
+  // the IP/fingerprint, not the code): many distinct Discord accounts
+  // from one IP or one browser in a short window is the farming
+  // pattern. Counts completed verifications only, so an attacker
+  // cannot exhaust a victim's budget with failed attempts. A blocked
+  // user can still verify with a wallet — the velocity cap never
+  // blocks the strong path.
+  const velocity = await socialVelocityBlocked(request, fingerprint);
+  if (!velocity.allowed && velocity.reason) {
+    return fail(velocityMessage(velocity.reason), 429, "SOCIAL_VELOCITY_BLOCKED");
+  }
+
+  // Join-wave check for this guild, also before the code is burned:
+  // a burst of completed social verifications in one server in a
+  // short window is the raid pattern. Wallet verification is
+  // unaffected by this pause.
+  if (await socialGuildWaveBlocked(peeked.guildId)) {
+    return fail(velocityMessage("guild-wave"), 429, "SOCIAL_VELOCITY_BLOCKED");
+  }
+
+  const consumed = await consumeLinkCode(code);
+  if (!consumed.ok) {
+    return fail("That link was already used. Run /verify in Discord for a fresh one.", 400, "LINK_CODE_INVALID");
+  }
+
+  // Live score: snowflake age + guild member profile (join date,
+  // roles, boosting). A null result means the Discord id itself is
+  // unusable — never score a broken id as 0 and link it anyway.
+  const result = await computeSocialScore(consumed.guildId, consumed.discordUserId);
+  if (!result) {
+    return fail("Could not read this Discord account. Run /verify in Discord for a fresh link.", 400, "SOCIAL_UNREADABLE");
+  }
+  const socialPass = await getOrCreateSocialPass({
+    providerUserId: consumed.discordUserId,
+    result,
+  });
+
+  const existingForPass = await getSocialLinkByPass(socialPass.id);
+  if (existingForPass && existingForPass.discordUserId !== consumed.discordUserId) {
+    return fail("This pass is already linked to a different Discord account.", 409, "ALREADY_LINKED");
+  }
+  const existingForUser = await getSocialLinkByDiscordUser(consumed.discordUserId);
+  if (!existingForUser) {
+    try {
+      await createSocialLink(consumed.discordUserId, socialPass.id);
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") {
+        return fail("That Discord account or pass is already linked. One identity, one Discord.", 409, "ALREADY_LINKED");
+      }
+      throw error;
+    }
+  }
+  // P2-8: count EVERY completed social verification — not just the
+  // first link. A re-verification of an already-linked account is
+  // still a completed verification and still counts toward the
+  // IP/fingerprint day caps and the guild wave buckets (best-effort;
+  // never fails the link).
+  await recordSocialVelocity(request, fingerprint);
+  await recordSocialGuildVelocity(consumed.guildId);
+
+  let roleGranted = false;
+  let roleError: string | null = null;
+  // The full seal gate (points + >=3 groups + age floors), not points
+  // alone: 28 points from 2 groups must NOT grant the role.
+  if (result.sealed) {
+    const plans = await import("@/lib/plans");
+    const grant = await plans.checkGrantAllowed(consumed.guildId, consumed.discordUserId);
+    if (!grant.allowed) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    // P2-1: reserve the Free slot atomically before granting.
+    if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    const granted = await grantRole(consumed.guildId, consumed.discordUserId, config.roleId);
+    roleGranted = granted.ok;
+    if (granted.ok) {
+      await recordGrant(consumed.guildId, consumed.discordUserId, socialPass.id);
+    } else {
+      roleError =
+        "Linked and Community Verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Verified Human role, then run /verify again.";
+    }
+  }
+
+  return ok({
+    linked: true,
+    method: "social",
+    score: result.points,
+    scoreMax: 40,
+    isVerified: false,
+    sealed: result.sealed,
+    minScore: SOCIAL_SEAL_POINTS,
+    meetsThreshold: result.sealed,
+    roleGranted,
+    roleError,
+    breakdown: result.breakdown,
+  });
+}
+
+async function linkWallet(request: Request, code: string) {
+  const session = await getSession();
+  if (!session || !session.address) return fail("Sign in with your wallet first", 401, "UNAUTHENTICATED");
+  if (!(await rateLimit(`discord-link-address:${session.address}`, 10, 60_000))) {
+    return fail("Too many attempts for this wallet", 429, "RATE_LIMITED");
+  }
+  const pass = await getPassForAddress(session.address);
+  if (!pass) return fail("Spiral Pass not found — verify first", 404, "NOT_FOUND");
+
+  const consumed = await consumeLinkCode(code);
+  if (!consumed.ok) {
+    const message =
+      consumed.reason === "expired"
+        ? "That link expired. Run /verify in Discord for a fresh one."
+        : consumed.reason === "used"
+          ? "That link was already used. Run /verify in Discord for a fresh one."
+          : "That link isn't valid. Run /verify in Discord for a fresh one.";
+    return fail(message, 400, "LINK_CODE_INVALID");
+  }
+
+  const scorePct = Math.round(pass.score * 100);
+  const config = await getGuildConfig(consumed.guildId);
+  const minScore = config?.minScore ?? 50;
+
+  const existingForUser = await getLinkByDiscordUser(consumed.discordUserId);
+  const existingForPass = await getLinkByPass(pass.id);
+  // A Discord account linked to a social pass cannot also take a wallet pass.
+  const existingSocial = await getSocialLinkByDiscordUser(consumed.discordUserId);
+  if (existingSocial) {
+    return fail(
+      "That Discord account is already linked to a no-wallet (Community Verified) pass. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  if (existingForUser && existingForUser.passId !== pass.id) {
+    return fail(
+      "That Discord account is already linked to a different Spiral Pass. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  if (existingForPass && existingForPass.discordUserId !== consumed.discordUserId) {
+    return fail(
+      "This Spiral Pass is already linked to a different Discord account. One pass, one Discord — unlink the other account first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  if (!existingForUser) {
+    try {
+      await createLink(consumed.discordUserId, pass.id);
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") {
+        return fail(
+          "That Discord account or pass is already linked. One pass, one Discord.",
+          409,
+          "ALREADY_LINKED",
+        );
+      }
+      throw error;
+    }
+  }
+
+  let roleGranted = false;
+  let roleError: string | null = null;
+  // P1: a revoked verification does not grant, even with a passing
+  // score — revocation propagates to the Discord role (review §2.4).
+  let verificationRevoked = false;
+  if (pass.ownerAddress) {
+    verificationRevoked = await import("@/lib/verification")
+      .then((v) => v.isVerificationRevokedForWalletAddress(pass.ownerAddress as string))
+      .catch(() => false);
+  }
+  if (verificationRevoked) {
+    roleError =
+      "Your Spiral ID verification was revoked (for example, the wallet was unlinked). Re-verify at spiralid.com/verify, then run /verify in Discord again.";
+  }
+  if (config && meetsThreshold(pass.score, config.minScore) && !verificationRevoked) {
+    // Defense in depth: the Free monthly cap is also checked here,
+    // in case the cap was hit between /verify and the wallet signature.
+    const plans = await import("@/lib/plans");
+    const grant = await plans.checkGrantAllowed(consumed.guildId, consumed.discordUserId);
+    if (!grant.allowed) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    // P2-1: reserve the Free slot atomically before granting.
+    if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    const granted = await grantRole(consumed.guildId, consumed.discordUserId, config.roleId);
+    roleGranted = granted.ok;
+    if (granted.ok) {
+      await recordGrant(consumed.guildId, consumed.discordUserId, pass.id);
+    } else {
+      roleError =
+        "Linked and verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Verified Human role, then run /verify again.";
+    }
+  }
+
+  return ok({
+    linked: true,
+    method: "wallet",
+    score: scorePct,
+    scoreMax: 100,
+    isVerified: pass.isVerified,
+    sealed: pass.isVerified,
+    minScore,
+    meetsThreshold: meetsThreshold(pass.score, minScore),
+    roleGranted,
+    roleError,
+  });
+}
+
+/**
+ * Basic (no wallet): a signed-in Google/passkey identity that passed
+ * the Turnstile human check links this Discord account to the
+ * identity. The single-use code IS the Discord-side authentication
+ * (Discord issued it to exactly that user, 15-minute expiry), and
+ * the identity session is the website-side authentication. The
+ * grant is the guild's DISTINCT Basic Verified role — never the
+ * Verified Human role. One Discord account holds exactly one
+ * identity total (wallet, social or identity link).
+ */
+async function linkBasic(request: Request, code: string) {
+  const session = await getSession();
+  if (!session || !session.identityId) {
+    return fail("Sign in with Google or a passkey first", 401, "IDENTITY_REQUIRED");
+  }
+  if (!(await rateLimit(`discord-link-basic:${session.identityId}`, 10, 60_000))) {
+    return fail("Too many attempts for this account", 429, "RATE_LIMITED");
+  }
+  // Fresh state from the DB — a stale or expired human check does
+  // not link. The human check itself is the evidence; no wallet
+  // is required for this path.
+  const { getVerificationState } = await import("@/lib/verification");
+  const state = await getVerificationState(session.identityId).catch(() => null);
+  if (!state || !state.basicVerified) {
+    return fail(
+      "Pass the human check first at spiralid.com/verify — then come back here to link as Basic Verified.",
+      403,
+      "BASIC_NOT_VERIFIED",
+    );
+  }
+
+  const peeked = await peekLinkCode(code);
+  if (!peeked.ok) {
+    const message =
+      peeked.reason === "expired"
+        ? "That link expired. Run /verify in Discord for a fresh one."
+        : peeked.reason === "used"
+          ? "That link was already used. Run /verify in Discord for a fresh one."
+          : "That link isn't valid. Run /verify in Discord for a fresh one.";
+    return fail(message, 400, "LINK_CODE_INVALID");
+  }
+  const config = await getGuildConfig(peeked.guildId);
+  if (!config) {
+    return fail("Spiral ID isn't set up in this server yet. An admin needs to run /setup first.", 400, "NOT_CONFIGURED");
+  }
+  // One identity per Discord account, across all three methods.
+  const walletLink = await getLinkByDiscordUser(peeked.discordUserId);
+  if (walletLink) {
+    return fail(
+      "That Discord account is already linked to a wallet Spiral Pass. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  const socialLink = await getSocialLinkByDiscordUser(peeked.discordUserId);
+  if (socialLink) {
+    return fail(
+      "That Discord account is already linked to a no-wallet (Community Verified) pass. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  const existingForUser = await getIdentityLinkByDiscordUser(peeked.discordUserId);
+  if (existingForUser && existingForUser.identityId !== session.identityId) {
+    return fail(
+      "That Discord account is already linked to a different Spiral ID account. Unlink it in Discord with /unlink first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+  const existingForIdentity = await getIdentityLinkByIdentity(session.identityId);
+  if (existingForIdentity && existingForIdentity.discordUserId !== peeked.discordUserId) {
+    return fail(
+      "This Spiral ID account is already linked to a different Discord account. One account, one Discord — unlink the other account first.",
+      409,
+      "ALREADY_LINKED",
+    );
+  }
+
+  const consumed = await consumeLinkCode(code);
+  if (!consumed.ok) {
+    return fail("That link was already used. Run /verify in Discord for a fresh one.", 400, "LINK_CODE_INVALID");
+  }
+  if (!existingForUser) {
+    try {
+      await createIdentityLink(consumed.discordUserId, session.identityId);
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") {
+        return fail("That Discord account or identity is already linked. One identity, one Discord.", 409, "ALREADY_LINKED");
+      }
+      throw error;
+    }
+  }
+
+  // Grant the guild's DISTINCT Basic Verified role when configured.
+  // decideBasicGrant never returns the Verified Human role id.
+  const decision = decideBasicGrant(
+    { basicVerified: state.basicVerified, verifiedHuman: state.verifiedHuman, revoked: state.revoked },
+    config,
+  );
+  let roleGranted = false;
+  let roleError: string | null = null;
+  if (decision.allowed && decision.roleId) {
+    const plans = await import("@/lib/plans");
+    const grant = await plans.checkGrantAllowed(consumed.guildId, consumed.discordUserId);
+    if (!grant.allowed) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
+      return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
+    }
+    const granted = await grantRole(consumed.guildId, consumed.discordUserId, decision.roleId);
+    roleGranted = granted.ok;
+    if (granted.ok) {
+      // Bookkeeping row for /stats and the monthly cap. There is no
+      // wallet pass for a Basic Verified identity, so the pass id
+      // carries an identity marker instead.
+      await recordGrant(consumed.guildId, consumed.discordUserId, `identity:${session.identityId}`);
+    } else {
+      roleError =
+        "Linked and Basic Verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Basic Verified role, then run /verify again.";
+    }
+  } else if (decision.reason === "no-basic-role-configured") {
+    roleError =
+      "Linked as Basic Verified, but this server hasn't picked a Basic Verified role yet. Ask an admin to run /setup with a basic_role.";
+  }
+
+  return ok({
+    linked: true,
+    method: "basic",
+    score: 0,
+    scoreMax: 100,
+    isVerified: false,
+    sealed: false,
+    basicVerified: true,
+    humanCheckExpiresAt: state.humanCheckExpiresAt,
+    minScore: 0,
+    meetsThreshold: decision.allowed,
+    roleGranted,
+    roleError,
+  });
+}

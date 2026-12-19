@@ -1,0 +1,154 @@
+{
+ "wasm": {
+  "parts": [
+   {
+    "file": "wasm-000.bin",
+    "sha256": "56647315b6c8e15ecb7e38db029db978ff8b1a9758424105fb952d2d9b02d5a6"
+   },
+   {
+    "file": "wasm-001.bin",
+    "sha256": "df9b35f44247c48d31bbd4fd4a0421073b2063f1865dd2e19644a90595dabd2e"
+   },
+   {
+    "file": "wasm-002.bin",
+    "sha256": "af8ec555478743d0867c6ebc6c693e1373d2652da0fb4eb8215beccceec2b731"
+   },
+   {
+    "file": "wasm-003.bin",
+    "sha256": "fd1bb6d1cf1537fc1165a70bb9c7d729a7f89bdd29a0d0fabfe61b1b1fd44163"
+   },
+   {
+    "file": "wasm-004.bin",
+    "sha256": "d912e20a05a0ea1fa88fbac94d35ba525c13837ed697c070c58b3e084468c2ad"
+   },
+   {
+    "file": "wasm-005.bin",
+    "sha256": "ef0af041b7087a7909a29120c7977a155a270be02320741cab1cf8508fdc2d95"
+   },
+   {
+    "file": "wasm-006.bin",
+    "sha256": "907509311fe754d8d149ed3cfac8c6786544fbdc1e25091689d7e2b3485eff12"
+   },
+   {
+    "file": "wasm-007.bin",
+    "sha256": "d34ad153d002a84aee5558d650eb1f2f8439fcb1ca6c9556f7703fae4b0045a7"
+   },
+   {
+    "file": "wasm-008.bin",
+    "sha256": "f2c5d06bdbecd90ef5cc3f45885bc2f30e8cbc309debbd8e91517c62bd0b1fdf"
+   },
+   {
+    "file": "wasm-009.bin",
+    "sha256": "fe6bf55e3d9eaf63452964492b4596333290c4ba192a962cf75352334fd5c916"
+   },
+   {
+    "file": "wasm-010.bin",
+    "sha256": "d7885be73c304eda3df60991770a806b28046f14dd9126f93e81307a235ef903"
+   },
+   {
+    "file": "wasm-011.bin",
+    "sha256": "86ddb1334ff53edb499de04f3fd6f25e1f903c4dadebbcaf7c62ca23a7e60f1c"
+   },
+   {
+    "file": "wasm-012.bin",
+    "sha256": "23def01e3d87fed7d66e93610bfba2cb07c299065fd1d474faddc3caa93867cb"
+   },
+   {
+    "file": "wasm-013.bin",
+    "sha256": "89b7f6ea84c7ae69a2e4d97cecfdaf43c9973a8f15989e84e37f745fedd9f476"
+   },
+   {
+    "file": "wasm-014.bin",
+    "sha256": "e5691445299a257f360b46cf419f9f3704be364c53de720972808e10884c0382"
+   },
+   {
+    "file": "wasm-015.bin",
+    "sha256": "b9673623281c404c5478d9404a622c8ce8d6739e967c4c582361f6ff30d522a0"
+   },
+   {
+    "file": "wasm-016.bin",
+    "sha256": "26d1b8a12607ea554cf4f5a2acd14376c0e8e611ca7d5f84ecdce2365d5a12c3"
+   },
+   {
+    "file": "wasm-017.bin",
+    "sha256": "4c89d0b8eb3dfba16643381267ce4b5e99fc4109eea11b318c383aaf5dbd9dde"
+   },
+   {
+    "file": "wasm-018.bin",
+    "sha256": "9aab6337b329aff442393c1f787268008f142533a01845d1ff308eb71dd42fcf"
+   },
+   {
+    "file": "wasm-019.bin",
+    "sha256": "5cbea51dfe4ccfaaed1be0dd5e4da1e86db773651c21495dfd28dc45cabbab1c"
+   },
+   {
+    "file": "wasm-020.bin",
+    "sha256": "f6f091a82454b75a0520dea4919da32132c4e668ead8f2dd917278de5b8157c1"
+   },
+   {
+    "file": "wasm-021.bin",
+    "sha256": "b32e4916bad60a39cf03e65a20d8ad9725c90e6178a7b54079c1027f3b00520f"
+   },
+   {
+    "file": "wasm-022.bin",
+    "sha256": "be0fc87770aed1db6cf1b5dc973418f506e19c4042a5c61ab25f4cf4de5fb240"
+   },
+   {
+    "file": "wasm-023.bin",
+    "sha256": "92c571d20e815f709f99f7210cd705852f03c0445f1b55f8ea68606c76f05c67"
+   },
+   {
+    "file": "wasm-024.bin",
+    "sha256": "d69ae749b85bf1a5f3e47746c2318b0ccd7cce53217c7d6f4649179e8ac2970f"
+   },
+   {
+    "file": "wasm-025.bin",
+    "sha256": "f149c83cb626b56bc83b2230bd9c629c6fa8ebf3353d47e461e06430ffbb51ad"
+   },
+   {
+    "file": "wasm-026.bin",
+    "sha256": "2c6e9d0e3acc4a6cd1a85b9281cef308506f8fedff04f9f9536ebf7de121654a"
+   }
+  ],
+  "sha256": "6e0295b8986da3a49d731f48f2b8740370d902a52b81ef6b1be7441711b0d187",
+  "size": 1752208
+ },
+ "zkey": {
+  "parts": [
+   {
+    "file": "zkey-000.bin",
+    "sha256": "ce7a770f73529aed09fc1dff7241464dcaa66385ea9c6e4fdfcdd46e4e33dd73"
+   },
+   {
+    "file": "zkey-001.bin",
+    "sha256": "cdba7d0f96280e1fd7da72c8ab6e8df823e1cec84e09d9feda2b08feb21d98e9"
+   },
+   {
+    "file": "zkey-002.bin",
+    "sha256": "6431beeabc59f31bf8c18bff4ff53fc59081acb9f09be13c4504334585f7de02"
+   },
+   {
+    "file": "zkey-003.bin",
+    "sha256": "3dd4fae2bbb97fa84c2e0b44e28d73676ac37b425c79189ab91e271d9ddf3934"
+   },
+   {
+    "file": "zkey-004.bin",
+    "sha256": "c536f60d150a807153c17347fae83eee25561d66409afeba43575b8f36938c0e"
+   },
+   {
+    "file": "zkey-005.bin",
+    "sha256": "7c70f878e10ee96463f85c39e11825634ace1a08fa8c2bfee0d692237138392c"
+   },
+   {
+    "file": "zkey-006.bin",
+    "sha256": "016344242e3645264a8786113af06d433644bbc479b2ff2fa7da2fd0a763ef59"
+   },
+   {
+    "file": "zkey-007.bin",
+    "sha256": "1ef5c814dae4ea7a23f82dc6523351546a98efc1d10208043c7f775e26c7f090"
+   }
+  ],
+  "sha256": "dafba67267be4076798853bcf3c9477bcdd2b3f4e2ab476cba7c7a813a4f88b4",
+  "size": 510211
+ }
+}
