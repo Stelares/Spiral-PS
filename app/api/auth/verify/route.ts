@@ -6,7 +6,7 @@ import { maskAddress, newPassId, passNeedsRevalidation, passPath } from "@/lib/p
 import { newShortCode } from "@/lib/short-code";
 import { humanityScore } from "@/lib/score";
 import { createIdentitySession, getSession, isSessionConfigured } from "@/lib/session";
-import { getVerificationState, recordWalletVerification } from "@/lib/verification";
+import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
 import { signInMessage, signInTypedData } from "@/lib/auth-message";
 import {
   IdentityError,
@@ -226,7 +226,7 @@ export async function POST(request: Request) {
       // `verification.verifiedHuman` under the new bar (option A:
       // score >= 50 + fresh human check + wallet active 90+ days,
       // or the grandfathered legacy seal until revalidation).
-      ...(verification ? { verification } : {}),
+      ...(verification ? { verification: sessionVerificationFields(verification) } : {}),
       pass: { id: p.id, handle: p.handle, shortCode: p.short_code, isPublic: p.is_public, path: passPath({ id: p.id, handle: p.handle, shortCode: p.short_code }) },
       ...(experimentalTrustV2 && trustV2 ? { trustV2Experimental: experimentalTrustV2Field(trustV2) } : {}),
     });

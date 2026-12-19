@@ -51,6 +51,7 @@ import {
   recordWalletVerification,
   recomputeIdentityVerification,
   revokeVerification,
+  sessionVerificationFields,
   VERIFIED_HUMAN_BAR_SINCE,
   type VerificationEvidenceInput,
 } from "../lib/verification";
@@ -460,6 +461,23 @@ await check("T19: publicVerificationFields exposes exactly the six API fields", 
   assert(fields.communityVerified === false, "communityVerified");
   assert(Object.keys(fields).length === 6, "exactly six fields");
   assert(!("verifiedHuman" in fields), "verifiedHuman stays top-level, not inside verification.*");
+});
+
+// --- Session fields: /api/auth/me + /api/auth/session never leak the full address ---
+await check("sessionVerificationFields omits walletAddress, keeps the dashboard fields", () => {
+  const state = computeVerificationState(baseEvidence(), NOW);
+  assert(state.walletAddress !== null, "precondition: raw state has the address");
+  const fields = sessionVerificationFields(state);
+  assert(!("walletAddress" in fields), "no walletAddress key at all");
+  assert(!JSON.stringify(fields).includes(state.walletAddress as string), "no full address in the payload");
+  assert(fields.verifiedHuman === state.verifiedHuman, "verifiedHuman kept");
+  assert(fields.state === state.state, "state kept");
+  assert(fields.grandfathered === state.grandfathered, "grandfathered kept");
+  assert(fields.grandfatheredUntil === state.grandfatheredUntil, "grandfatheredUntil kept");
+  assert(fields.missing.length === state.missing.length, "missing kept");
+  assert(fields.humanCheckExpiresAt === state.humanCheckExpiresAt, "humanCheckExpiresAt kept");
+  assert(fields.walletScore === state.walletScore, "walletScore kept");
+  assert(fields.walletAgeDays === state.walletAgeDays, "walletAgeDays kept");
 });
 
 // --- T9/T21 pure: revocation flag ---------------------------------------------------

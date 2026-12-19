@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { SignJWT, jwtVerify } from "jose";
+import { createHash, hkdfSync, randomUUID } from "node:crypto";
+import { EncryptJWT, jwtDecrypt, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { ensureSchema, getDb } from "./db";
 import {
@@ -71,6 +71,38 @@ export const SESSION_ROTATION_INTERVAL_SECONDS = 60 * 60 * 24 * 7;
  */
 export const SESSION_JTI_REQUIRED_AFTER_MS = Date.UTC(2026, 11, 18);
 
+/**
+ * JWE rollout (2026-12-19) — session tokens are encrypted, not just
+ * signed, so the wallet address is no longer readable from the
+ * cookie value (base64). Algorithm: direct encryption, A256GCM
+ * (jose EncryptJWT, `alg: "dir"`, `enc: "A256GCM"`).
+ *
+ * The encryption key is derived from SESSION_SECRET via HKDF with
+ * its own info string ("session-encryption-v1"), so it differs from
+ * both the legacy signing key (the raw secret) and the
+ * field-encryption KEK ("field-encryption-v1" in lib/crypto.ts).
+ * No new env var: the same secret roots both keys, but the keys
+ * themselves are distinct — the raw secret is never used to encrypt.
+ */
+function sessionEncryptionKey(secret: Uint8Array): Uint8Array {
+  return new Uint8Array(
+    hkdfSync("sha256", secret, "spiral-id", "session-encryption-v1", 32),
+  );
+}
+
+/**
+ * Legacy JWS (HS256, signed only) acceptance window. Tokens minted
+ * before the JWE rollout keep working so nobody is logged out by
+ * the switch; they are re-issued as JWE on rotation, and they
+ * expire at most 30 days after minting. A legacy token whose iat is
+ * at/after this cutoff was not minted by us (new code mints JWE
+ * only) and is rejected. Remove the legacy branch entirely after
+ * 2027-01-31 (cutoff + 30-day max life) — after that date no
+ * genuine legacy token can still be valid.
+ */
+export const SESSION_LEGACY_JWT_CUTOFF_MS = Date.UTC(2026, 11, 31);
+export const SESSION_LEGACY_JWT_REMOVAL_DATE = "2027-01-31";
+
 /** Pure: does a session created at `createdAtMs` need rotation now? */
 export function sessionNeedsRotation(createdAtMs: number, nowMs = Date.now()): boolean {
   return nowMs - createdAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
@@ -132,63 +164,83 @@ export interface ParsedSessionToken {
 }
 
 /**
- * Pure: mint a session JWT from claims. Shared by createSession,
- * createIdentitySession and rotateSessionIfDue so rotation re-issues
- * exactly the claims the token already had. Exported for tests.
+ * Pure: mint an encrypted session token (JWE, dir/A256GCM) from
+ * claims. Shared by createSession, createIdentitySession and
+ * rotateSessionIfDue so rotation re-issues exactly the claims the
+ * token already had. Exported for tests.
  */
 export async function signSessionToken(
   claims: SessionClaims,
   secret: Uint8Array = secretKey(),
 ): Promise<string> {
-  return new SignJWT({ ...claims })
-    .setProtectedHeader({ alg: "HS256" })
+  return new EncryptJWT({ ...claims })
+    .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE_SECONDS}s`)
-    .sign(secret);
+    .encrypt(sessionEncryptionKey(secret));
 }
 
 /**
- * Pure: verify a session JWT and extract its claims. Old wallet tokens
- * (no `methods`, no `identityId`) still parse: methods defaults to
- * ['wallet']. Tokens minted after the rotation cutoff without a jti
- * are rejected. Server-side revocation (jti denylist, revoke-all
- * watermarks) is NOT checked here — getSession does that.
- * Exported for tests.
+ * Pure: extract and validate session claims from a decrypted or
+ * verified JWT payload. Shared by the JWE and legacy-JWS paths.
+ * Old wallet tokens (no `methods`, no `identityId`) still parse:
+ * methods defaults to ['wallet']. Tokens minted after the rotation
+ * cutoff without a jti are rejected. Server-side revocation (jti
+ * denylist, revoke-all watermarks) is NOT checked here — getSession
+ * does that.
+ */
+function extractSessionClaims(payload: Record<string, unknown>): ParsedSessionToken | null {
+  const createdAt = typeof payload.createdAt === "number" ? payload.createdAt : 0;
+  if (typeof payload.jti !== "string") {
+    if (createdAt === 0 || sessionJtiRequired(createdAt)) return null;
+  }
+  const address =
+    typeof payload.address === "string" ? payload.address.toLowerCase() : "";
+  const identityId =
+    typeof payload.identityId === "string" ? payload.identityId : undefined;
+  // An identity session without an address is valid; a wallet-only
+  // token without one is not a session we ever minted.
+  if (!address && !identityId) return null;
+  const methods = Array.isArray(payload.methods)
+    ? payload.methods.filter((m): m is string => typeof m === "string")
+    : ["wallet"];
+  // P1: a legacy `isHumanVerified` claim in an old token is ignored,
+  // never trusted — verification is read fresh from the DB.
+  return {
+    claims: {
+      address,
+      createdAt,
+      ...(identityId ? { identityId } : {}),
+      methods: methods.length > 0 ? methods : ["wallet"],
+    },
+    jti: typeof payload.jti === "string" ? payload.jti : undefined,
+    iat: typeof payload.iat === "number" ? payload.iat : undefined,
+    exp: typeof payload.exp === "number" ? payload.exp : undefined,
+  };
+}
+
+/**
+ * Pure: verify a session token and extract its claims. New tokens
+ * are JWE (dir/A256GCM); pre-rollout HS256 tokens are accepted while
+ * their iat predates SESSION_LEGACY_JWT_CUTOFF_MS (see above) and
+ * are re-issued as JWE on rotation. Exported for tests.
  */
 export async function parseSessionToken(
   token: string,
   secret: Uint8Array = secretKey(),
 ): Promise<ParsedSessionToken | null> {
   try {
+    const { payload } = await jwtDecrypt(token, sessionEncryptionKey(secret));
+    return extractSessionClaims(payload as Record<string, unknown>);
+  } catch {
+    // Not a JWE minted by us — fall through to the legacy JWS path.
+  }
+  try {
     const { payload } = await jwtVerify(token, secret);
-    const createdAt = typeof payload.createdAt === "number" ? payload.createdAt : 0;
-    if (typeof payload.jti !== "string") {
-      if (createdAt === 0 || sessionJtiRequired(createdAt)) return null;
-    }
-    const address =
-      typeof payload.address === "string" ? payload.address.toLowerCase() : "";
-    const identityId =
-      typeof payload.identityId === "string" ? payload.identityId : undefined;
-    // An identity session without an address is valid; a wallet-only
-    // token without one is not a session we ever minted.
-    if (!address && !identityId) return null;
-    const methods = Array.isArray(payload.methods)
-      ? (payload.methods.filter((m): m is string => typeof m === "string"))
-      : ["wallet"];
-    // P1: a legacy `isHumanVerified` claim in an old token is ignored,
-    // never trusted — verification is read fresh from the DB.
-    return {
-      claims: {
-        address,
-        createdAt,
-        ...(identityId ? { identityId } : {}),
-        methods: methods.length > 0 ? methods : ["wallet"],
-      },
-      jti: typeof payload.jti === "string" ? payload.jti : undefined,
-      iat: typeof payload.iat === "number" ? payload.iat : undefined,
-      exp: typeof payload.exp === "number" ? payload.exp : undefined,
-    };
+    const iat = typeof payload.iat === "number" ? payload.iat : 0;
+    if (iat === 0 || iat * 1000 >= SESSION_LEGACY_JWT_CUTOFF_MS) return null;
+    return extractSessionClaims(payload as Record<string, unknown>);
   } catch {
     return null;
   }
@@ -414,13 +466,11 @@ export async function clearSession(host?: string | null): Promise<void> {
   const store = await cookies();
   const token = store.get(COOKIE_NAME)?.value;
   if (token) {
-    try {
-      const { payload } = await jwtVerify(token, secretKey());
-      if (typeof payload.jti === "string" && typeof payload.exp === "number") {
-        await revokeJti(payload.jti, payload.exp).catch(() => null);
-      }
-    } catch {
-      // Invalid/expired token: nothing to revoke; still clear the cookie.
+    // parseSessionToken handles both JWE (current) and legacy JWS
+    // tokens, so logout still revokes the jti either way.
+    const parsed = await parseSessionToken(token).catch(() => null);
+    if (parsed?.jti && typeof parsed.exp === "number") {
+      await revokeJti(parsed.jti, parsed.exp).catch(() => null);
     }
   }
   store.set(COOKIE_NAME, "", {

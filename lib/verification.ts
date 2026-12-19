@@ -626,6 +626,25 @@ export function publicVerificationFields(state: VerificationState): {
   };
 }
 
+/**
+ * The verification state as a session response may carry it: every
+ * field the dashboard needs (state, verifiedHuman, grandfathered,
+ * grandfatheredUntil, missing, ...), but never the full wallet
+ * address — the masked wallet travels separately as `maskedWallet`
+ * (see /api/auth/me, whose docstring promises "never the full
+ * address"). The raw state keeps `walletAddress` for server-side
+ * decisions only; any route returning a VerificationState to the
+ * client must go through this. Pure, so the shape is tested without
+ * a database.
+ */
+export type SessionVerificationState = Omit<VerificationState, "walletAddress">;
+
+export function sessionVerificationFields(state: VerificationState): SessionVerificationState {
+  const { walletAddress: _walletAddress, ...safe } = state;
+  void _walletAddress;
+  return safe;
+}
+
 /** The identity a wallet address is linked to, if any. */
 export async function identityIdForWalletAddress(
   address: string,

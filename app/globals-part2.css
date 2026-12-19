@@ -245,11 +245,18 @@
 .pass-embed { margin-top: 1.1rem; padding-top: 1rem; }
 @media (max-width: 640px) {
   .pass-card { padding: 1.25rem 1.15rem 1.1rem; margin: 1rem auto; }
-  .pass-main { gap: 0.9rem; }
+  /* Mobile review 2026-12-19: the 3-column row (seal + text + ring)
+   * squeezed the text to ~170px — "Verified Human" broke in two,
+   * the URL broke mid-string, and the facts grid broke "Public" as
+   * "Publi/c". Stack it: seal + text on row one, the ring with its
+   * threshold on a full-width row two. (The facts go one column in
+   * mobile-overflow.css — it loads after this file, so a rule here
+   * would lose the cascade.) */
+  .pass-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.9rem; }
   .pass-seal { width: 54px; }
   .pass-state { font-size: 1.18rem; }
+  .pass-score { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem; margin-top: 0.2rem; }
   .pass-score .score-ring { width: 72px; height: 72px; }
-  .pass-facts { grid-template-columns: 1fr 1fr; gap: 0 1rem; }
   .pass-share { gap: 1rem; }
   .pass-qr { width: 80px; height: 80px; }
 }
@@ -874,6 +881,12 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
   .trust-hero-visual { justify-items: start; padding: 0.4rem 0 0.2rem; }
   .trust-hero-visual::before { width: 240px; left: -40px; }
   .trust-seal { width: 118px; }
+  /* Mobile review 2026-12-19: the 430px decorative trust-spiral
+   * (absolute, behind the seal) stuck out ~145px above and below
+   * the small seal on mobile, reading as a big empty black stage.
+   * The seal + glow carry the visual on mobile; the spiral stays
+   * on desktop, where the two-column hero gives it room. */
+  .trust-spiral { display: none; }
   /* Dashboard overview backdrop shrinks with the card. */
   .dash-overview-spiral { width: 240px; right: -70px; opacity: 0.08; }
 }
@@ -886,6 +899,11 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
   .not-found { padding: 2.9rem 0 3.5rem; }
   .not-found img { width: 88px; margin-bottom: 1.1rem; }
   .dash-page { padding-top: 1.4rem; }
+  /* Mobile review 2026-12-19: the space above the title read as an
+   * empty lime band (body top wash + hero margins). Tighten the hero
+   * margins on mobile; the wash itself is shortened in globals.css. */
+  .page-hero { margin-bottom: 1.8rem; }
+  .page-hero-left { margin-bottom: 1.6rem; }
   /* Tight display leading can clip ascenders on iOS; give air. */
   .page-hero-left h1, .docs-hero h1, .trust-hero h1,
   .not-found h1, .pass-page-hero h1, .hero h1 {

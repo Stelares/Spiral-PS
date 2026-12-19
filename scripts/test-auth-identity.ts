@@ -118,13 +118,17 @@ await check("identityRevocationKey namespaces identity rows", () => {
 
 // --- Pure: session tokens ---------------------------------------------------
 const walletAddress = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e";
+// Legacy HS256 tokens simulated below must carry an iat before the
+// JWE-rollout legacy cutoff (2026-12-31), or parseSessionToken
+// rejects them as not-minted-by-us.
+const LEGACY_IAT = Math.floor(Date.UTC(2026, 11, 18) / 1000);
 
 await check("old wallet token (no methods/identityId) still parses as wallet-only", async () => {
   // Minted exactly the way createSession did before slice A.
   const oldToken = await new SignJWT({ address: walletAddress.toLowerCase(), createdAt: Date.now() })
     .setProtectedHeader({ alg: "HS256" })
     .setJti("old-jti-for-test")
-    .setIssuedAt()
+    .setIssuedAt(LEGACY_IAT)
     .setExpirationTime("30d")
     .sign(TEST_SECRET);
   const parsed = await parseSessionToken(oldToken, TEST_SECRET);
@@ -145,7 +149,7 @@ await check("old token with legacy isHumanVerified claim still parses (claim ign
   } as Record<string, unknown>)
     .setProtectedHeader({ alg: "HS256" })
     .setJti("old-jti-with-legacy-claim")
-    .setIssuedAt()
+    .setIssuedAt(LEGACY_IAT)
     .setExpirationTime("30d")
     .sign(TEST_SECRET);
   const parsed = await parseSessionToken(oldToken, TEST_SECRET);
@@ -226,10 +230,38 @@ await check("token with neither address nor identityId is rejected", async () =>
   const token = await new SignJWT({ createdAt: Date.now() })
     .setProtectedHeader({ alg: "HS256" })
     .setJti("empty-jti")
-    .setIssuedAt()
+    .setIssuedAt(LEGACY_IAT)
     .setExpirationTime("30d")
     .sign(TEST_SECRET);
   assert((await parseSessionToken(token, TEST_SECRET)) === null, "address-less wallet token must fail");
+});
+
+await check("new tokens are JWE: address not readable from the cookie value", async () => {
+  const token = await signSessionToken(
+    { address: walletAddress.toLowerCase(), createdAt: Date.now(), methods: ["wallet"] },
+    TEST_SECRET,
+  );
+  // JWE compact serialization has 5 parts (a JWS has 3).
+  assert(token.split(".").length === 5, "new token must be a 5-part JWE");
+  const segments = token
+    .split(".")
+    .map((part) => Buffer.from(part, "base64url").toString("utf8"))
+    .join("|");
+  assert(!segments.toLowerCase().includes(walletAddress.toLowerCase()), "address must not appear in any token segment");
+  const parsed = await parseSessionToken(token, TEST_SECRET);
+  assert(parsed !== null, "JWE token must still parse");
+  assert(parsed.claims.address === walletAddress.toLowerCase(), "claims intact after decryption");
+});
+
+await check("legacy HS256 token with iat after the cutoff is rejected", async () => {
+  const postCutoffIat = Math.floor(Date.UTC(2027, 0, 15) / 1000);
+  const token = await new SignJWT({ address: walletAddress.toLowerCase(), createdAt: Date.now() })
+    .setProtectedHeader({ alg: "HS256" })
+    .setJti("post-cutoff-legacy-jti")
+    .setIssuedAt(postCutoffIat)
+    .setExpirationTime("30d")
+    .sign(TEST_SECRET);
+  assert((await parseSessionToken(token, TEST_SECRET)) === null, "post-cutoff legacy token must fail");
 });
 
 // --- DB tests (skipped without a database) ----------------------------------

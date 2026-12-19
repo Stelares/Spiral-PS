@@ -3,7 +3,7 @@ import { clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passNeedsRevalidation, passPath } from "@/lib/pass";
 import { humanityScore, type NetworkSignal } from "@/lib/score";
 import { getSession, rotateSessionIfDue } from "@/lib/session";
-import { getVerificationStateForSession } from "@/lib/verification";
+import { getVerificationStateForSession, sessionVerificationFields } from "@/lib/verification";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     createdAt: session.createdAt,
     ...(session.identityId ? { identityId: session.identityId } : {}),
     methods: session.methods ?? [],
-    ...(verification ? { verification } : {}),
+    ...(verification ? { verification: sessionVerificationFields(verification) } : {}),
   };
   const pass = await getPassForAddress(session.address);
   if (!pass) {

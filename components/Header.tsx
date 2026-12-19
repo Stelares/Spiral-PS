@@ -1,13 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { usePathname, useRouter } from "next/navigation";
 
 const NAV = [
-  { href: "/pass", label: "Spiral Pass", hide: false },
+  // "Spiral Pass" hides on mobile (hide: true): at 390px the row
+  // (logo + nav + Sign In + Get Verified) does not fit, and the
+  // link shrank and wrapped to two lines ("Spiral" / "Pass"),
+  // making the header taller (mobile review 2026-12-19). The Pass
+  // stays one tap away from the home hero and the footer.
+  { href: "/pass", label: "Spiral Pass", hide: true },
   { href: "/verify", label: "Verify", hide: true },
   { href: "/pricing", label: "Pricing", hide: true },
   { href: DOCS_URL, label: "Docs", hide: false },
@@ -23,8 +28,8 @@ const NAV = [
 
 interface HeaderSession {
   maskedWallet: string | null;
-  passPath: string | null;
-  isVerified: boolean;
+  passPath?: string | null;
+  isVerified?: boolean;
 }
 
 /**
@@ -37,12 +42,21 @@ interface HeaderSession {
  * On /dashboard the header stays slim (brand + public links) because the
  * dashboard sidebar carries wallet, sections and Sign Out.
  * While the session loads, a neutral skeleton avoids flashing the wrong state.
+ *
+ * `initialSession` comes from the server layout (getSession): the
+ * first paint already renders the true state, so there is no empty
+ * black pill while /api/auth/me loads (mobile review 2026-12-19).
+ * When it is undefined (layout could not read the session), the
+ * client fetch below runs on mount exactly as before. Later
+ * navigations still refresh from /api/auth/me, so a login/logout
+ * is never stuck showing the first-paint state.
  */
-export default function Header() {
+export default function Header({ initialSession }: { initialSession?: HeaderSession | null }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [session, setSession] = useState<HeaderSession | null | undefined>(undefined);
+  const [session, setSession] = useState<HeaderSession | null | undefined>(initialSession);
   const [signingOut, setSigningOut] = useState(false);
+  const skipFirstFetch = useRef(initialSession !== undefined);
   const [isAppHost] = useState(() => {
     if (typeof window === "undefined") return false;
     const host = window.location.hostname.toLowerCase();
@@ -52,6 +66,13 @@ export default function Header() {
   const dashHref = isAppHost ? "/" : APP_URL;
 
   useEffect(() => {
+    // First paint already carries the server session: skip the
+    // initial fetch (it only caused the empty-pill flash). Later
+    // navigations still refresh, so the header never goes stale.
+    if (skipFirstFetch.current) {
+      skipFirstFetch.current = false;
+      return;
+    }
     let cancelled = false;
     fetch("/api/auth/me", { signal: AbortSignal.timeout(10_000) })
       .then((res) => res.json().catch(() => null))

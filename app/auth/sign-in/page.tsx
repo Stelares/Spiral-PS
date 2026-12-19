@@ -7,7 +7,10 @@ import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
 export const metadata: Metadata = {
-  title: "Sign In — Spiral ID",
+  // The root layout template appends " — Spiral ID": a title that
+  // already ends with it renders "Sign In — Spiral ID — Spiral ID"
+  // in the tab (mobile review 2026-12-19).
+  title: "Sign In",
   description:
     "Sign in to Spiral ID with your wallet, Google, or a passkey. Signing in with Google creates a Spiral identity — it does not prove you are human.",
   alternates: { canonical: "https://www.spiralid.com/auth/sign-in" },

@@ -96,7 +96,7 @@ async function handleCheckoutCompleted(session: StripeSession): Promise<void> {
   // payment would be worse than logging.
   const plan = planFromSessionMetadata(session.metadata);
   if (!plan || plan === "free") {
-    console.error("[stripe] checkout completed without a known paid plan", sessionId);
+    console.error("[stripe] checkout completed without a known paid plan", sessionId.slice(0, 12));
     return;
   }
   const email = session.customer_details?.email ?? session.customer_email ?? null;
@@ -122,7 +122,7 @@ async function handleCheckoutCompleted(session: StripeSession): Promise<void> {
     if (!botThere) {
       console.error(
         "[stripe] signed guild binding ignored — bot not in guild",
-        sessionId,
+        sessionId.slice(0, 12),
         guildId,
       );
       return;
@@ -215,7 +215,10 @@ export async function POST(request: Request) {
       await handleSubscriptionDeleted(event.data.object.id);
     }
   } catch (error) {
-    console.error("[stripe] webhook handler failed", error);
+    console.error(
+      "[stripe] webhook handler failed",
+      error instanceof Error ? error.message : error,
+    );
     if (db && deduped && eventId) await releaseStripeEvent(db, eventId);
     // P1-6: return 500 on fulfillment failure so Stripe RETRIES the
     // event instead of silently dropping a paid order. The order

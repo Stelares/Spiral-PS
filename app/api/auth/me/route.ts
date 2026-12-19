@@ -1,7 +1,7 @@
 import { clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passPath } from "@/lib/pass";
 import { getSession } from "@/lib/session";
-import { getVerificationStateForSession } from "@/lib/verification";
+import { getVerificationStateForSession, sessionVerificationFields } from "@/lib/verification";
 import { listLinkedAccounts } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     maskedWallet: maskAddress(session.address),
     passPath: pass ? passPath(pass) : null,
     isVerified: pass?.isVerified ?? false,
-    ...(verification ? { verification } : {}),
+    ...(verification ? { verification: sessionVerificationFields(verification) } : {}),
   };
   if (!session.identityId) return ok({ session: base });
   const linked = await listLinkedAccounts(session.identityId).catch(() => []);

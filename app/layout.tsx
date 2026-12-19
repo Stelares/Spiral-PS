@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import Footer from "@/components/Footer";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import { maskAddress } from "@/lib/pass";
+import { getSession } from "@/lib/session";
 import "./globals.css";
 import "./globals-part2.css";
 import "./mobile-overflow.css";
@@ -63,12 +65,22 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // The header is session-aware: render its first paint from the
+  // server session instead of an empty pill that flips to the real
+  // buttons after hydration (mobile review 2026-12-19). Anonymous
+  // visits cost nothing (no cookie → null, no DB read); signed-in
+  // visits reuse the check the header's client fetch already did.
+  // Only the masked wallet is passed — never the full address.
+  const session = await getSession().catch(() => null);
+  const headerSession = session
+    ? { maskedWallet: maskAddress(session.address) }
+    : null;
   return (
     <html lang="en">
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
-        <Header />
+        <Header initialSession={headerSession} />
         <ServiceWorkerRegister />
         <main id="main">{children}</main>
         <Footer />

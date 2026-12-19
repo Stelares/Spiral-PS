@@ -37,7 +37,9 @@ export default function VerifyWithoutWallet() {
         Sign in with Google or a passkey, then take a quick human check —
         no wallet, no documents, no biometrics. That earns{" "}
         <strong>Basic Verified</strong>: your authenticated account plus a
-        passed antibot check, valid for 30 days. It is not the Verified
+        passed antibot check, valid for 30 days. You can share it as a
+        signed credential or through Spiral Connect, and a server can
+        grant you its Basic Verified role for it. It is not the Verified
         Human seal and never implies a unique identity — the seal needs a
         wallet, 50+ points, and a wallet active 90+ days.
       </p>

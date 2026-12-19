@@ -69,8 +69,11 @@
   .dash-overview { grid-template-columns: minmax(0, 1fr); }
   .dash-overview-actions { grid-template-columns: minmax(0, 1fr); }
 
-  /* Public pass card facts: same shrinkable tracks. */
-  .pass-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+  /* Public pass card facts: one column on mobile — two columns
+   * broke "Public" mid-word ("Publi/c") and split the wallet and
+   * date across lines (mobile review 2026-12-19). Same pattern as
+   * the dashboard facts above. */
+  .pass-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .pass-main, .pass-share { min-width: 0; }
   .pass-main-text, .pass-share-actions { min-width: 0; }
 

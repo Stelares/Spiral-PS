@@ -123,6 +123,17 @@ export default async function VerifyPage({
         {!session && !linkMode ? <VerifyWithoutWallet /> : null}
       </div>
 
+      {/* One-line seal map (B6 copy honesty): the wallet-free card
+          above explains Basic Verified in full; this line keeps the
+          page itself stating that Basic Verified is not the Verified
+          Human seal, so the distinction survives without a third
+          card repeating the whole explanation. */}
+      <p className="small" style={{ textAlign: "center", marginTop: "1.2rem" }}>
+        The wallet-free path earns <strong>Basic Verified</strong> — it is
+        not the Verified Human seal, which needs a wallet, 50+ points,
+        and a wallet active 90+ days.
+      </p>
+
       <section className="card feature-card" aria-label="Verify without a wallet">
         <h3>No wallet? Verify with Discord instead.</h3>
         <p>
@@ -138,21 +149,14 @@ export default async function VerifyPage({
         </p>
       </section>
 
-      <section className="card feature-card" aria-label="Basic Verified without a wallet">
-        <h3>Signed in? Basic Verified needs no wallet.</h3>
-        <p>
-          Sign in with Google or a passkey using the card above — you will
-          come right back here — and take the human check to earn{" "}
-          <strong>Basic Verified</strong>: your authenticated account plus
-          a passed antibot check, valid for 30 days. You can share it as
-          a signed credential or through Spiral Connect, and a server can
-          grant you its Basic Verified role for it. It is not the
-          Verified Human seal and never implies a unique identity — the
-          seal needs a wallet, 50+ points, and a wallet active 90+ days,
-          and linking a wallet stays optional.
-        </p>
-      </section>
-
+      {/* The Basic Verified explanation used to live in a third card
+          here ("Signed in? Basic Verified needs no wallet.") — it
+          repeated the wallet-free card above almost verbatim, for
+          anonymous visitors and signed-in ones alike (signed-in
+          visitors get the same explanation inside VerifyFlow's
+          human-check section). Removed 2026-12-19; its one detail
+          the first card lacked — sharing Basic as a credential or
+          through Spiral Connect — moved into that card. */}
       <div className="grid signature-steps verify-steps">
         {STEPS.map(([title, text], index) => (
           <section className="card feature-card" key={title}>

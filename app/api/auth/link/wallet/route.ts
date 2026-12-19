@@ -5,7 +5,7 @@ import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } fro
 import { ensurePassForAddress, getPassForAddress, maskAddress, passPath } from "@/lib/pass";
 import { humanityScore } from "@/lib/score";
 import { createIdentitySession, getSession } from "@/lib/session";
-import { getVerificationState, recordWalletVerification } from "@/lib/verification";
+import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
 import { startWalletAgeLookup } from "@/lib/trust-shadow";
 import { signInMessage, signInTypedData } from "@/lib/auth-message";
 import {
@@ -171,7 +171,7 @@ export async function POST(request: Request) {
             },
           }
         : {}),
-      ...(verification ? { verification } : {}),
+      ...(verification ? { verification: sessionVerificationFields(verification) } : {}),
     });
   } catch (error) {
     if (error instanceof IdentityError) return fail(error.message, error.status, error.code);

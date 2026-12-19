@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import ScoreRing from "./ScoreRing";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
-import type { VerificationState } from "@/lib/verification";
+import type { SessionVerificationState } from "@/lib/verification";
 import {
   ZK_SECRET_STORAGE_KEY,
   computeCommitment,
@@ -164,7 +164,7 @@ export default function DashboardClient() {
   // Fresh verification state from the DB (see /api/auth/session) —
   // the dashboard branches on THIS, never on wallet presence. The
   // session JWT carries no verification snapshot (P1).
-  const [verification, setVerification] = useState<VerificationState | null>(null);
+  const [verification, setVerification] = useState<SessionVerificationState | null>(null);
   const [sessionMethods, setSessionMethods] = useState<string[]>([]);
   const [pass, setPass] = useState<PassInfo | null>(null);
   const [handle, setHandle] = useState("");
