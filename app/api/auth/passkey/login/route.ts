@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ensurePasskeySchema, hasDatabase, PasskeyError, verifyAuthentication } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
-import { fail, handleError, ok, rateLimit, clientKey, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
 import { maskAddress } from "@/lib/pass";
 import { createIdentitySession, createSession, isSessionConfigured } from "@/lib/session";
 import {
@@ -33,10 +33,8 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "passkey-login"), 10, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "passkey-login", limit: RATE_LIMIT_10_PER_MIN });
+    if (guard) return guard;
     if (!isSessionConfigured()) return fail("Session not configured", 503, "NOT_CONFIGURED");
     const { challenge, response, identityId } = bodySchema.parse(await readJson(request));
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");

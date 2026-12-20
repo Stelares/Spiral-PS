@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { APP_URL, DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
 
 const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
@@ -58,7 +59,7 @@ export default function Footer() {
             </Link>
             <p>
               Proof of humanity for the age of AI. Prove you&apos;re human —
-              no documents, no biometrics, no personal data.
+              {NO_DOCS_BIOMETRICS}, no personal data.
             </p>
           </div>
           {COLUMNS.map((col) => (

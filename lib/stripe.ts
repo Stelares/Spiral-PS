@@ -1,5 +1,6 @@
-import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { isPlanId, type PlanId } from "./plans";
+import { hashesEqual } from "./auth-identity";
 
 /**
  * Stripe billing for Spiral ID — honest state, 2026-12-16.
@@ -144,10 +145,8 @@ export function verifyGuildCheckoutToken(
   if (!key) return null;
   const payload = `${GUILD_CHECKOUT_TOKEN_PREFIX}|${guildId}|${exp}`;
   const expected = createHmac("sha256", key).update(payload, "utf8").digest("hex");
-  const expectedBuf = Buffer.from(expected, "utf8");
-  const givenBuf = Buffer.from(mac ?? "", "utf8");
-  if (expectedBuf.length !== givenBuf.length) return null;
-  return timingSafeEqual(expectedBuf, givenBuf) ? guildId : null;
+  if (!hashesEqual(expected, mac ?? "")) return null;
+  return guildId;
 }
 
 /**
@@ -301,8 +300,5 @@ export function verifyStripeSignature(
   const expected = createHmac("sha256", secret)
     .update(`${timestamp}.${rawBody}`, "utf8")
     .digest("hex");
-  const expectedBuf = Buffer.from(expected, "utf8");
-  const givenBuf = Buffer.from(signature, "utf8");
-  if (expectedBuf.length !== givenBuf.length) return false;
-  return timingSafeEqual(expectedBuf, givenBuf);
+  return hashesEqual(expected, signature);
 }

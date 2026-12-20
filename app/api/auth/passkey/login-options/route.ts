@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authenticationOptions, ensurePasskeySchema, hasDatabase, PasskeyError } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
-import { fail, handleError, ok, rateLimit, clientKey, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_20_PER_MIN, readJson } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -9,10 +9,8 @@ const bodySchema = z.object({ identityId: z.string().min(1).max(128).optional() 
 
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "passkey-login-options"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "passkey-login-options", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const parsed = bodySchema.safeParse(await readJson(request).catch(() => ({})));
     const identityId = parsed.success ? parsed.data.identityId ?? null : null;

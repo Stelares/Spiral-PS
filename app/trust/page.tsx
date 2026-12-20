@@ -2,28 +2,17 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Trust & Safety",
-  alternates: { canonical: "https://www.spiralid.com/trust" },
-  openGraph: {
-    title: "Trust & Safety — Spiral ID",
-    description: "How the Spiral ID humanity score works, what we never collect, and how your Spiral Pass stays private — no documents, no biometrics.",
-    url: "https://www.spiralid.com/trust",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Trust & Safety — Spiral ID",
-    description: "How the Spiral ID humanity score works, what we never collect, and how your Spiral Pass stays private — no documents, no biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description:
-    "How the Spiral ID humanity score works, what we never collect, and how your Spiral Pass stays private — no documents, no biometrics.",
-};
+  description: `How the Spiral ID humanity score works, what we never collect, and how your Spiral Pass stays private — ${NO_DOCS_BIOMETRICS}.`,
+  canonical: "/trust",
+  ogUrl: `${SITE_URL}/trust`,
+});
 
 const SCORE_POINTS = [
   {

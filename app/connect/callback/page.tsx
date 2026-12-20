@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { b64urlDecodeToString } from "@/lib/b64url";
 
 /**
  * Spiral Connect callback (demo client `spiral-demo`). Exchanges the
@@ -27,7 +28,9 @@ type Claims = {
 function decodeJwtPayload(token: string): Claims {
   const part = token.split(".")[1];
   if (!part) throw new Error("Not a JWT");
-  const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+  // Same decode as before (atob of the base64url part): the helper
+  // pads first, which yields the identical string for valid JWTs.
+  const json = b64urlDecodeToString(part);
   return JSON.parse(json) as Claims;
 }
 

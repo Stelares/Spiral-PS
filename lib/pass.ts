@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
 import { humanityScore } from "./score";
+import { normalizeAddress } from "./address";
 import { newShortCode } from "./short-code";
 
 /**
@@ -136,9 +137,20 @@ export function passAssetPath(
   return pass.shortCode ? `/p/${pass.shortCode}` : `/pass/${pass.id}`;
 }
 
+/**
+ * Generic middle-mask: first `head` chars, an ellipsis, last `tail`
+ * chars (M4). `maskAddress` (canonical, 6…4) and `maskCredentialId`
+ * (lib/passkey.ts, same 6…4 with a shorter short-case) both build on
+ * this; the per-function short-input behaviour is preserved in each
+ * caller, not here.
+ */
+export function maskMiddle(value: string, head = 6, tail = 4): string {
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
 export function maskAddress(address: string | null | undefined): string | null {
   if (!address || address.length < 10) return null;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return maskMiddle(address, 6, 4);
 }
 
 export function newPassId(): string {
@@ -185,7 +197,7 @@ async function rowToPass(row: PassRow, refreshScore: boolean): Promise<SpiralPas
     // A just-completed live read counts as a revalidation.
     needsRevalidation: justRefreshed ? false : passNeedsRevalidation(row.score_updated_at),
     isPublic: Boolean(row.is_public),
-    ownerAddress: row.address.toLowerCase(),
+    ownerAddress: normalizeAddress(row.address),
   };
 }
 
@@ -237,7 +249,7 @@ export async function getPassForAddress(address: string): Promise<SpiralPass | n
       `SELECT p.id, p.address, p.handle, p.short_code, p.is_public, p.created_at, p.updated_at AS pass_updated_at, u.updated_at AS score_updated_at, u.score, u.is_verified
        FROM v2_passes p JOIN v2_users u ON u.address = p.address
        WHERE p.address = $1 LIMIT 1`,
-      [address.toLowerCase()],
+      [normalizeAddress(address)],
     );
     if (!rows[0]) return null;
     return rowToPass(rows[0], false);
@@ -273,7 +285,7 @@ export async function ensurePassForAddress(
            SET updated_at = now(),
                short_code = COALESCE(v2_passes.short_code, EXCLUDED.short_code)
          RETURNING id, handle, short_code, is_public`,
-        [newPassId(), address.toLowerCase(), newShortCode()],
+        [newPassId(), normalizeAddress(address), newShortCode()],
       );
       if (!rows[0]) return null;
       return {

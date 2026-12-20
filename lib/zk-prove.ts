@@ -11,6 +11,7 @@
  * with audienceField = SHA-256("spiral-id-zk-audience-v1\n" + audience)
  * mod the bn128 field prime.
  */
+import { bytesToHex } from "./hex";
 /** Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100). Mirrors
  *  scoreBandIndex in lib/zk.ts — kept separate because this module
  *  runs in the browser and must not import node-only code. */
@@ -67,7 +68,7 @@ export async function zkHashToField(input: string): Promise<string> {
     "SHA-256",
     new TextEncoder().encode(input),
   );
-  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hex = bytesToHex(new Uint8Array(digest));
   return (BigInt(`0x${hex}`) % FIELD_PRIME).toString();
 }
 
@@ -78,7 +79,7 @@ export async function audienceToFieldAsync(audience: string): Promise<string> {
 export function randomZkSecret(): string {
   const bytes = new Uint8Array(31);
   crypto.getRandomValues(bytes);
-  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hex = bytesToHex(bytes);
   return BigInt(`0x${hex}`).toString();
 }
 

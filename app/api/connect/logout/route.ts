@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, clearSession } from "@/lib/session";
 import { getPassForAddress } from "@/lib/pass";
-import { clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_60_PER_MIN, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
 import {
   connectSubjectForPass,
   getConnectClient,
@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   // Stage 2: per-IP bound — logout revokes refresh tokens per call.
-  const ipRate = await rateLimitInfo(clientKey(request, "connect-logout"), 60, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "connect-logout"), RATE_LIMIT_60_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const url = new URL(request.url);
   const clientId = url.searchParams.get("client_id");

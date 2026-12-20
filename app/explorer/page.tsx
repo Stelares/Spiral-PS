@@ -2,17 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ExplorerLookup from "./ExplorerLookup";
 import { getExplorerStats } from "@/lib/explorer";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Explorer",
   description: "Look up any public Spiral Pass and see aggregate verification stats. Private passes are never listed.",
-  alternates: { canonical: "https://www.spiralid.com/explorer" },
-  openGraph: {
-    title: "Explorer — Spiral ID",
-    description: "Look up public Spiral Passes. Private passes are never listed.",
-    url: "https://www.spiralid.com/explorer",
-  },
-};
+  canonical: "/explorer",
+  ogUrl: `${SITE_URL}/explorer`,
+  ogDescription: "Look up public Spiral Passes. Private passes are never listed.",
+  image: null,
+  siteName: null,
+  type: null,
+  twitter: false,
+});
 
 /**
  * Explorer — read-only demo page. Public passes only: the lookup

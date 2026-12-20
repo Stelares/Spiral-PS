@@ -3,11 +3,13 @@ import {
   createPublicKey,
   createVerify,
   randomBytes,
-  timingSafeEqual,
   type KeyObject,
 } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
 import type { Pool } from "pg";
+import { sha256Hex } from "./crypto";
+import { hashesEqual } from "./auth-identity";
+import { maskMiddle } from "./pass";
 
 /**
  * Passkeys / WebAuthn (slice B).
@@ -291,7 +293,7 @@ export interface ChallengeStore {
 }
 
 function challengeHash(challenge: string): string {
-  return createHash("sha256").update(challenge, "utf8").digest("hex");
+  return sha256Hex(challenge);
 }
 
 class MemoryChallengeStore implements ChallengeStore {
@@ -642,7 +644,7 @@ function verifySignature(jwk: Record<string, unknown>, data: Buffer, signature: 
 
 function checkRpIdHash(rpIdHash: Buffer, rpId: string): void {
   const expected = createHash("sha256").update(rpId, "utf8").digest();
-  if (rpIdHash.length !== expected.length || !timingSafeEqual(rpIdHash, expected)) {
+  if (!hashesEqual(rpIdHash, expected)) {
     throw new PasskeyError("RP_ID_MISMATCH", "rpIdHash does not match this site");
   }
 }
@@ -935,8 +937,10 @@ export interface ListedPasskey {
 }
 
 export function maskCredentialId(credentialId: string): string {
+  // Short case preserved: ids of 12 chars or fewer show only the
+  // first 4 chars (unlike maskAddress, which returns null).
   if (credentialId.length <= 12) return `${credentialId.slice(0, 4)}…`;
-  return `${credentialId.slice(0, 6)}…${credentialId.slice(-4)}`;
+  return maskMiddle(credentialId, 6, 4);
 }
 
 export async function listPasskeys(identityId: string, stores: PasskeyStores = defaultStores()): Promise<ListedPasskey[]> {

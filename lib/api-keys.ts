@@ -1,6 +1,8 @@
-import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
-import { legacySecretsEnabled } from "./crypto";
+import { secretCandidates } from "./crypto";
+import { hashesEqual } from "./auth-identity";
+import { normalizeAddress } from "./address";
 
 /**
  * Platform API keys for communities and platforms integrating the
@@ -39,19 +41,14 @@ export interface ApiKeyInfo {
  * is also safe. See SECURITY.md.
  */
 function pepperSecrets(): string[] {
-  // P1-5: SPIRAL_ID_SECRET stays ONLY as a verify candidate for API
-  // keys hashed pre-rebuild; new keys are hashed with the dedicated
-  // pepper. Gated by SPIRALID_LEGACY_SECRETS, removed entirely on
-  // 2027-06-18 (see lib/crypto.ts LEGACY_SECRET_REMOVAL_DATE).
-  // Safe to drop once the env var itself is deleted in Vercel.
-  const secrets = [
-    process.env.SPIRALID_API_KEY_PEPPER,
-    process.env.SPIRALID_API_KEY_PEPPER_PREVIOUS,
-    process.env.SESSION_SECRET,
-    ...(legacySecretsEnabled() ? [process.env.SPIRAL_ID_SECRET] : []),
-    process.env.SPIRALID_ENCRYPTION_KEY,
-  ].filter((value): value is string => Boolean(value));
-  const unique = [...new Set(secrets)];
+  // Candidate list lives in secretCandidates("api-key-pepper")
+  // (lib/crypto.ts): dedicated pepper, _PREVIOUS, SESSION_SECRET,
+  // legacy SPIRAL_ID_SECRET when enabled, SPIRALID_ENCRYPTION_KEY
+  // LAST — see the comment there. Verification tries every
+  // candidate and re-hashes to the primary on use, so rotating
+  // SPIRALID_API_KEY_PEPPER (old value in
+  // SPIRALID_API_KEY_PEPPER_PREVIOUS) is also safe. See SECURITY.md.
+  const unique = secretCandidates("api-key-pepper");
   if (unique.length === 0) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("A server secret is required for API keys in production");
@@ -118,7 +115,7 @@ export async function listApiKeys(address: string): Promise<ApiKeyInfo[] | null>
   await ensureSchema(db);
   const { rows } = await db.query<ApiKeyRow>(
     `SELECT ${COLUMNS} FROM v2_api_keys WHERE address = $1 ORDER BY created_at DESC`,
-    [address.toLowerCase()],
+    [normalizeAddress(address)],
   );
   return rows.map(rowToInfo);
 }
@@ -132,7 +129,7 @@ export async function createApiKey(
   await ensureSchema(db);
   const active = await db.query<{ count: string }>(
     "SELECT COUNT(*)::text AS count FROM v2_api_keys WHERE address = $1 AND revoked_at IS NULL",
-    [address.toLowerCase()],
+    [normalizeAddress(address)],
   );
   if (Number(active.rows[0]?.count ?? 0) >= MAX_ACTIVE_KEYS) return "limit";
   const { key, prefix, id } = generateApiKey();
@@ -140,7 +137,7 @@ export async function createApiKey(
     `INSERT INTO v2_api_keys (id, address, name, prefix, key_hash)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING ${COLUMNS}`,
-    [id, address.toLowerCase(), name, prefix, hashApiKey(key)],
+    [id, normalizeAddress(address), name, prefix, hashApiKey(key)],
   );
   return { info: rowToInfo(rows[0]), key };
 }
@@ -152,7 +149,7 @@ export async function revokeApiKey(address: string, id: string): Promise<boolean
   const { rowCount } = await db.query(
     `UPDATE v2_api_keys SET revoked_at = now()
      WHERE id = $1 AND address = $2 AND revoked_at IS NULL`,
-    [id, address.toLowerCase()],
+    [id, normalizeAddress(address)],
   );
   return (rowCount ?? 0) > 0;
 }
@@ -175,11 +172,7 @@ export async function authenticateApiKey(presented: string): Promise<string | nu
     );
     const row = rows[0];
     if (!row) return null;
-    const matched = candidates.find((candidate) => {
-      const a = Buffer.from(candidate, "hex");
-      const b = Buffer.from(row.key_hash, "hex");
-      return a.length === b.length && timingSafeEqual(a, b);
-    });
+    const matched = candidates.find((candidate) => hashesEqual(candidate, row.key_hash));
     if (!matched) return null;
     // Migrate legacy-pepper hashes to the primary pepper on use.
     if (matched !== candidates[0]) {

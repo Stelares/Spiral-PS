@@ -1,29 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import FaqSection from "@/components/FaqSection";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { stripePaymentLink } from "@/lib/stripe";
 import PricingGrid from "./pricing-grid";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Pricing",
-  alternates: { canonical: "https://www.spiralid.com/pricing" },
-  openGraph: {
-    title: "Spiral ID Pricing — Humans are free",
-    description:
-      "Proving you're human is always free. Communities and platforms that suffer from bots pay launch pricing from $9/month.",
-    url: "https://www.spiralid.com/pricing",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Spiral ID Pricing — Humans are free",
-    description: "Humans never pay to prove they're human. Communities pay from $9/month to keep bots out.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
   description:
     "Proving you're human is always free. Communities and platforms that suffer from bots pay launch pricing from $9/month.",
-};
+  canonical: "/pricing",
+  ogUrl: `${SITE_URL}/pricing`,
+  ogTitle: "Spiral ID Pricing — Humans are free",
+  twitterDescription: "Humans never pay to prove they're human. Communities pay from $9/month to keep bots out.",
+});
 
 const PLANS = [
   {
@@ -152,14 +143,7 @@ export default function PricingPage() {
           <span className="eyebrow">Straight answers</span>
           <h2>What money can&apos;t buy here.</h2>
         </div>
-        <div className="card discord-command-card">
-          {FAQ.map(([question, answer]) => (
-            <div className="pricing-faq-row" key={question}>
-              <h3>{question}</h3>
-              <p>{answer}</p>
-            </div>
-          ))}
-        </div>
+        <FaqSection items={FAQ} variant="rows" />
       </section>
 
       <section className="section section-compact">

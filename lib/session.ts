@@ -1,4 +1,4 @@
-import { createHash, hkdfSync, randomUUID } from "node:crypto";
+import { hkdfSync, randomUUID } from "node:crypto";
 import { EncryptJWT, jwtDecrypt, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { ensureSchema, getDb } from "./db";
@@ -9,6 +9,8 @@ import {
   linkAccount,
 } from "./auth-identity";
 import { maskAddress } from "./pass";
+import { sha256Hex } from "./crypto";
+import { normalizeAddress } from "./address";
 
 export interface SessionData {
   address: string;
@@ -48,6 +50,11 @@ const COOKIE_NAME = "spiral-session";
 // HttpOnly + Secure + SameSite=Lax, scoped to .spiralid.com, and any
 // session can be revoked server-side on logout, so a longer life is
 // a UX choice, not an open door.
+// NOTE (M9): this 30-day session lifetime is INDEPENDENT of the other
+// 30-day periods in the codebase (credential TTL in lib/credential.ts,
+// Connect refresh-token TTL in lib/connect-server.ts, human-check
+// validity in lib/verification.ts) — same value, different domains.
+// Do not change them together; each is decided on its own.
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 /**
@@ -196,7 +203,7 @@ function extractSessionClaims(payload: Record<string, unknown>): ParsedSessionTo
     if (createdAt === 0 || sessionJtiRequired(createdAt)) return null;
   }
   const address =
-    typeof payload.address === "string" ? payload.address.toLowerCase() : "";
+    typeof payload.address === "string" ? normalizeAddress(payload.address) : "";
   const identityId =
     typeof payload.identityId === "string" ? payload.identityId : undefined;
   // An identity session without an address is valid; a wallet-only
@@ -256,7 +263,7 @@ async function setSessionCookie(token: string, host?: string | null): Promise<vo
 
 export async function createSession(address: string, host?: string | null): Promise<void> {
   const token = await signSessionToken({
-    address: address.toLowerCase(),
+    address: normalizeAddress(address),
     createdAt: Date.now(),
     methods: ["wallet"],
   });
@@ -277,7 +284,7 @@ export async function createIdentitySession(
   host?: string | null,
 ): Promise<void> {
   const token = await signSessionToken({
-    address: opts.address ? opts.address.toLowerCase() : "",
+    address: opts.address ? normalizeAddress(opts.address) : "",
     createdAt: Date.now(),
     identityId,
     methods: opts.methods.length > 0 ? opts.methods : ["wallet"],
@@ -314,7 +321,7 @@ export async function revokeAllSessions(address: string): Promise<boolean> {
     `INSERT INTO v2_session_revocations (address, revoked_before)
      VALUES ($1, now())
      ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
-    [address.toLowerCase()],
+    [normalizeAddress(address)],
   );
   return true;
 }
@@ -325,7 +332,7 @@ async function isAddressRevoked(address: string, issuedAtSeconds: number): Promi
   await ensureSchema(db);
   const { rows } = await db.query<{ revoked_before: Date }>(
     "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
-    [address.toLowerCase()],
+    [normalizeAddress(address)],
   );
   const row = rows[0];
   if (!row) return false;
@@ -448,7 +455,7 @@ export async function rotateSessionIfDue(host?: string | null): Promise<"rotated
 }
 
 function jtiHash(jti: string): string {
-  return createHash("sha256").update(jti).digest("hex");
+  return sha256Hex(jti);
 }
 
 async function isRevoked(jti: string): Promise<boolean> {

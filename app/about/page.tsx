@@ -1,26 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "About",
-  alternates: { canonical: "https://www.spiralid.com/about" },
-  openGraph: {
-    title: "About — Spiral ID",
-    description: "Spiral ID is proof of humanity for the age of AI: prove you're human without documents or biometrics, and share your Spiral Pass seal anywhere.",
-    url: "https://www.spiralid.com/about",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "About — Spiral ID",
-    description: "Spiral ID is proof of humanity for the age of AI: prove you're human without documents or biometrics, and share your Spiral Pass seal anywhere.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description: "Spiral ID is proof of humanity for the age of AI: prove you're human without documents or biometrics, and share your Spiral Pass seal anywhere.",
-};
+  description: `Spiral ID is proof of humanity for the age of AI: prove you're human ${WITHOUT_DOCS_BIOMETRICS}, and share your Spiral Pass seal anywhere.`,
+  canonical: "/about",
+  ogUrl: `${SITE_URL}/about`,
+});
 
 const HOW = [
   ["Connect & Sign", "Connect your wallet and sign one free message. No documents, no face scan, no personal data."],

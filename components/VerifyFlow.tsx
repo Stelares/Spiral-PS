@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { NO_DOCS_BIOMETRICS, NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
 import { APP_URL } from "@/lib/subdomains";
 import {
   connectAccount,
@@ -308,7 +309,7 @@ function HumanCheckSection() {
     <div className="card" style={{ marginTop: "1.4rem" }}>
       <h3 style={{ fontSize: "1.15rem" }}>No wallet? Take the human check.</h3>
       <p>
-        A quick browser check — no documents, no biometrics. Passing it
+        A quick browser check — {NO_DOCS_BIOMETRICS}. Passing it
         earns <strong>Basic Verified</strong>: your signed-in account
         plus a passed antibot check, valid for 30 days. It is not the
         Verified Human seal and never implies a unique identity — the
@@ -498,6 +499,11 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
       // the wallet score alone: score >= 50 is one leg of the bar
       // (option A), and a new wallet also needs a fresh human check
       // and 90+ days of activity.
+      // Local Math.round on purpose: scoreToPct lives in lib/score.ts,
+      // and importing that module from a client component pulls viem
+      // into the browser bundle (~144 KB dead code — proven by the
+      // 2026-12-20 build). Documented mirror; server components use
+      // scoreToPct directly.
       const scorePct = result.score !== undefined ? Math.round(result.score * 100) : null;
       const verifiedHuman = result.verification?.verifiedHuman ?? result.isVerified ?? false;
       const needsHumanCheck = (result.verification?.missing ?? []).includes("human-check");
@@ -556,7 +562,7 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
       <p style={{ maxWidth: 440, marginInline: "auto" }}>
         {linkMode
           ? "Linking a wallet adds your on-chain history as evidence to your profile. It is optional — it does not by itself prove you are human."
-          : "Connect your wallet and sign one free message. No documents, no biometrics, no funds move — ever."}
+          : `Connect your wallet and sign one free message. ${NO_DOCS_BIOMETRICS_CAP}, no funds move — ever.`}
       </p>
       {identityLinked ? (
         <p className="small" style={{ maxWidth: 440, marginInline: "auto" }}>

@@ -1,9 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { discordConfig } from "./discord-light";
 export { discordConfig, verifyDiscordSignature, DISCORD_APPLICATION_ID, DEFAULT_MIN_SCORE } from "./discord-light";
 export type { DiscordConfig } from "./discord-light";
 import { ensureSchema, getDb } from "./db";
 import { getPassForAddress, SITE_URL } from "./pass";
+import { sha256Scoped } from "./crypto";
+import { scoreToPct } from "./score";
+import { normalizeAddress } from "./address";
 
 /**
  * Spiral ID Discord bot — proof of humanity for communities.
@@ -79,11 +82,11 @@ export function newLinkCode(): string {
 }
 
 export function hashLinkCode(code: string): string {
-  return createHash("sha256").update(`spiral-discord-link:${code}`).digest("hex");
+  return sha256Scoped("spiral-discord-link", code);
 }
 
 export function meetsThreshold(score: number, minScore: number): boolean {
-  return Math.round(score * 100) >= minScore;
+  return scoreToPct(score) >= minScore;
 }
 
 /* ---------------- guild config & links (DB) ---------------- */
@@ -811,7 +814,7 @@ export async function getFreshPassScore(
     const updated = await db
       .query<{ updated_at: Date }>(
         "UPDATE v2_users SET score = $2, is_verified = $3, updated_at = now() WHERE address = $1 RETURNING updated_at",
-        [rows[0].address.toLowerCase(), live.score, live.isVerified],
+        [normalizeAddress(rows[0].address), live.score, live.isVerified],
       )
       .catch(() => null);
     return {
@@ -899,7 +902,7 @@ export async function evaluateShieldForVerify(input: {
     ]);
     const result = evaluateShield(
       {
-        legacyScore: Math.round((input.score ?? 0) * 100),
+        legacyScore: scoreToPct(input.score ?? 0),
         seal: input.isVerified ? "verified-human" : "none",
         method: "wallet",
         evidenceComplete: input.fresh,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { revokeApiKey } from "@/lib/api-keys";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_20_PER_MIN, readJson } from "@/lib/http";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +10,8 @@ const bodySchema = z.object({ id: z.string().min(1).max(80) });
 /** Revokes one of the signed-in owner's API keys, effective immediately. */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "api-keys"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "api-keys", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
     const { id } = bodySchema.parse(await readJson(request));

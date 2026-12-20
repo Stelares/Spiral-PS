@@ -3,7 +3,7 @@ import { getSession } from "@/lib/session";
 import { getPassForAddress } from "@/lib/pass";
 import { getVerificationState, getVerificationStateForWalletAddress } from "@/lib/verification";
 import { scoreBand } from "@/lib/credential";
-import { sameOrigin, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit, guardOrigin } from "@/lib/http";
 import { narrowScopes } from "@/lib/connect";
 import {
   connectSubjectForIdentity,
@@ -29,15 +29,20 @@ export const dynamic = "force-dynamic";
  * client never learns the wallet, the pass id or the exact score.
  */
 export async function POST(request: Request) {
-  if (!sameOrigin(request)) {
-    return NextResponse.json(
-      { error: "invalid_request", error_description: "Cross-origin request rejected" },
-      { status: 403 },
-    );
-  }
+  // Origin failure is OAuth JSON here, not the fail() envelope —
+  // guardOrigin takes the factory. The IP limit answers with the
+  // standard RateLimit headers (withHeaders), as before.
+  const origin = guardOrigin(request, {
+    originResponse: () =>
+      NextResponse.json(
+        { error: "invalid_request", error_description: "Cross-origin request rejected" },
+        { status: 403 },
+      ),
+  });
+  if (origin) return origin;
   // Stage 2: per-IP bound — consent mints a single-use auth code.
-  const ipRate = await rateLimitInfo(clientKey(request, "connect-consent"), 60, 60_000);
-  if (!ipRate.allowed) return rateLimited(ipRate);
+  const limited = await guardIpLimit(request, "connect-consent", RATE_LIMIT_60_PER_MIN, { withHeaders: true });
+  if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session) {
     return NextResponse.json(

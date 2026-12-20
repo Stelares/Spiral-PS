@@ -1,8 +1,10 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   hkdfSync,
   randomBytes,
+  timingSafeEqual,
 } from "node:crypto";
 
 /**
@@ -36,6 +38,102 @@ export function legacySecretsEnabled(): boolean {
   return process.env.SPIRALID_LEGACY_SECRETS !== "0";
 }
 
+/** SHA-256 hex digest of a value — the one-liner previously copied in ~15 places. */
+export function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/**
+ * SHA-256 hex digest of a scoped value (`scope:value`). The scope
+ * prefix keeps hashes for different purposes unlinkable (a token hash
+ * is never also a nonce hash). Preserves each call site's exact
+ * prefix; call sites whose prefix uses a different separator (e.g.
+ * the ZK `\n` prefixes in lib/zk.ts) use `sha256Hex` directly with
+ * the full string instead.
+ */
+export function sha256Scoped(scope: string, value: string): string {
+  return sha256Hex(`${scope}:${value}`);
+}
+
+/**
+ * Constant-time hash comparison helper — the single timing-safe
+ * comparison for the codebase (M3). Accepts strings (hex digests,
+ * state/nonce values) or Buffers (e.g. the WebAuthn rpIdHash in
+ * lib/passkey.ts). The length check is part of the guarantee: a
+ * copy without it would leak through timingSafeEqual's throw on
+ * unequal lengths, so every call site must go through here.
+ */
+export function hashesEqual(a: string | Buffer, b: string | Buffer): boolean {
+  const ba = Buffer.isBuffer(a) ? a : Buffer.from(a);
+  const bb = Buffer.isBuffer(b) ? b : Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+export type SecretPurpose =
+  | "field-encryption"
+  | "api-key-pepper"
+  | "connect-client-pepper"
+  | "credential-verify";
+
+/**
+ * The single source for server-secret candidate lists (DUP-A5).
+ * Every purpose shares the same shape — env vars in preference
+ * order, filtered to set values, deduplicated, first entry is the
+ * primary (new values are hashed/encrypted under it), the rest are
+ * verify/decrypt-only during rotation — but each purpose keeps its
+ * EXACT effective list, including its subtle variations:
+ *
+ * - "field-encryption" (lib/crypto.ts kekCandidates): dedicated key,
+ *   `_PREVIOUS`, SESSION_SECRET, legacy SPIRAL_ID_SECRET when enabled.
+ * - "api-key-pepper" (lib/api-keys.ts): dedicated pepper, `_PREVIOUS`,
+ *   SESSION_SECRET, legacy SPIRAL_ID_SECRET when enabled, and
+ *   SPIRALID_ENCRYPTION_KEY LAST (deliberate: defining the encryption
+ *   key must not change the pepper and strand existing API keys).
+ * - "connect-client-pepper" (lib/connect-server.ts): dedicated pepper,
+ *   `_PREVIOUS`, SESSION_SECRET — no legacy candidate, no encryption key.
+ * - "credential-verify" (lib/credential.ts, verifySecrets): the
+ *   credential signing secrets, passed in as `extra` (their dedicated
+ *   key logic stays in lib/credential.ts), plus SESSION_SECRET and the
+ *   legacy SPIRAL_ID_SECRET when enabled, verify-only.
+ *
+ * No purpose gains or loses a secret here: changing what is accepted
+ * for a purpose is a security decision, not a refactor.
+ */
+export function secretCandidates(purpose: SecretPurpose, extra: string[] = []): string[] {
+  const legacy = legacySecretsEnabled() ? [process.env.SPIRAL_ID_SECRET] : [];
+  let secrets: (string | undefined)[];
+  switch (purpose) {
+    case "field-encryption":
+      secrets = [
+        process.env.SPIRALID_ENCRYPTION_KEY,
+        process.env.SPIRALID_ENCRYPTION_KEY_PREVIOUS,
+        process.env.SESSION_SECRET,
+        ...legacy,
+      ];
+      break;
+    case "api-key-pepper":
+      secrets = [
+        process.env.SPIRALID_API_KEY_PEPPER,
+        process.env.SPIRALID_API_KEY_PEPPER_PREVIOUS,
+        process.env.SESSION_SECRET,
+        ...legacy,
+        process.env.SPIRALID_ENCRYPTION_KEY,
+      ];
+      break;
+    case "connect-client-pepper":
+      secrets = [
+        process.env.SPIRALID_CONNECT_CLIENT_PEPPER,
+        process.env.SPIRALID_CONNECT_CLIENT_PEPPER_PREVIOUS,
+        process.env.SESSION_SECRET,
+      ];
+      break;
+    case "credential-verify":
+      secrets = [...extra, process.env.SESSION_SECRET, ...legacy];
+      break;
+  }
+  return [...new Set(secrets.filter((value): value is string => Boolean(value)))];
+}
+
 function kekFrom(secret: string): Buffer {
   // Accept a raw 32-byte key (base64/hex) or any passphrase (HKDF-stretched).
   const raw = /^[A-Za-z0-9+/=_-]{43,44}$/.test(secret)
@@ -61,13 +159,8 @@ function kekCandidates(): Buffer[] {
   // LEGACY_SECRET_REMOVAL_DATE (2027-06-18); disable sooner with
   // SPIRALID_LEGACY_SECRETS=0. Safe to drop once the env var itself
   // is deleted in Vercel — see SECURITY.md.
-  const secrets = [
-    process.env.SPIRALID_ENCRYPTION_KEY,
-    process.env.SPIRALID_ENCRYPTION_KEY_PREVIOUS,
-    process.env.SESSION_SECRET,
-    ...(legacySecretsEnabled() ? [process.env.SPIRAL_ID_SECRET] : []),
-  ].filter((value): value is string => Boolean(value));
-  const unique = [...new Set(secrets)];
+  // Candidate list itself lives in secretCandidates("field-encryption").
+  const unique = secretCandidates("field-encryption");
   if (unique.length === 0) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("SPIRALID_ENCRYPTION_KEY or SESSION_SECRET is required in production");

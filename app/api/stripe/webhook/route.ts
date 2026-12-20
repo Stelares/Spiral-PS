@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { setGuildPlan, type PlanId } from "@/lib/plans";
 import {
@@ -173,7 +173,7 @@ export async function POST(request: Request) {
   // Stage 2: generous per-IP bound before signature verification —
   // Stripe retries on 429, and real Stripe traffic is a handful of
   // events per minute; a junk flood gets 429s instead of HMAC work.
-  const ipRate = await rateLimitInfo(clientKey(request, "stripe-webhook"), 300, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "stripe-webhook"), RATE_LIMIT_300_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const signature = request.headers.get("stripe-signature");
   if (!verifyStripeSignature(rawBody, signature, secret)) {

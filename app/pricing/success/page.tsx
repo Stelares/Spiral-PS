@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ClaimForm from "./claim-form";
+import { pageMeta } from "@/lib/page-meta";
 
 export const metadata: Metadata = {
-  title: "Payment successful",
-  description: "Your Spiral ID plan payment went through — activate it on your Discord server.",
+  ...pageMeta({
+    title: "Payment successful",
+    description: "Your Spiral ID plan payment went through — activate it on your Discord server.",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false, follow: false },
 };
 

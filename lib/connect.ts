@@ -1,5 +1,6 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { pairwisePseudonym } from "./credential";
+import { hashesEqual } from "./auth-identity";
 
 /**
  * Spiral Connect (Roadmap §3) — dev/test-only OAuth 2.0 / OpenID
@@ -104,9 +105,7 @@ export function isValidStateOrNonce(value: string): boolean {
 
 /** Constant-time comparison for state/nonce round-trip validation. */
 export function statesMatch(expected: string, received: string): boolean {
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(received, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  return hashesEqual(expected, received);
 }
 
 // ---------------------------------------------------------------- redirect allowlist

@@ -1,8 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useRef, type PointerEvent } from "react";
-import ScoreRing from "@/components/ScoreRing";
+import PassMock from "@/components/PassMock";
 
 /** Hero Spiral Pass mock with a subtle 3D tilt on desktop pointers. */
 export default function HeroPass() {
@@ -33,29 +32,7 @@ export default function HeroPass() {
       onPointerMove={onMove}
       onPointerLeave={onLeave}
     >
-      <div className="pass-mock-top">
-        <span className="pass-mock-brand">Spiral Pass</span>
-        <span className="badge">Demo</span>
-      </div>
-      <Image
-        className="pass-mock-seal seal-breathe"
-        src="/logo.png"
-        alt="Spiral ID seal"
-        width={220}
-        height={328}
-        priority
-      />
-      <p className="pass-mock-state">
-        <span className="check" aria-hidden="true">✓</span> Verified Human
-      </p>
-      <p className="pass-mock-handle">spiralid.com/@demo</p>
-      <div className="pass-mock-foot">
-        <ScoreRing score={0.92} size={92} />
-        <div className="pass-mock-meta">
-          <span className="mono">0x742d…f44e</span>
-          <p>Humanity score, computed on our server.</p>
-        </div>
-      </div>
+      <PassMock score={0.92} verified />
     </div>
   );
 }

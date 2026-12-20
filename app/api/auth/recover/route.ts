@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clientKey, fail, handleError, ok, rateLimit, rateLimitInfo, rateLimited, readJson, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_5_PER_MIN, RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { createIdentitySession } from "@/lib/session";
 import { verifyRecoveryCode } from "@/lib/auth-identity";
 
@@ -19,15 +19,16 @@ const bodySchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+    const origin = guardOrigin(request);
+    if (origin) return origin;
     const { identityId, code } = bodySchema.parse(await readJson(request));
     // Stage 1: the per-identity limit alone is bypassable by
     // rotating identityId (attacker-controlled string). The per-IP
     // limit bounds total guessing from one network; 20/min still
     // leaves room for a real user mistyping a code.
-    const ipRate = await rateLimitInfo(clientKey(request, "recover-ip"), 20, 60_000);
-    if (!ipRate.allowed) return rateLimited(ipRate);
-    if (!(await rateLimit(`recover:${identityId}`, 5, 60_000))) {
+    const limited = await guardIpLimit(request, "recover-ip", RATE_LIMIT_20_PER_MIN, { withHeaders: true });
+    if (limited) return limited;
+    if (!(await rateLimit(`recover:${identityId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many attempts. Try again in a minute.", 429, "RATE_LIMITED");
     }
     const valid = await verifyRecoveryCode(identityId, code);

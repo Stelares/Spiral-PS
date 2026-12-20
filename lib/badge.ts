@@ -1,4 +1,5 @@
 import { getPass, SITE_URL } from "./pass";
+import { scoreToPct } from "./score";
 import { getVerificationStateForWalletAddress } from "./verification";
 
 function escapeXml(value: string): string {
@@ -14,7 +15,7 @@ export async function badgeResponse(idOrCode: string): Promise<Response> {
   if (!pass || (!pass.isPublic && !pass.demo)) {
     return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
   }
-  const scorePct = Math.round(pass.score * 100);
+  const scorePct = scoreToPct(pass.score);
   let label: string;
   if (pass.method === "social" && pass.socialSealed) {
     label = `✓ Community Verified · ${scorePct}`;

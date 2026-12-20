@@ -1,5 +1,7 @@
 import { ImageResponse } from "next/og";
+import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
 import { getPass, SITE_URL } from "@/lib/pass";
+import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
 
 export const runtime = "nodejs";
@@ -14,7 +16,7 @@ export default async function OpenGraphImage({ params }: Props) {
   const { code } = await params;
   const pass = await getPass(code).catch(() => null);
   const visible = pass && (pass.isPublic || pass.demo);
-  const scorePct = visible ? Math.round(pass.score * 100) : null;
+  const scorePct = visible ? scoreToPct(pass.score) : null;
   // P1: the "Verified Human" state follows the verification state,
   // not the wallet score alone (demo keeps its label).
   const verifiedHuman = visible
@@ -74,7 +76,7 @@ export default async function OpenGraphImage({ params }: Props) {
             </div>
             <div style={{ fontSize: 72, fontWeight: 800, lineHeight: 1.02, letterSpacing: -2 }}>{state}</div>
             <div style={{ color: "#c9cdd4", fontSize: 30, lineHeight: 1.4 }}>
-              Proof of humanity, without documents or biometrics.
+              Proof of humanity, {WITHOUT_DOCS_BIOMETRICS}.
             </div>
             {scorePct !== null ? (
               <div style={{ display: "flex", alignItems: "baseline", gap: 18 }}>

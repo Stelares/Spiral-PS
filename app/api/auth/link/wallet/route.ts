@@ -1,13 +1,22 @@
-import { recoverMessageAddress, verifyTypedData } from "viem";
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { addressSchema } from "@/lib/address";
+import {
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { ensurePassForAddress, getPassForAddress, maskAddress, passPath } from "@/lib/pass";
-import { humanityScore } from "@/lib/score";
 import { createIdentitySession, getSession } from "@/lib/session";
 import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
-import { startWalletAgeLookup } from "@/lib/trust-shadow";
-import { signInMessage, signInTypedData } from "@/lib/auth-message";
+import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
+import { signInMessage } from "@/lib/auth-message";
 import {
   IdentityError,
   consumeIdentityNonce,
@@ -25,7 +34,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const bodySchema = z.object({
-  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/, "Invalid wallet address").transform((a) => a.toLowerCase()),
+  address: addressSchema,
   signature: z.string().regex(/^(0x)?[a-fA-F0-9]{130}$/, "Invalid signature").optional(),
   method: z.enum(["personal", "typed"]).optional(),
 });
@@ -55,17 +64,23 @@ const bodySchema = z.object({
  * score networks are all unreachable, the link is refused (503) so
  * the user retries instead of landing in that dead end. A wallet
  * that already has a pass links only — no score re-read.
+ *
+ * DUP-A1: signature verification and the score + wallet-age read
+ * are shared with /api/auth/verify via lib/wallet-verify.ts.
+ * What stays different here, by design: the nonce comes from
+ * issueIdentityNonce/consumeIdentityNonce (no legacy v2_users
+ * nonce), no Trust V2 shadow is recorded, and a total RPC outage
+ * refuses the link with 503 RPC_UNAVAILABLE instead of keeping a
+ * stored score.
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "link-wallet"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "link-wallet", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     const session = await getSession().catch(() => null);
     if (!session?.identityId) return fail("Sign in required", 401, "UNAUTHORIZED");
     const { address, signature: rawSignature, method } = bodySchema.parse(await readJson(request));
-    if (!(await rateLimit(`link-wallet-address:${address}`, 10, 60_000))) {
+    if (!(await rateLimit(`link-wallet-address:${address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     }
     const db = getDb();
@@ -81,24 +96,7 @@ export async function POST(request: Request) {
     // Phase 2: verify the signature over the consumed nonce.
     const nonce = await consumeIdentityNonce(session.identityId, address);
     if (!nonce) return fail("Request a nonce first", 400, "NONCE_REQUIRED");
-    let signature = (rawSignature.startsWith("0x") ? rawSignature : `0x${rawSignature}`) as `0x${string}`;
-    const v = parseInt(signature.slice(-2), 16);
-    if (v === 0 || v === 1) {
-      signature = `${signature.slice(0, -2)}${(v + 27).toString(16).padStart(2, "0")}` as `0x${string}`;
-    }
-    const message = signInMessage(address, nonce);
-    let valid = false;
-    if (method !== "typed") {
-      const recovered = await recoverMessageAddress({ message, signature }).catch(() => null);
-      valid = recovered?.toLowerCase() === address;
-    }
-    if (!valid) {
-      valid = await verifyTypedData({
-        address: address as `0x${string}`,
-        ...signInTypedData(address, nonce),
-        signature,
-      }).catch(() => false);
-    }
+    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce });
     if (!valid) return fail("Invalid signature", 401, "INVALID_SIGNATURE");
 
     const subjectHash = hashSubject(address);
@@ -118,17 +116,13 @@ export async function POST(request: Request) {
       : null;
     let walletAgeDays: number | null = null;
     if (!existingPass) {
-      const agePromise = startWalletAgeLookup(address);
-      const live = await humanityScore(address).catch(() => null);
-      walletAgeDays = await Promise.race([
-        agePromise.catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
-      ]);
-      if (!live || live.checkedNetworks === 0) {
+      const scored = await scoreWithAge(address).catch(() => null);
+      if (!scored || scored.live.checkedNetworks === 0) {
         return fail("Could not reach the score networks right now. Try again in a moment.", 503, "RPC_UNAVAILABLE");
       }
-      score = live.score;
-      isVerified = live.isVerified;
+      walletAgeDays = await scored.waitForAge();
+      score = scored.live.score;
+      isVerified = scored.live.isVerified;
       await db.query(
         `INSERT INTO v2_users (address, score, is_verified) VALUES ($1, $2, $3)
          ON CONFLICT (address) DO UPDATE SET score = EXCLUDED.score, is_verified = EXCLUDED.is_verified, updated_at = now()`,

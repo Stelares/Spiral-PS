@@ -1,33 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DiscordInstallButton from "@/components/DiscordInstallButton";
+import FaqSection from "@/components/FaqSection";
 import { discordConfigured, discordInstallUrl } from "@/lib/discord";
+import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Spiral ID for Giveaways",
-  alternates: { canonical: "https://www.spiralid.com/giveaway" },
-  openGraph: {
-    title: "Spiral ID for Giveaways — Only humans win",
-    description:
-      "Giveaway bots farm entries for free. Spiral ID makes each entrant prove a real wallet history — or an aged Discord account — before they can enter. No documents, no biometrics.",
-    url: "https://www.spiralid.com/giveaway",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Spiral ID for Giveaways — Only humans win",
-    description:
-      "Giveaway bots farm entries for free. Members prove they're human in a minute — with a wallet, or without one using Discord.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description:
-    "Giveaway bots farm entries for free. Spiral ID makes each entrant prove a real wallet history — or an aged Discord account — before they can enter. No documents, no biometrics.",
-};
+  description: `Giveaway bots farm entries for free. Spiral ID makes each entrant prove a real wallet history — or an aged Discord account — before they can enter. ${NO_DOCS_BIOMETRICS_CAP}.`,
+  canonical: "/giveaway",
+  ogUrl: `${SITE_URL}/giveaway`,
+  ogTitle: "Spiral ID for Giveaways — Only humans win",
+  twitterDescription:
+    "Giveaway bots farm entries for free. Members prove they're human in a minute — with a wallet, or without one using Discord.",
+});
 
 const STEPS = [
   [
@@ -184,14 +175,7 @@ export default function GiveawayPage() {
           <div>
             <span className="eyebrow">FAQ</span>
             <h2>Questions, answered</h2>
-            <div className="faq home-faq">
-              {FAQ.map((item) => (
-                <details key={item.q}>
-                  <summary>{item.q}</summary>
-                  <p>{item.a}</p>
-                </details>
-              ))}
-            </div>
+            <FaqSection items={FAQ} />
           </div>
           <div className="home-final-cta">
             <h2>Be expensive to fake.</h2>

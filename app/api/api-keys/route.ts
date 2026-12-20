@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { createApiKey, listApiKeys, MAX_ACTIVE_KEYS } from "@/lib/api-keys";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import {
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -21,13 +31,11 @@ const bodySchema = z.object({
 /** Creates an API key. The full key is returned exactly once, here. */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "api-keys"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "api-keys", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
-    if (!(await rateLimit(`api-keys-address:${session.address}`, 10, 60_000))) {
+    if (!(await rateLimit(`api-keys-address:${session.address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     }
     const { name } = bodySchema.parse(await readJson(request));

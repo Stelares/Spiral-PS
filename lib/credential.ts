@@ -1,7 +1,9 @@
 import { createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, randomUUID, type KeyObject } from "node:crypto";
 import { SignJWT, decodeJwt, exportJWK, jwtVerify, type JWK } from "jose";
 import { ensureSchema, getDb } from "./db";
-import { LEGACY_SECRET_REMOVAL_DATE, legacySecretsEnabled } from "./crypto";
+import { LEGACY_SECRET_REMOVAL_DATE, secretCandidates, sha256Hex } from "./crypto";
+import { SCORE_BAND_HIGH_THRESHOLD, VERIFIED_THRESHOLD } from "./score";
+import type { VerificationState } from "./verification";
 import { SITE_URL } from "./pass";
 
 /**
@@ -75,12 +77,9 @@ function signingSecrets(): string[] {
 }
 
 function verifySecrets(): string[] {
-  const secrets = [
-    ...signingSecrets(),
-    process.env.SESSION_SECRET,
-    ...(legacySecretsEnabled() ? [process.env.SPIRAL_ID_SECRET] : []),
-  ].filter((value): value is string => Boolean(value));
-  return [...new Set(secrets)];
+  // DUP-A5: the candidate list lives in secretCandidates()
+  // (lib/crypto.ts); the signing secrets are the purpose's `extra`.
+  return secretCandidates("credential-verify", signingSecrets());
 }
 
 function seedFrom(secret: string): Buffer {
@@ -125,9 +124,119 @@ export function pairwisePseudonym(passId: string, audience: string): string {
 }
 
 export function scoreBand(score: number): "below-50" | "50-74" | "75-100" {
-  if (score >= 0.75) return "75-100";
-  if (score >= 0.5) return "50-74";
+  // DUP-A2: both band edges come from lib/score.ts (the single
+  // source for the seal thresholds) — no literals here.
+  if (score >= SCORE_BAND_HIGH_THRESHOLD) return "75-100";
+  if (score >= VERIFIED_THRESHOLD) return "50-74";
   return "below-50";
+}
+
+/** Where verifiers fetch the public Ed25519 keys for these credentials. */
+export const CREDENTIAL_JWKS_URL = `${SITE_URL}/.well-known/jwks.json`;
+
+/**
+ * Shared Ed25519 JWT assembly (DUP-A4): issueCredential and
+ * issueBasicCredential used to repeat the SignJWT chain, the
+ * expiry and the jwksUrl. The claims and the subject differ per
+ * level; the envelope (issuer, audience, pairwise subject, jti,
+ * iat/exp, EdDSA + kid) is identical and lives here once.
+ */
+async function mintSignedCredential(input: {
+  claims: Record<string, unknown>;
+  subject: string;
+  audience: string;
+  expiresAt: Date;
+  nowMs: number;
+}): Promise<string> {
+  const [signer] = signingKeys();
+  return new SignJWT(input.claims)
+    .setProtectedHeader({ alg: "EdDSA", kid: signer.kid, typ: "JWT" })
+    .setIssuer(CREDENTIAL_ISSUER)
+    .setAudience(input.audience)
+    .setSubject(input.subject)
+    .setJti(randomUUID())
+    .setIssuedAt(Math.floor(input.nowMs / 1000))
+    .setExpirationTime(Math.floor(input.expiresAt.getTime() / 1000))
+    .sign(signer.privateKey);
+}
+
+export type CredentialLevel = "human" | "basic";
+
+/**
+ * Centralized mint eligibility (DUP-A4). Both mint routes read a
+ * fresh verification state from the DB and refuse the same way:
+ * a revoked identity never mints, at either level — the basic
+ * route used to check only `basicVerified`, so unifying here
+ * means basic-credential now also refuses revoked identities
+ * (intentional unification, not a bug: the same revocation must
+ * not mint a basic credential while the human one is refused).
+ * The human level mints `verifiedHuman` from the state (false is
+ * minted, not refused — the seal is a claim, not a gate); the
+ * basic level additionally needs a fresh human check. Returns
+ * the refusal payload, or null when the mint may proceed.
+ */
+export function credentialEligibility(
+  state: VerificationState,
+  level: CredentialLevel,
+): { status: number; message: string; code: string } | null {
+  if (state.revoked && !state.verifiedHuman) {
+    return {
+      status: 403,
+      message: "Your verification was revoked. Re-verify to mint a credential.",
+      code: "VERIFICATION_REVOKED",
+    };
+  }
+  if (level === "basic" && (!state.basicVerified || !state.humanCheckExpiresAt)) {
+    return {
+      status: 403,
+      message:
+        "Basic Verified needs a fresh human check. Take the human check on the Verify page first — it is valid for 30 days.",
+      code: "BASIC_NOT_VERIFIED",
+    };
+  }
+  return null;
+}
+
+/**
+ * The single mint entry point (DUP-A4): one function for both
+ * levels, dispatching to the per-level issuers below. Callers
+ * that already know their level keep using issueCredential /
+ * issueBasicCredential directly — both are thin wrappers over
+ * the same assembly now.
+ */
+export async function mintCredential(input: {
+  level: CredentialLevel;
+  audience: string;
+  nowMs?: number;
+  /** Human level. */
+  passId?: string;
+  score?: number;
+  isVerified?: boolean;
+  /** Basic level. */
+  identityId?: string;
+  humanCheckExpiresAt?: string;
+}): Promise<IssuedCredential | IssuedBasicCredential> {
+  if (input.level === "basic") {
+    if (!input.identityId || !input.humanCheckExpiresAt) {
+      throw new Error("basic credential needs identityId and humanCheckExpiresAt");
+    }
+    return issueBasicCredential({
+      identityId: input.identityId,
+      humanCheckExpiresAt: input.humanCheckExpiresAt,
+      audience: input.audience,
+      nowMs: input.nowMs,
+    });
+  }
+  if (!input.passId || input.score === undefined || input.isVerified === undefined) {
+    throw new Error("human credential needs passId, score and isVerified");
+  }
+  return issueCredential({
+    passId: input.passId,
+    score: input.score,
+    isVerified: input.isVerified,
+    audience: input.audience,
+    nowMs: input.nowMs,
+  });
 }
 
 export interface IssuedCredential {
@@ -186,21 +295,18 @@ export async function issueBasicCredential(input: {
   const expiresAt = new Date(
     Math.min(nowMs + CREDENTIAL_TTL_SECONDS * 1000, humanCheckExpiresMs),
   );
-  const [signer] = signingKeys();
-  const credential = await new SignJWT({
-    level: BASIC_CREDENTIAL_LEVEL,
-    basicVerified: true,
-    verifiedHuman: false,
-    humanCheckExpiresAt: input.humanCheckExpiresAt,
-  })
-    .setProtectedHeader({ alg: "EdDSA", kid: signer.kid, typ: "JWT" })
-    .setIssuer(CREDENTIAL_ISSUER)
-    .setAudience(input.audience)
-    .setSubject(pairwiseSubject(input.identityId, input.audience))
-    .setJti(randomUUID())
-    .setIssuedAt(Math.floor(nowMs / 1000))
-    .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
-    .sign(signer.privateKey);
+  const credential = await mintSignedCredential({
+    claims: {
+      level: BASIC_CREDENTIAL_LEVEL,
+      basicVerified: true,
+      verifiedHuman: false,
+      humanCheckExpiresAt: input.humanCheckExpiresAt,
+    },
+    subject: pairwiseSubject(input.identityId, input.audience),
+    audience: input.audience,
+    expiresAt,
+    nowMs,
+  });
   return {
     credential,
     audience: input.audience,
@@ -209,7 +315,7 @@ export async function issueBasicCredential(input: {
     verifiedHuman: false,
     humanCheckExpiresAt: input.humanCheckExpiresAt,
     expiresAt: expiresAt.toISOString(),
-    jwksUrl: `${SITE_URL}/.well-known/jwks.json`,
+    jwksUrl: CREDENTIAL_JWKS_URL,
   };
 }
 
@@ -252,30 +358,29 @@ export async function issueCredential(input: {
   /** Test hook (mirrors issueBasicCredential): issue as-of this time. */
   nowMs?: number;
 }): Promise<IssuedCredential> {
-  const [signer] = signingKeys();
   const band = scoreBand(input.score);
   const nowMs = input.nowMs ?? Date.now();
   const expiresAt = new Date(nowMs + CREDENTIAL_TTL_SECONDS * 1000);
-  const credential = await new SignJWT({
-    verifiedHuman: input.isVerified,
-    scoreBand: band,
-    sealThreshold: 50,
-  })
-    .setProtectedHeader({ alg: "EdDSA", kid: signer.kid, typ: "JWT" })
-    .setIssuer(CREDENTIAL_ISSUER)
-    .setAudience(input.audience)
-    .setSubject(pairwiseSubject(input.passId, input.audience))
-    .setJti(randomUUID())
-    .setIssuedAt(Math.floor(nowMs / 1000))
-    .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
-    .sign(signer.privateKey);
+  const credential = await mintSignedCredential({
+    claims: {
+      verifiedHuman: input.isVerified,
+      scoreBand: band,
+      // DUP-A2: the seal threshold in points, derived from the
+      // single source in lib/score.ts — no literal 50 here.
+      sealThreshold: Math.round(VERIFIED_THRESHOLD * 100),
+    },
+    subject: pairwiseSubject(input.passId, input.audience),
+    audience: input.audience,
+    expiresAt,
+    nowMs,
+  });
   return {
     credential,
     audience: input.audience,
     verifiedHuman: input.isVerified,
     scoreBand: band,
     expiresAt: expiresAt.toISOString(),
-    jwksUrl: `${SITE_URL}/.well-known/jwks.json`,
+    jwksUrl: CREDENTIAL_JWKS_URL,
   };
 }
 
@@ -333,7 +438,7 @@ export async function verifyCredential(token: string, audience: string) {
 }
 
 function credentialJtiHash(jti: string): string {
-  return createHash("sha256").update(jti).digest("hex");
+  return sha256Hex(jti);
 }
 
 /** P2-4: is this credential jti revoked? False when there is no DB. */

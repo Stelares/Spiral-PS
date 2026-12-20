@@ -3,28 +3,19 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import VerifyFlow from "@/components/VerifyFlow";
 import VerifyWithoutWallet from "@/components/VerifyWithoutWallet";
+import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { isSafeConnectReturn } from "@/lib/oidc";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Get Verified",
-  alternates: { canonical: "https://www.spiralid.com/verify" },
-  openGraph: {
-    title: "Get Verified — Spiral ID",
-    description: "Prove you're human with Spiral ID: connect your wallet, sign one message, and get your Spiral Pass. No documents, no biometrics.",
-    url: "https://www.spiralid.com/verify",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Get Verified — Spiral ID",
-    description: "Prove you're human with Spiral ID: connect your wallet, sign one message, and get your Spiral Pass. No documents, no biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description: "Prove you're human with Spiral ID: connect your wallet, sign one message, and get your Spiral Pass. No documents, no biometrics.",
-};
+  description: `Prove you're human with Spiral ID: connect your wallet, sign one message, and get your Spiral Pass. ${NO_DOCS_BIOMETRICS_CAP}.`,
+  canonical: "/verify",
+  ogUrl: `${SITE_URL}/verify`,
+});
 
 const STEPS = [
   ["Connect your wallet", "Any EVM wallet works. Nothing is installed and no funds move."],
@@ -33,29 +24,12 @@ const STEPS = [
   ["Share your Spiral Pass", "Earn the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days — and share it anywhere with your link or QR code."],
 ] as const;
 
-const CONNECT_RETURN_PARAM_KEYS = new Set([
-  "response_type",
-  "client_id",
-  "redirect_uri",
-  "scope",
-  "state",
-  "nonce",
-  "code_challenge",
-  "code_challenge_method",
-]);
-
 /** Allowlist for post-sign-in destinations: Discord linking, or a
- * Spiral Connect authorize URL (same origin, known params only). */
+ * Spiral Connect authorize URL (same origin, known params only —
+ * see lib/oidc `isSafeConnectReturn`). */
 function isSafeVerifyNext(value: string): boolean {
   if (/^\/discord\/link\?code=[A-Za-z0-9]{8,32}$/.test(value)) return true;
-  try {
-    const url = new URL(value, "https://www.spiralid.com");
-    if (url.pathname !== "/api/connect/authorize") return false;
-    if (!url.searchParams.has("client_id") || !url.searchParams.has("redirect_uri")) return false;
-    return [...url.searchParams.keys()].every((key) => CONNECT_RETURN_PARAM_KEYS.has(key));
-  } catch {
-    return false;
-  }
+  return isSafeConnectReturn(value);
 }
 
 export default async function VerifyPage({
@@ -145,7 +119,7 @@ export default async function VerifyPage({
           <strong>Community Verified</strong> seal at 28. It never earns the
           Verified Human seal, never reaches 50, and only works in servers
           whose admin enabled it. A verification lasts 30 days, then you
-          re-verify. No documents, no biometrics.
+          re-verify. {NO_DOCS_BIOMETRICS_CAP}.
         </p>
       </section>
 

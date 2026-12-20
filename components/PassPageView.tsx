@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import PassCard from "./PassCard";
+import { NO_DOCS_BIOMETRICS, WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
 import { getPass, passAssetPath, passUrl, SITE_URL } from "@/lib/pass";
+import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
@@ -16,7 +18,7 @@ export async function passMetadata(idOrCode: string): Promise<Metadata> {
   if (!pass || (!pass.isPublic && !pass.demo)) {
     return { title: "Spiral Pass", description: "Proof of humanity, verified with Spiral ID.", robots: { index: false } };
   }
-  const scorePct = Math.round(pass.score * 100);
+  const scorePct = scoreToPct(pass.score);
   const verifiedHuman = pass.demo
     ? pass.isVerified
     : pass.ownerAddress
@@ -24,7 +26,7 @@ export async function passMetadata(idOrCode: string): Promise<Metadata> {
       : false;
   const title = verifiedHuman ? "Verified Human — Spiral Pass" : "Spiral Pass";
   const description = verifiedHuman
-    ? `Verified human with a humanity score of ${scorePct}/100. Proof of humanity, without documents or biometrics.`
+    ? `Verified human with a humanity score of ${scorePct}/100. Proof of humanity, ${WITHOUT_DOCS_BIOMETRICS}.`
     : "Proof of humanity, verified with Spiral ID.";
   const ogImage = `${SITE_URL}${passAssetPath(pass)}/opengraph-image?v=2`;
   return {
@@ -66,7 +68,7 @@ export default async function PassPageView({ idOrCode }: { idOrCode: string }) {
       <div className="page-hero page-hero-left pass-page-hero rise">
         <span className="eyebrow">Spiral Pass</span>
         <h1>{verifiedHuman ? <>Verified <span className="accent">Human</span></> : <>Spiral <span className="accent">Pass</span></>}</h1>
-        <p className="lead">Proof of humanity — no documents, no biometrics, no personal data.</p>
+        <p className="lead">Proof of humanity — {NO_DOCS_BIOMETRICS}, no personal data.</p>
       </div>
       <div className="rise rise-1">
         <PassCard pass={pass} privatePreview={privatePreview} />

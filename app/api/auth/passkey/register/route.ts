@@ -1,42 +1,23 @@
-import { z } from "zod";
-import { ensurePasskeySchema, hasDatabase, PasskeyError, verifyRegistration } from "@/lib/passkey";
-import { getDb } from "@/lib/db";
-import { fail, handleError, ok, rateLimit, clientKey, readJson, sameOrigin } from "@/lib/http";
+import { ensurePasskeyDbReady, passkeyRegistrationBodySchema } from "@/lib/passkey-routes";
+import { PasskeyError, verifyRegistration } from "@/lib/passkey";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
 import { getSession } from "@/lib/session";
 import { hashSubject, linkAccount } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
 
-const responseSchema = z.object({
-  id: z.string().min(1),
-  rawId: z.string().min(1),
-  type: z.string(),
-  response: z.object({
-    clientDataJSON: z.string().min(1),
-    attestationObject: z.string().min(1),
-    transports: z.array(z.string()).optional(),
-  }),
-});
-
-const bodySchema = z.object({
-  challenge: z.string().min(1),
-  response: responseSchema,
-});
+const bodySchema = passkeyRegistrationBodySchema;
 
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "passkey-register"), 10, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "passkey-register", limit: RATE_LIMIT_10_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Sign in first", 401, "UNAUTHORIZED");
     const identityKey = session.identityId ?? session.address;
     if (!identityKey) return fail("Sign in first", 401, "UNAUTHORIZED");
     const { challenge, response } = bodySchema.parse(await readJson(request));
-    if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
-    const db = getDb();
-    if (db) await ensurePasskeySchema(db).catch(() => null);
+    if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const result = await verifyRegistration(identityKey, challenge, response, request.headers.get("host"));
     // Reconciliation: when the session carries a real identity id,
     // record the passkey as a linked login method on it (idempotent,
@@ -58,6 +39,11 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof PasskeyError) {
+      // DUP-R3: this mapping is deliberately NOT unified with
+      // signup (which answers every PasskeyError with 400).
+      // CREDENTIAL_TAKEN → 409 here vs 400 there is a contract
+      // difference, pending a decision — see the coordinator
+      // report.
       const status =
         error.code === "CREDENTIAL_TAKEN" ? 409 : error.code === "CHALLENGE_INVALID" ? 400 : 400;
       return fail(error.message, status, error.code);

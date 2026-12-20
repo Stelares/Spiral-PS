@@ -1,4 +1,4 @@
-import { clientKey, fail, ok, rateLimitInfo, rateLimited, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_20_PER_MIN, fail, guardIpLimit, guardOrigin, ok } from "@/lib/http";
 import { clearSession, getSession, revokeAllIdentitySessions, revokeAllSessions } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -12,11 +12,12 @@ export const dynamic = "force-dynamic";
  * variants, mirroring /api/auth/logout).
  */
 export async function POST(request: Request) {
-  if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   // Stage 2: revoking every session is the most destructive
   // session action; bound per IP as well as by session + CSRF.
-  const ipRate = await rateLimitInfo(clientKey(request, "oidc-revoke-all"), 20, 60_000);
-  if (!ipRate.allowed) return rateLimited(ipRate);
+  const limited = await guardIpLimit(request, "oidc-revoke-all", RATE_LIMIT_20_PER_MIN, { withHeaders: true });
+  if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session) return fail("Not signed in", 401, "NOT_SIGNED_IN");
   const host = new URL(request.url).host;

@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { discordConfig, verifyDiscordSignature, DEFAULT_MIN_SCORE } from "@/lib/discord-light";
+import { scoreToPct } from "@/lib/score";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -85,7 +86,7 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       scoreUpdatedAt: pass?.scoreUpdatedAt ?? null,
       minScore: config.minScore,
     });
-    const scorePct = Math.round((pass?.score ?? 0) * 100);
+    const scorePct = scoreToPct(pass?.score ?? 0);
     if (pass && meetsThreshold(pass.score, config.minScore)) {
       // P1: a revoked verification does not grant, even with a
       // passing score — revocation propagates to the Discord role
@@ -154,11 +155,11 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
     // grace — see getOrCreateSocialPass) and grant on it.
     // A complete live read replaces it — up or down.
     const live = await computeSocialScore(guildId, userId);
-    let points = Math.round((stored?.score ?? 0) * 100);
+    let points = scoreToPct(stored?.score ?? 0);
     let sealed = stored?.sealed ?? false;
     if (live) {
       const refreshed = await getOrCreateSocialPass({ providerUserId: userId, result: live });
-      points = Math.round(refreshed.score * 100);
+      points = scoreToPct(refreshed.score);
       sealed = refreshed.sealed;
     }
     if (!config.allowSocial) {
@@ -284,7 +285,7 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
   const link = await getLinkByDiscordUser(userId);
   if (link) {
     const pass = await getStoredPassScore(link.passId);
-    const scorePct = Math.round((pass?.score ?? 0) * 100);
+    const scorePct = scoreToPct(pass?.score ?? 0);
     // P1: /check shows a revoked verification as lost, even when the
     // stored score still passes the bar.
     const { getWalletAddressForPass, isVerificationRevokedForWalletAddress } =
@@ -310,7 +311,7 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
   const socialLink = await getSocialLinkByDiscordUser(userId);
   if (socialLink) {
     const social = await getStoredSocialPassScore(socialLink.socialPassId);
-    const points = Math.round((social?.score ?? 0) * 100);
+    const points = scoreToPct(social?.score ?? 0);
     const seal = social?.sealed
       ? `Community Verified seal active (${SOCIAL_SEAL_POINTS}/${SOCIAL_MAX_POINTS})`
       : `Community Verified seal not earned yet (${SOCIAL_SEAL_POINTS}/${SOCIAL_MAX_POINTS} needed)`;
@@ -504,7 +505,7 @@ export async function POST(request: Request) {
   const run = async (): Promise<ReplyPayload> => {
     try {
       const [lib, http] = await Promise.all([import("@/lib/discord"), import("@/lib/http")]);
-      if (!(await http.rateLimit(`discord-interaction:${userId}`, 20, 60_000))) {
+      if (!(await http.rateLimit(`discord-interaction:${userId}`, http.RATE_LIMIT_20_PER_MIN, http.RATE_LIMIT_WINDOW_1M_MS))) {
         return reply("Slow down a little — try again in a minute.");
       }
       switch (interaction.data?.name) {

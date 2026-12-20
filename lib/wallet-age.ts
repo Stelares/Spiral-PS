@@ -1,5 +1,6 @@
 import { createPublicClient, fallback, http, type Address, type Chain } from "viem";
 import { arbitrum, base, mainnet, optimism, polygon } from "viem/chains";
+import { normalizeAddress } from "./address";
 
 /**
  * Wallet-age source — first-seen on-chain activity.
@@ -171,7 +172,7 @@ export async function lookupWalletAgeDays(
   address: string,
   opts: WalletAgeOptions = {},
 ): Promise<number | null> {
-  const key = address.toLowerCase();
+  const key = normalizeAddress(address);
   if (!opts.noCache) {
     const hit = ageCache.get(key);
     if (hit && hit.expires > Date.now()) return hit.ageDays;
@@ -278,7 +279,7 @@ export async function lookupWalletAgeDaysMultiChain(
   address: string,
   opts: MultiChainWalletAgeOptions = {},
 ): Promise<number | null> {
-  const key = `multi:${address.toLowerCase()}`;
+  const key = `multi:${normalizeAddress(address)}`;
   if (!opts.noCache) {
     const hit = multiChainCache.get(key);
     if (hit && hit.expires > Date.now()) return hit.ageDays;

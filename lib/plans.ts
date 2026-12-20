@@ -237,6 +237,6 @@ export async function checkGrantAllowed(guildId: string, discordUserId: string):
 export function freeLimitMessage(used: number, limit: number): string {
   return (
     `This server is on the **Free** plan and already verified **${used}/${limit}** members this month. ` +
-    "New members can't get the Verified Human role until next month — or the server can upgrade to Community ($9/month, unlimited) by emailing suport@spiralid.com."
+    "New members can't get the Verified Human role until next month — or the server can upgrade to Community (unlimited verifications) by emailing suport@spiralid.com."
   );
 }

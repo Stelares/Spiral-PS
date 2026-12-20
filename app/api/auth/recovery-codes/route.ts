@@ -1,4 +1,4 @@
-import { fail, handleError, ok, rateLimit, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardOrigin, handleError, ok, rateLimit } from "@/lib/http";
 import { getSession } from "@/lib/session";
 import { generateRecoveryCodes, IdentityError } from "@/lib/auth-identity";
 
@@ -12,10 +12,11 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+    const origin = guardOrigin(request);
+    if (origin) return origin;
     const session = await getSession().catch(() => null);
     if (!session?.identityId) return fail("Sign in required", 401, "UNAUTHORIZED");
-    if (!(await rateLimit(`recovery-codes:${session.identityId}`, 5, 60_000))) {
+    if (!(await rateLimit(`recovery-codes:${session.identityId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     const codes = await generateRecoveryCodes(session.identityId);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { validateAuthorizeRequest } from "@/lib/connect-server";
-import { clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_120_PER_MIN, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   // Stage 2: per-IP bound — validation does a DB lookup per request.
-  const ipRate = await rateLimitInfo(clientKey(request, "connect-authorize"), 120, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "connect-authorize"), RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const url = new URL(request.url);
   const result = await validateAuthorizeRequest(url.searchParams).catch(() => null);

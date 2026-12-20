@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
 import { AUDIENCE_RE } from "@/lib/credential";
-import { clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
+import { RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import {
   audienceToField,
   isFieldElement,
@@ -49,7 +49,7 @@ const Body = z.object({
  */
 export async function POST(request: Request) {
   try {
-    if (!(await rateLimit(clientKey(request, "zk-verify"), 30, 60_000))) {
+    if (!(await rateLimit(clientKey(request, "zk-verify"), RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     const { proof, publicSignals, audience } = Body.parse((await readJson(request)) ?? {});

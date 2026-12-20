@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
 
 /**
  * Installable PWA ("Add to Home Screen"), not a native store app.
@@ -13,7 +14,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Spiral ID — Prove You're Human",
     short_name: "Spiral ID",
     description:
-      "Proof of humanity in the age of AI — no documents, no biometrics. Get your Spiral Pass and share it anywhere.",
+      `Proof of humanity in the age of AI — ${NO_DOCS_BIOMETRICS}. Get your Spiral Pass and share it anywhere.`,
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",

@@ -1,3 +1,4 @@
+import { scoreToPct } from "@/lib/score";
 import { z } from "zod";
 import {
   consumeLinkCode,
@@ -18,7 +19,17 @@ import {
   peekLinkCode,
   recordGrant,
 } from "@/lib/discord";
-import { clientKey, fail, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import {
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardIpLimit,
+  guardOrigin,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { getPassForAddress } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import {
@@ -70,13 +81,17 @@ const Body = z.object({
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+    // The origin check stays first, but the IP limit cannot join
+    // it in one guardedRoute() call: the discordConfigured() check
+    // sits between them, so an unconfigured Discord answers 503
+    // without consuming rate-limit budget — same as before.
+    const origin = guardOrigin(request);
+    if (origin) return origin;
     if (!discordConfigured()) {
       return fail("Discord bot not configured yet", 503, "NOT_CONFIGURED");
     }
-    if (!(await rateLimit(clientKey(request, "discord-link"), 20, 60_000))) {
-      return fail("Too many attempts", 429, "RATE_LIMITED");
-    }
+    const limited = await guardIpLimit(request, "discord-link", RATE_LIMIT_20_PER_MIN, { limitMessage: "Too many attempts" });
+    if (limited) return limited;
     const { code, method, fp } = Body.parse((await readJson(request)) ?? {});
     if (method === "social") return linkSocial(request, code.trim(), validFingerprint(fp));
     if (method === "basic") return linkBasic(request, code.trim());
@@ -101,7 +116,7 @@ async function linkSocial(request: Request, code: string, fingerprint: string | 
           : "That link isn't valid. Run /verify in Discord for a fresh one.";
     return fail(message, 400, "LINK_CODE_INVALID");
   }
-  if (!(await rateLimit(`discord-link-social:${peeked.discordUserId}`, 10, 60_000))) {
+  if (!(await rateLimit(`discord-link-social:${peeked.discordUserId}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
     return fail("Too many attempts for this Discord account", 429, "RATE_LIMITED");
   }
 
@@ -229,7 +244,7 @@ async function linkSocial(request: Request, code: string, fingerprint: string | 
 async function linkWallet(request: Request, code: string) {
   const session = await getSession();
   if (!session || !session.address) return fail("Sign in with your wallet first", 401, "UNAUTHENTICATED");
-  if (!(await rateLimit(`discord-link-address:${session.address}`, 10, 60_000))) {
+  if (!(await rateLimit(`discord-link-address:${session.address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
     return fail("Too many attempts for this wallet", 429, "RATE_LIMITED");
   }
   const pass = await getPassForAddress(session.address);
@@ -246,7 +261,7 @@ async function linkWallet(request: Request, code: string) {
     return fail(message, 400, "LINK_CODE_INVALID");
   }
 
-  const scorePct = Math.round(pass.score * 100);
+  const scorePct = scoreToPct(pass.score);
   const config = await getGuildConfig(consumed.guildId);
   const minScore = config?.minScore ?? 50;
 
@@ -355,7 +370,7 @@ async function linkBasic(request: Request, code: string) {
   if (!session || !session.identityId) {
     return fail("Sign in with Google or a passkey first", 401, "IDENTITY_REQUIRED");
   }
-  if (!(await rateLimit(`discord-link-basic:${session.identityId}`, 10, 60_000))) {
+  if (!(await rateLimit(`discord-link-basic:${session.identityId}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
     return fail("Too many attempts for this account", 429, "RATE_LIMITED");
   }
   // Fresh state from the DB — a stale or expired human check does

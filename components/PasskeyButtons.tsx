@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { b64urlToBytes, bytesToB64url } from "@/lib/b64url";
 import { APP_URL } from "@/lib/subdomains";
 
 /**
@@ -10,21 +11,6 @@ import { APP_URL } from "@/lib/subdomains";
  * of a device credential. It does NOT prove humanity — it never
  * raises the score or grants the Verified Human seal.
  */
-
-function b64urlToBytes(value: string): ArrayBuffer {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  const binary = atob(padded);
-  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  return bytes.buffer as ArrayBuffer;
-}
-
-function bytesToB64url(data: ArrayBuffer | Uint8Array): string {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
 
 async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {

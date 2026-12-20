@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import PassCard from "@/components/PassCard";
-import { DEMO_PASS } from "@/lib/pass";
+import { NO_DOCS_BIOMETRICS, NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { DEMO_PASS, SITE_URL } from "@/lib/pass";
 import { APP_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Spiral Pass",
-  description: "Spiral Pass is your shareable proof of humanity: a public page with your Verified Human seal, humanity score and QR code — no documents, no biometrics.",
-  alternates: { canonical: "https://www.spiralid.com/pass" },
-  openGraph: {
-    title: "Spiral Pass — Verified Human",
-    description: "Proof of humanity you can share anywhere.",
-    url: "https://www.spiralid.com/pass",
-    images: [{ url: "/pass/demo/opengraph-image", width: 1200, height: 630, alt: "Spiral Pass — Verified Human" }],
-  },
-};
+  description: `Spiral Pass is your shareable proof of humanity: a public page with your Verified Human seal, humanity score and QR code — ${NO_DOCS_BIOMETRICS}.`,
+  canonical: "/pass",
+  ogUrl: `${SITE_URL}/pass`,
+  ogTitle: "Spiral Pass — Verified Human",
+  ogDescription: "Proof of humanity you can share anywhere.",
+  image: { url: "/pass/demo/opengraph-image", width: 1200, height: 630, alt: "Spiral Pass — Verified Human" },
+  siteName: null,
+  type: null,
+  twitter: false,
+});
 
 const HOW = [
   ["Connect & sign", "Connect your wallet and sign one free message to prove it is yours."],
@@ -30,8 +33,8 @@ export default function PassIndexPage() {
         <h1>Verified human, <span className="accent">anywhere.</span></h1>
         <p className="lead">
           Your Spiral Pass is a public page that proves you are human — seal,
-          humanity score, and QR code, ready to share. No documents, no
-          biometrics, no personal data.
+          humanity score, and QR code, ready to share. {NO_DOCS_BIOMETRICS_CAP},
+          no personal data.
         </p>
         <div className="btn-row">
           <Link className="btn btn-primary" href="/verify">Get Verified</Link>

@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import ScoreRing from "./ScoreRing";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
+import { formatDateShort } from "@/lib/date";
+import { missingRequirementLabels, SEAL_STATE_LABELS } from "@/lib/seal-copy";
 import type { SessionVerificationState } from "@/lib/verification";
 import {
   ZK_SECRET_STORAGE_KEY,
@@ -131,12 +133,7 @@ function formatDate(value: string | number | null | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  return formatDateShort(date);
 }
 
 /**
@@ -614,13 +611,12 @@ export default function DashboardClient() {
   // alone. Falls back to the legacy wallet seal only when the state
   // failed to load (verification null).
   const verifiedHuman = verification?.verifiedHuman ?? pass?.isVerified ?? false;
-  const MISSING_LABELS: Record<string, string> = {
-    wallet: "a linked wallet",
-    score: "50 points",
-    "human-check": "a fresh human check",
-    "wallet-age": "a wallet active 90+ days",
-  };
-  const missingLabels = (verification?.missing ?? []).map((m) => MISSING_LABELS[m] ?? m);
+  const missingLabels = missingRequirementLabels(verification?.missing);
+  // Local Math.round on purpose: scoreToPct lives in lib/score.ts, and
+  // importing that module from a client component pulls viem into the
+  // browser bundle (~144 KB dead code — proven by the 2026-12-20
+  // build; tree-shaking does not drop it). Documented mirror, same as
+  // lib/zk-prove.ts. Server components use scoreToPct directly.
   const scorePct = pass ? Math.round(pass.score * 100) : 0;
   const txCount = pass?.txCount ?? null;
   const breakdown = pass?.breakdown ?? [];
@@ -822,7 +818,7 @@ export default function DashboardClient() {
           {pass ? (
             <div className="dash-side-status">
               <span className={`state-pill${verifiedHuman ? " verified" : ""}`}>
-                {verifiedHuman ? "✓ Verified Human" : "Not Verified Yet"}
+                {verifiedHuman ? `✓ ${SEAL_STATE_LABELS.verifiedHuman}` : SEAL_STATE_LABELS.notVerified}
               </span>
               <span className="mono">{scorePct} / 100</span>
             </div>
@@ -830,14 +826,14 @@ export default function DashboardClient() {
             <div className="dash-side-status">
               <span className="state-pill">
                 {verification.state === "account"
-                  ? "Account Verified"
+                  ? SEAL_STATE_LABELS.accountVerified
                   : verification.state === "human-check-passed"
-                    ? "Basic Verified"
+                    ? SEAL_STATE_LABELS.basicVerified
                     : verification.state === "wallet-linked"
-                      ? "Wallet Linked"
+                      ? SEAL_STATE_LABELS.walletLinked
                       : verification.state === "community-verified"
-                        ? "Community Verified"
-                        : "Verified Human"}
+                        ? SEAL_STATE_LABELS.communityVerified
+                        : SEAL_STATE_LABELS.verifiedHuman}
               </span>
             </div>
           ) : null}
@@ -1150,7 +1146,7 @@ export default function DashboardClient() {
             <div className="dash-overview-score">
               <ScoreRing score={pass.score} size={84} />
               <span className={`state-pill${verifiedHuman ? " verified" : ""}`}>
-                {verifiedHuman ? "✓ Verified Human" : "Not Verified Yet"}
+                {verifiedHuman ? `✓ ${SEAL_STATE_LABELS.verifiedHuman}` : SEAL_STATE_LABELS.notVerified}
               </span>
               <div className="dash-threshold" aria-hidden="true">
                 <div className="dash-threshold-track">

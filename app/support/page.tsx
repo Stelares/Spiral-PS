@@ -1,35 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
-import { APP_URL, DOCS_URL } from "@/lib/subdomains";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
+import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Support",
-  alternates: { canonical: "https://support.spiralid.com/" },
-  openGraph: {
-    title: "Support — Spiral ID",
-    description:
-      "How verification and the score work, plans and checkout, the Discord bot, and who to contact — suport@, legal@ and privacy@spiralid.com.",
-    url: "https://support.spiralid.com/",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Support — Spiral ID",
-    description:
-      "How verification and the score work, plans and checkout, the Discord bot, and who to contact.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
   description:
     "How verification and the score work, plans and checkout, the Discord bot, and who to contact — suport@, legal@ and privacy@spiralid.com.",
-};
+  canonical: `${SUPPORT_URL}/`,
+  ogUrl: `${SUPPORT_URL}/`,
+  twitterDescription:
+    "How verification and the score work, plans and checkout, the Discord bot, and who to contact.",
+});
 
 const STEPS = [
   {
     title: "01 — Connect your wallet",
-    text: "Open /verify and connect the wallet with your on-chain history. No account form, no password, no documents, no biometrics.",
+    text: `Open /verify and connect the wallet with your on-chain history. No account form, no password, ${NO_DOCS_BIOMETRICS}.`,
   },
   {
     title: "02 — Sign one free message",

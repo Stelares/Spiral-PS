@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import DashboardClient from "@/components/DashboardClient";
+import { pageMeta } from "@/lib/page-meta";
 import { getSession } from "@/lib/session";
 
 export const metadata: Metadata = {
-  title: "Dashboard",
-  description: "Your Spiral ID dashboard: humanity score, Spiral Pass visibility and handle.",
+  ...pageMeta({
+    title: "Dashboard",
+    description: "Your Spiral ID dashboard: humanity score, Spiral Pass visibility and handle.",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false },
 };
 

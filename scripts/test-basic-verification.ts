@@ -245,9 +245,15 @@ await check("B1: basic mint route exists and requires identity + fresh check (se
   assert(existsSync(path), "mint route exists");
   const route = readFileSync(path, "utf8");
   assert(route.includes("session.identityId"), "identity session required");
-  assert(route.includes("state.basicVerified"), "fresh state gates minting");
-  assert(route.includes("issueBasicCredential"), "mints via lib/credential");
-  assert(route.includes("BASIC_NOT_VERIFIED"), "honest 403 without a fresh check");
+  // DUP-A4: the eligibility rule lives in credentialEligibility()
+  // (lib/credential.ts) and minting goes through mintCredential();
+  // the route itself only calls them.
+  assert(route.includes("credentialEligibility"), "eligibility gates minting");
+  assert(route.includes('credentialEligibility(state, "basic")'), "basic level eligibility");
+  assert(route.includes("mintCredential"), "mints via lib/credential");
+  const lib = readFileSync(join(root, "lib/credential.ts"), "utf8");
+  assert(lib.includes("BASIC_NOT_VERIFIED"), "honest 403 without a fresh check");
+  assert(lib.includes("VERIFICATION_REVOKED"), "revoked identities refused");
 });
 
 await check("B1: Discord basic grant allowed — distinct role, Verified Human role NOT granted", () => {

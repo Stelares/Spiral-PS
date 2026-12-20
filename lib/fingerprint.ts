@@ -10,6 +10,7 @@
  * path, nothing more. Collected in the browser, hashed there, sent as
  * a 64-hex SHA-256; the server rejects any other shape.
  */
+import { bytesToHex } from "./hex";
 
 export function fingerprintParts(): string[] {
   if (typeof window === "undefined" || typeof navigator === "undefined") return [];
@@ -38,7 +39,7 @@ export async function collectFingerprint(): Promise<string | null> {
       "SHA-256",
       new TextEncoder().encode(parts.join("|")),
     );
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return bytesToHex(new Uint8Array(digest));
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_30_PER_MIN, readJson } from "@/lib/http";
 import { passPath } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 
@@ -24,8 +24,8 @@ const bodySchema = z.object({
 /** Updates the signed-in owner's Spiral Pass: visibility and/or handle. */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "pass-update"), 30, 60_000))) return fail("Too many requests", 429, "RATE_LIMITED");
+    const guard = await guardedRoute(request, { scope: "pass-update", limit: RATE_LIMIT_30_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
     const body = bodySchema.parse(await readJson(request));

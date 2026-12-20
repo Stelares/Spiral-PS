@@ -1,24 +1,14 @@
 import type { Metadata } from "next";
+import { NO_DOCS_BIOMETRICS, WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Terms of Service",
-  alternates: { canonical: "https://www.spiralid.com/terms" },
-  openGraph: {
-    title: "Terms of Service — Spiral ID",
-    description: "Spiral ID terms of service: proof of humanity without documents or biometrics.",
-    url: "https://www.spiralid.com/terms",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Terms of Service — Spiral ID",
-    description: "Spiral ID terms of service: proof of humanity without documents or biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description: "Spiral ID terms of service: proof of humanity without documents or biometrics.",
-};
+  description: `Spiral ID terms of service: proof of humanity ${WITHOUT_DOCS_BIOMETRICS}.`,
+  canonical: "/terms",
+  ogUrl: `${SITE_URL}/terms`,
+});
 
 export default function TermsPage() {
   return (
@@ -44,7 +34,7 @@ export default function TermsPage() {
       <h2>2. The service</h2>
       <p>
         Spiral ID is a proof-of-humanity signal. You connect a wallet and sign
-        a free message to prove you control it — no documents, no biometrics,
+        a free message to prove you control it — {NO_DOCS_BIOMETRICS},
         no password, and no transaction or token approval. We compute a
         humanity score (0–100) on our server from the wallet&apos;s public
         on-chain activity across several networks; a score of 50 or above,

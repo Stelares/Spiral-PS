@@ -1,13 +1,14 @@
-import { clientKey, fail, ok, rateLimitInfo, rateLimited, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit, guardOrigin, ok } from "@/lib/http";
 import { clearSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   // Stage 2: per-IP bound on a session-state-changing call.
-  const ipRate = await rateLimitInfo(clientKey(request, "auth-logout"), 60, 60_000);
-  if (!ipRate.allowed) return rateLimited(ipRate);
+  const limited = await guardIpLimit(request, "auth-logout", RATE_LIMIT_60_PER_MIN, { withHeaders: true });
+  if (limited) return limited;
   await clearSession(new URL(request.url).host);
   const response = ok({ signedOut: true });
   // clearSession clears the ".spiralid.com" cookie. A session created

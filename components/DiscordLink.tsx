@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
 import { APP_URL } from "@/lib/subdomains";
 import { collectFingerprint } from "@/lib/fingerprint";
 
@@ -150,7 +151,7 @@ export default function DiscordLink() {
           <strong>Without a wallet:</strong> we score your Discord account
           itself — account age, time in this server, roles, boosting — up
           to 40 points, Community Verified seal at 28. Weaker proof, and
-          only if this server enabled it. No documents, no biometrics.
+          only if this server enabled it. {NO_DOCS_BIOMETRICS_CAP}.
         </p>
         <button
           type="button"

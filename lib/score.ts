@@ -13,6 +13,7 @@ import {
   polygon,
   polygonAmoy,
 } from "viem/chains";
+import { normalizeAddress } from "./address";
 
 /**
  * Humanity score, computed only on the server.
@@ -47,7 +48,35 @@ import {
  * lower. Results are cached per wallet for a short window.
  */
 
+/**
+ * Verified Human bar — THE single source for the seal thresholds
+ * (DUP-A2). Score 0.5 (50/100) and wallet age 90 days used to live
+ * as three independent constants (here, lib/trust-engine.ts and
+ * lib/verification.ts) plus band literals in lib/zk.ts and
+ * lib/credential.ts; changing the bar in one place left V1, V2
+ * (shadow) and ZK/credential disagreeing about who is Verified
+ * Human. Those files now import from here (keeping re-exports under
+ * their old names where external importers exist). Values unchanged.
+ */
 export const VERIFIED_THRESHOLD = 0.5;
+/** Alias of VERIFIED_THRESHOLD under the name lib/verification.ts used. */
+export const VERIFIED_HUMAN_MIN_SCORE = VERIFIED_THRESHOLD;
+/** Wallet first-seen age floor for the Verified Human bar. */
+export const VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS = 90;
+/** Upper band edge: scores >= 0.75 are the top band (75–100). */
+export const SCORE_BAND_HIGH_THRESHOLD = 0.75;
+
+/** Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100). */
+export function scoreBandIndex(score: number): 0 | 1 | 2 {
+  if (score >= SCORE_BAND_HIGH_THRESHOLD) return 2;
+  if (score >= VERIFIED_THRESHOLD) return 1;
+  return 0;
+}
+
+/** Score 0–1 as whole points 0–100 (e.g. 0.92 → 92). */
+export function scoreToPct(score: number): number {
+  return Math.round(score * 100);
+}
 
 export interface NetworkSignal {
   id: string;
@@ -285,7 +314,7 @@ export async function humanityScore(
   address: string,
   fetcher?: SignalFetcher,
 ): Promise<HumanityResult> {
-  const key = address.toLowerCase();
+  const key = normalizeAddress(address);
   if (!fetcher) {
     const hit = cache.get(key);
     if (hit && hit.expires > Date.now()) return hit.result;

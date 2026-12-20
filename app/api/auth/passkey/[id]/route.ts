@@ -1,16 +1,14 @@
 import { deletePasskey, ensurePasskeySchema, hasDatabase, PasskeyError } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
-import { fail, handleError, ok, rateLimit, clientKey, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN } from "@/lib/http";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "passkey-delete"), 10, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "passkey-delete", limit: RATE_LIMIT_10_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Sign in first", 401, "UNAUTHORIZED");
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");

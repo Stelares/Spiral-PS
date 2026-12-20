@@ -1,14 +1,23 @@
-import { recoverMessageAddress, verifyTypedData } from "viem";
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { addressSchema } from "@/lib/address";
+import {
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { maskAddress, newPassId, passNeedsRevalidation, passPath } from "@/lib/pass";
 import { newShortCode } from "@/lib/short-code";
-import { humanityScore } from "@/lib/score";
 import { createIdentitySession, getSession, isSessionConfigured } from "@/lib/session";
 import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
-import { signInMessage, signInTypedData } from "@/lib/auth-message";
 import {
+  IDENTITY_NONCE_TTL_MS,
   IdentityError,
   createIdentity,
   findIdentityByLinkedAccount,
@@ -16,7 +25,8 @@ import {
   linkAccount,
 } from "@/lib/auth-identity";
 import { decryptField } from "@/lib/crypto";
-import { experimentalTrustV2Field, recordTrustShadow, startWalletAgeLookup } from "@/lib/trust-shadow";
+import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
+import { experimentalTrustV2Field, recordTrustShadow } from "@/lib/trust-shadow";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +35,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const bodySchema = z.object({
-  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/, "Invalid wallet address").transform((a) => a.toLowerCase()),
+  address: addressSchema,
   signature: z.string().regex(/^(0x)?[a-fA-F0-9]{130}$/, "Invalid signature"),
   method: z.enum(["personal", "typed"]).optional(),
   /**
@@ -40,14 +50,21 @@ const bodySchema = z.object({
  * Verifies wallet ownership (signature over the one-time nonce), computes the
  * humanity score on the server, creates the Spiral Pass if needed and starts
  * the session. The client never supplies a score.
+ *
+ * DUP-A1: signature verification and the score + wallet-age read
+ * are shared with /api/auth/link/wallet via lib/wallet-verify.ts.
+ * What stays different here, by design: the nonce is the legacy
+ * one in v2_users (decryptField, consumed via UPDATE nonce=NULL),
+ * the Trust V2 shadow is recorded, and a partial score read keeps
+ * the stored score instead of refusing.
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "verify"), 20, 60_000))) return fail("Too many requests", 429, "RATE_LIMITED");
+    const guard = await guardedRoute(request, { scope: "verify", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     if (!isSessionConfigured()) return fail("Session not configured", 503, "NOT_CONFIGURED");
     const { address, signature: rawSignature, method, experimentalTrustV2 } = bodySchema.parse(await readJson(request));
-    if (!(await rateLimit(`verify-address:${address}`, 10, 60_000))) return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
+    if (!(await rateLimit(`verify-address:${address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     const db = getDb();
     if (!db) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     await ensureSchema(db);
@@ -58,31 +75,12 @@ export async function POST(request: Request) {
     );
     const row = rows[0];
     if (!row?.nonce || !row.nonce_created_at) return fail("Request a nonce first", 400, "NONCE_REQUIRED");
-    if (Date.now() - new Date(row.nonce_created_at).getTime() > 10 * 60_000) {
+    if (Date.now() - new Date(row.nonce_created_at).getTime() > IDENTITY_NONCE_TTL_MS) {
       return fail("Nonce expired, try again", 400, "NONCE_EXPIRED");
     }
 
-    // Accept whatever format the wallet produced: personal_sign or EIP-712
-    // typed data, with or without 0x, and v as 27/28 or 0/1.
-    let signature = (rawSignature.startsWith("0x") ? rawSignature : `0x${rawSignature}`) as `0x${string}`;
-    const v = parseInt(signature.slice(-2), 16);
-    if (v === 0 || v === 1) {
-      signature = `${signature.slice(0, -2)}${(v + 27).toString(16).padStart(2, "0")}` as `0x${string}`;
-    }
     const nonce = decryptField(row.nonce);
-    const message = signInMessage(address, nonce);
-    let valid = false;
-    if (method !== "typed") {
-      const recovered = await recoverMessageAddress({ message, signature }).catch(() => null);
-      valid = recovered?.toLowerCase() === address;
-    }
-    if (!valid) {
-      valid = await verifyTypedData({
-        address: address as `0x${string}`,
-        ...signInTypedData(address, nonce),
-        signature,
-      }).catch(() => false);
-    }
+    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce });
     if (!valid) return fail("Invalid signature", 401, "INVALID_SIGNATURE");
 
     // Consume the nonce atomically so it cannot be replayed.
@@ -97,19 +95,16 @@ export async function POST(request: Request) {
     // latency. V2 is computed from the SAME live result and recorded
     // as an aggregate-only row; it never influences `score`,
     // `isVerified`, the pass, or the session below.
-    const agePromise = startWalletAgeLookup(address);
-    const live = await humanityScore(address);
+    const scored = await scoreWithAge(address);
+    const live = scored.live;
     const trustV2 = live.checkedNetworks > 0
-      ? await recordTrustShadow(db, live, { agePromise })
+      ? await recordTrustShadow(db, live, { agePromise: scored.agePromise })
       : null;
     // Wallet age for the verification evidence row (option A leg).
     // The lookup already ran in parallel with the score read; wait
     // at most 2 s more for it — unknown age caps, never fraud, so a
     // slow lookup just records no age instead of blocking the verify.
-    const walletAgeDays = await Promise.race([
-      agePromise.catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
-    ]);
+    const walletAgeDays = await scored.waitForAge();
     // Was this wallet's score stale before this verify? A re-verify
     // that crosses the 90-day revalidation boundary ends the legacy
     // grandfathering permanently (see lib/verification.ts).

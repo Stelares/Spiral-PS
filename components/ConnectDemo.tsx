@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { randomB64url, sha256Base64Url } from "@/lib/b64url";
 
 /**
  * Spiral Connect demo. Exactly two buttons.
@@ -22,22 +23,6 @@ import { useState } from "react";
 const DEMO_CLIENT_ID = "spiral-demo";
 const DEMO_SCOPE = "openid verified_human score_band";
 
-function randomBase64Url(bytes: number): string {
-  const arr = new Uint8Array(bytes);
-  crypto.getRandomValues(arr);
-  let binary = "";
-  for (const b of arr) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-async function sha256Base64Url(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  const bytes = new Uint8Array(digest);
-  let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 export default function ConnectDemo() {
   const [note, setNote] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -46,10 +31,10 @@ export default function ConnectDemo() {
     setRunning(true);
     setNote(null);
     try {
-      const verifier = randomBase64Url(32);
+      const verifier = randomB64url(32);
       const challenge = await sha256Base64Url(verifier);
-      const state = randomBase64Url(32);
-      const nonce = randomBase64Url(32);
+      const state = randomB64url(32);
+      const nonce = randomB64url(32);
       const redirectUri = `${window.location.origin}/connect/callback`;
       sessionStorage.setItem("spiral-connect-verifier", verifier);
       sessionStorage.setItem("spiral-connect-state", state);

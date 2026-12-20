@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { formatDateShort } from "@/lib/date";
 
 /**
  * Explorer lookup — client-side, read-only. Queries the existing
@@ -149,10 +150,15 @@ export default function ExplorerLookup() {
           </p>
           <p>
             Score <strong>{Math.round(pass.score * 100)}</strong>
+            {/* Local Math.round on purpose: scoreToPct lives in
+                lib/score.ts, and importing that module from a client
+                component pulls viem into the browser bundle (~144 KB
+                dead code — proven by the 2026-12-20 build). Documented
+                mirror; server components use scoreToPct directly. */}
             {pass.method === "social" ? " / 40 (social scale)" : " / 100"}
             {pass.wallet ? <> · Wallet <span>{pass.wallet}</span></> : null}
             {pass.memberSince ? (
-              <> · Member since {new Date(pass.memberSince).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}</>
+              <> · Member since {formatDateShort(pass.memberSince)}</>
             ) : null}
           </p>
           <p className="small">

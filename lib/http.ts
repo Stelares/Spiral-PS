@@ -1,6 +1,7 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { LEGACY_SECRET_REMOVAL_DATE, hashesEqual, sha256Hex } from "./crypto";
+import { RATE_LIMIT_WINDOW_1M_MS, rateLimit, rateLimitInfo } from "./rate-limit";
 
 export function ok<T>(data: T, status = 200, headers?: Record<string, string>) {
   return NextResponse.json({ success: true, data }, { status, headers });
@@ -55,10 +56,11 @@ export function sameOrigin(request: Request): boolean {
 /** P2-5 — legacy `SPIRALID_API_KEY` deprecation. The shared legacy
  *  key has no id, no scope and no per-key revocation (only deleting
  *  the env var kills it); `spiral_live_…` keys are the supported
- *  path. Removal date: 2027-06-18. Until then it keeps working, but
- *  every process logs one warning while it is configured so the
- *  removal is not a surprise. */
-export const LEGACY_API_KEY_REMOVAL_DATE = "2027-06-18";
+ *  path. Removal date: 2027-06-18 (DUP-A5: the date lives in exactly
+ *  one place, lib/crypto.ts — this file imports it, it does not
+ *  re-declare it). Until then it keeps working, but every process
+ *  logs one warning while it is configured so the removal is not a
+ *  surprise. */
 let legacyApiKeyWarned = false;
 
 /** Optional platform API key (SPIRALID_API_KEY). Public verification works
@@ -69,20 +71,113 @@ export function hasApiKey(request: Request): boolean {
   if (!legacyApiKeyWarned) {
     legacyApiKeyWarned = true;
     console.warn(
-      `[auth] SPIRALID_API_KEY is deprecated and will be removed on ${LEGACY_API_KEY_REMOVAL_DATE}. ` +
+      `[auth] SPIRALID_API_KEY is deprecated and will be removed on ${LEGACY_SECRET_REMOVAL_DATE}. ` +
         "Migrate integrations to spiral_live_ API keys (dashboard Developers panel).",
     );
   }
   const given = request.headers.get("x-api-key") || request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!given) return false;
-  const a = createHash("sha256").update(given).digest();
-  const b = createHash("sha256").update(configured).digest();
-  return timingSafeEqual(a, b);
+  // Both sides are SHA-256 digests (same length); hashesEqual (M3)
+  // is the single timing-safe comparison for the codebase.
+  return hashesEqual(sha256Hex(given), sha256Hex(configured));
+}
+
+/**
+ * Route guard (DUP-R1): the `sameOrigin` CSRF check + the per-IP
+ * rate limit that ~30 routes used to copy as two lines each, with
+ * the origin check always first. Returns the failure response, or
+ * `null` when the request passes — routes do
+ * `const guard = await guardedRoute(request, {...}); if (guard) return guard;`
+ *
+ * Variants are parameters, not new copies:
+ * - `originMessage`/`originCode`: routes with a different contract
+ *   (stripe/claim, stripe/guild-check: "Invalid origin" /
+ *   INVALID_ORIGIN) pass theirs; the default is the standard
+ *   "Cross-origin request rejected" / CSRF_REJECTED.
+ * - `originResponse`: routes whose origin failure is not a `fail()`
+ *   envelope (connect/consent answers OAuth JSON) pass a factory.
+ * - `limitMessage`: the 429 message when it is not "Too many requests".
+ * - `withHeaders`: routes that answer a limit trip with the standard
+ *   RateLimit headers (rateLimitInfo + rateLimited) instead of a
+ *   plain `fail()` 429 — logout, linked, revoke-all, recover,
+ *   connect/consent.
+ * - Omit `limit` to guard the origin only, or pass `skipOrigin`
+ *   to guard only the limit (routes whose preamble interleaves
+ *   another check between the two, e.g. stripe/claim parses the
+ *   body before the IP limit).
+ */
+export interface GuardOptions {
+  scope?: string;
+  limit?: number;
+  windowMs?: number;
+  originMessage?: string;
+  originCode?: string;
+  originResponse?: (request: Request) => NextResponse;
+  limitMessage?: string;
+  withHeaders?: boolean;
+  skipOrigin?: boolean;
+}
+
+export function guardOrigin(
+  request: Request,
+  opts: Pick<GuardOptions, "originMessage" | "originCode" | "originResponse"> = {},
+): NextResponse | null {
+  if (sameOrigin(request)) return null;
+  if (opts.originResponse) return opts.originResponse(request);
+  return fail(
+    opts.originMessage ?? "Cross-origin request rejected",
+    403,
+    opts.originCode ?? "CSRF_REJECTED",
+  );
+}
+
+export async function guardIpLimit(
+  request: Request,
+  scope: string,
+  limit: number,
+  opts: Pick<GuardOptions, "windowMs" | "limitMessage" | "withHeaders"> = {},
+): Promise<NextResponse | null> {
+  const windowMs = opts.windowMs ?? RATE_LIMIT_WINDOW_1M_MS;
+  if (opts.withHeaders) {
+    const info = await rateLimitInfo(clientKey(request, scope), limit, windowMs);
+    return info.allowed ? null : rateLimited(info);
+  }
+  if (await rateLimit(clientKey(request, scope), limit, windowMs)) return null;
+  return fail(opts.limitMessage ?? "Too many requests", 429, "RATE_LIMITED");
+}
+
+export async function guardedRoute(
+  request: Request,
+  opts: GuardOptions,
+): Promise<NextResponse | null> {
+  if (!opts.skipOrigin) {
+    const origin = guardOrigin(request, opts);
+    if (origin) return origin;
+  }
+  if (opts.limit !== undefined && opts.scope !== undefined) {
+    const limited = await guardIpLimit(request, opts.scope, opts.limit, opts);
+    if (limited) return limited;
+  }
+  return null;
 }
 
 // Shared rate limiting (Redis -> Postgres -> memory) lives in
 // lib/rate-limit.ts so limits hold across serverless instances.
-export { rateLimit, rateLimitInfo, type RateLimitInfo } from "./rate-limit";
+export {
+  rateLimit,
+  rateLimitInfo,
+  type RateLimitInfo,
+  RATE_LIMIT_WINDOW_1M_MS,
+  RATE_LIMIT_WINDOW_1H_MS,
+  RATE_LIMIT_WINDOW_1D_MS,
+  RATE_LIMIT_5_PER_MIN,
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_30_PER_MIN,
+  RATE_LIMIT_60_PER_MIN,
+  RATE_LIMIT_120_PER_MIN,
+  RATE_LIMIT_300_PER_MIN,
+} from "./rate-limit";
 import type { RateLimitInfo } from "./rate-limit";
 
 /** Standard rate-limit response headers so integrators can self-regulate. */

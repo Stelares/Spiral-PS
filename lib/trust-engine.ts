@@ -1,5 +1,20 @@
-import type { HumanityResult } from "./score";
+import {
+  VERIFIED_HUMAN_MIN_SCORE,
+  VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS,
+  scoreToPct,
+  type HumanityResult,
+} from "./score";
 import type { SocialScore } from "./social";
+
+/**
+ * Re-exports of the canonical Verified Human thresholds (DUP-A2):
+ * the bar lives in lib/score.ts; these names are kept so existing
+ * importers (e.g. scripts/test-trust-v2-evidence.ts) keep working.
+ */
+export {
+  VERIFIED_HUMAN_MIN_SCORE as VERIFIED_HUMAN_SCORE_FLOOR,
+  VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS as WALLET_AGE_VERIFIED_HUMAN_FLOOR_DAYS,
+} from "./score";
 
 /**
  * Spiral Trust Engine v2 — PARALLEL, READ-ONLY, NOT LIVE.
@@ -497,12 +512,6 @@ export interface TrustEngineSocialOptions {
 // gates the decision. That is why TRUST_ENGINE_VERSION is unchanged.
 // ---------------------------------------------------------------------------
 
-/** "Verified Human" in V2 requires wallet first-seen age >= 90 days. */
-export const WALLET_AGE_VERIFIED_HUMAN_FLOOR_DAYS = 90;
-
-/** On-chain score floor for bar A, same as the legacy seal (50/100). */
-export const VERIFIED_HUMAN_SCORE_FLOOR = 0.5;
-
 /**
  * Human-check evidence, as written by the server-verified antibot
  * route (P2) into the verification store (P1's `v2_verifications`).
@@ -726,8 +735,8 @@ export function evaluateVerificationV2(evidence: VerificationEvidenceV2): Verifi
   const age = walletAgeTier(ageDays);
   const hc = humanCheckStatus(evidence.humanCheck ?? null, now);
   const humanCheckFresh = hc.status === "fresh";
-  const scoreAtLeast50 = legacyScore >= VERIFIED_HUMAN_SCORE_FLOOR;
-  const ageAtLeast90 = ageKnown && (ageDays as number) >= WALLET_AGE_VERIFIED_HUMAN_FLOOR_DAYS;
+  const scoreAtLeast50 = legacyScore >= VERIFIED_HUMAN_MIN_SCORE;
+  const ageAtLeast90 = ageKnown && (ageDays as number) >= VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS;
   const socialSealed = evidence.socialSealed === true;
 
   const barA: VerificationBarA = {
@@ -751,7 +760,7 @@ export function evaluateVerificationV2(evidence: VerificationEvidenceV2): Verifi
       status: !walletLinked ? "missing" : scoreAtLeast50 ? "contributed" : "below-bar",
       detail: !walletLinked
         ? "no wallet, so no on-chain score"
-        : `on-chain activity score ${Math.round(legacyScore * 100)}/100${scoreAtLeast50 ? " (at/above the 50 floor)" : " (below the 50 floor)"} — activity, not identity`,
+        : `on-chain activity score ${scoreToPct(legacyScore)}/100${scoreAtLeast50 ? " (at/above the 50 floor)" : " (below the 50 floor)"} — activity, not identity`,
     },
     {
       input: "human-check",

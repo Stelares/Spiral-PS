@@ -1,33 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DiscordInstallButton from "@/components/DiscordInstallButton";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { discordConfigured, discordInstallUrl } from "@/lib/discord";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Spiral ID for Discord",
-  alternates: { canonical: "https://www.spiralid.com/discord" },
-  openGraph: {
-    title: "Spiral ID for Discord — Keep the bots out",
-    description:
-      "Add Spiral ID to your Discord server: members prove they're human with one wallet signature — no documents, no biometrics — and get the Verified Human role automatically.",
-    url: "https://www.spiralid.com/discord",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Spiral ID for Discord — Keep the bots out",
-    description:
-      "Members prove they're human with one wallet signature and get the Verified Human role automatically. No documents. No biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description:
-    "Add Spiral ID to your Discord server: members prove they're human with one wallet signature — no documents, no biometrics — and get the Verified Human role automatically.",
-};
+  description: `Add Spiral ID to your Discord server: members prove they're human with one wallet signature — ${NO_DOCS_BIOMETRICS} — and get the Verified Human role automatically.`,
+  canonical: "/discord",
+  ogUrl: `${SITE_URL}/discord`,
+  ogTitle: "Spiral ID for Discord — Keep the bots out",
+  twitterDescription: "Members prove they're human with one wallet signature and get the Verified Human role automatically. No documents. No biometrics.",
+});
 
 const STEPS = [
   [

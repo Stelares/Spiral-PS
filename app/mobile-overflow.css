@@ -11,8 +11,7 @@
    ============================================================ */
 
 /* Grid/flex children may always shrink below their content. */
-.dash-main, .dash-panel, .dash-card, .dash-overview-main,
-.dash-preview-main, .dash-row-main, .dash-key-main { min-width: 0; }
+.dash-main, .dash-panel, .dash-overview-main, .dash-preview-main, .dash-row-main, .dash-key-main { min-width: 0; }
 .dash-facts, .pass-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dash-facts > div, .pass-facts > div { min-width: 0; }
 .dash-facts dt, .dash-facts dd, .pass-facts dt, .pass-facts dd { min-width: 0; }
@@ -46,7 +45,6 @@
 
 @media (max-width: 960px) {
   /* The shell track must shrink, not size to min-content. */
-  .dash-shell { grid-template-columns: minmax(0, 1fr); }
   .dash-overview { grid-template-columns: auto minmax(0, 1fr); }
   .docs-layout { grid-template-columns: minmax(0, 1fr); }
   .hero-grid, .trust-hero { grid-template-columns: minmax(0, 1fr); }

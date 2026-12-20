@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passNeedsRevalidation, passPath } from "@/lib/pass";
 import { humanityScore, type NetworkSignal } from "@/lib/score";
 import { getSession, rotateSessionIfDue } from "@/lib/session";
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   // Stage 2: generous per-IP bound — this route does live RPC score
   // reads, so it must not be callable without limit. The dashboard
   // calls it once per visit; 120/min is far above that.
-  const ipRate = await rateLimitInfo(clientKey(request, "auth-session"), 120, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "auth-session"), RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const session = await getSession().catch(() => null);
   if (!session) return ok({ session: null });

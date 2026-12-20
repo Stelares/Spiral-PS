@@ -23,14 +23,8 @@
 @media (max-width: 960px) {
   /* The dashboard carries its own top bar; two headers is clutter. */
   .site-header-dash { display: none; }
-  .dash-side, .dash-skeleton-side { display: none; }
+  .dash-skeleton-side { display: none; }
 
-  .dash-page {
-    padding-top: 0;
-    /* Clear the fixed tab bar (+ home indicator) so the last card,
-       its actions and Sign Out are never hidden behind it. */
-    padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
-  }
   body:has(.dash-tabbar) .site-footer {
     padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }

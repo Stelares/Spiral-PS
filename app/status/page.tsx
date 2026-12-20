@@ -2,28 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import StatusClient from "./StatusClient";
-import { DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
+import { DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
+import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Status",
-  alternates: { canonical: "https://status.spiralid.com/" },
-  openGraph: {
-    title: "Status — Spiral ID",
-    description: "Live status of Spiral ID: database, blockchain RPCs, rate limiting and the Discord bot.",
-    url: "https://status.spiralid.com/",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Status — Spiral ID",
-    description: "Live status of Spiral ID: database, blockchain RPCs, rate limiting and the Discord bot.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description:
-    "Live status of Spiral ID: database, blockchain RPCs, rate limiting and the Discord bot.",
-};
+  description: "Live status of Spiral ID: database, blockchain RPCs, rate limiting and the Discord bot.",
+  canonical: `${STATUS_URL}/`,
+  ogUrl: `${STATUS_URL}/`,
+});
 
 export default function StatusPage() {
   return (

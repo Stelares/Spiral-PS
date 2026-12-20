@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import ConnectDemo from "@/components/ConnectDemo";
+import { pageMeta } from "@/lib/page-meta";
 
 export const metadata: Metadata = {
-  title: "Spiral Connect — Demo",
-  description:
-    "Demo of Continue with Spiral ID: the real Authorization Code flow with PKCE against this site — sign in, consent, and see the verified ID-token claims. Dev/test only.",
-  alternates: { canonical: "https://www.spiralid.com/connect/demo" },
+  ...pageMeta({
+    title: "Spiral Connect — Demo",
+    description:
+      "Demo of Continue with Spiral ID: the real Authorization Code flow with PKCE against this site — sign in, consent, and see the verified ID-token claims. Dev/test only.",
+    canonical: "/connect/demo",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false, follow: false },
 };
 

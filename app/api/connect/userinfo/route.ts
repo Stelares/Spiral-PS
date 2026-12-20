@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseScopes } from "@/lib/connect";
 import { userinfoClaims, verifyAccessToken } from "@/lib/connect-server";
-import { clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_300_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   // Stage 1/2: per-IP bound on token verification attempts (JWT
   // verify is cheap, but unbounded guessing loops are not free).
-  const ipRate = await rateLimitInfo(clientKey(request, "connect-userinfo"), 300, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "connect-userinfo"), RATE_LIMIT_300_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) {

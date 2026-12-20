@@ -1,4 +1,5 @@
 import { signInTypedData } from "@/lib/auth-message";
+import { bytesToHex } from "./hex";
 
 export interface EthereumProvider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
@@ -16,12 +17,7 @@ export interface SignResult {
 }
 
 export function toHex(text: string): string {
-  return (
-    "0x" +
-    Array.from(new TextEncoder().encode(text), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("")
-  );
+  return "0x" + bytesToHex(new TextEncoder().encode(text));
 }
 
 export function errorCode(err: unknown): number | undefined {

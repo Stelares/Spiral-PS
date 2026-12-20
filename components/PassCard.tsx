@@ -3,7 +3,11 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import PassActions from "./PassActions";
 import ScoreRing from "./ScoreRing";
-import { passAssetPath, passUrl, type SpiralPass } from "@/lib/pass";
+import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
+import { formatDateShort } from "@/lib/date";
+import { passAssetPath, passUrl, SITE_URL, type SpiralPass } from "@/lib/pass";
+import { scoreToPct } from "@/lib/score";
+import { SEAL_STATE_LABELS } from "@/lib/seal-copy";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
 import { APP_URL } from "@/lib/subdomains";
 
@@ -25,7 +29,7 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
         color: { dark: "#000000", light: "#bef264" },
       }).catch(() => null)
     : null;
-  const scorePct = Math.round(pass.score * 100);
+  const scorePct = scoreToPct(pass.score);
   const isSocial = pass.method === "social";
   const verification =
     !isSocial && pass.ownerAddress
@@ -34,19 +38,17 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
   const verifiedHuman = verification?.verifiedHuman ?? (pass.demo ? pass.isVerified : false);
   const sealLabel = isSocial
     ? pass.socialSealed
-      ? "Community Verified"
-      : "In Progress"
+      ? SEAL_STATE_LABELS.communityVerified
+      : SEAL_STATE_LABELS.inProgress
     : verifiedHuman
-      ? "Verified"
+      ? "Verified" // badge only: the dashboard pill says "✓ Verified Human" instead — divergent on purpose, kept literal
       : verification?.humanCheckPassed
-        ? "Human Check Passed"
+        ? SEAL_STATE_LABELS.humanCheckPassed
         : verification?.walletLinked
-          ? "Wallet Linked"
-          : "In Progress";
-  const badgeSnippet = `<a href="${url}"><img src="https://www.spiralid.com${passAssetPath(pass)}/badge" alt="Spiral Pass" height="28"></a>`;
-  const created = pass.createdAt
-    ? new Date(pass.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })
-    : null;
+          ? SEAL_STATE_LABELS.walletLinked
+          : SEAL_STATE_LABELS.inProgress;
+  const badgeSnippet = `<a href="${url}"><img src="${SITE_URL}${passAssetPath(pass)}/badge" alt="Spiral Pass" height="28"></a>`;
+  const created = pass.createdAt ? formatDateShort(pass.createdAt) : null;
 
   return (
     <section className="card pass-card" aria-label="Spiral Pass">
@@ -64,23 +66,23 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
         <div className="pass-main-text">
           {isSocial && pass.socialSealed ? (
             <p className="pass-state">
-              <span className="check" aria-hidden="true">✓</span> Community Verified
+              <span className="check" aria-hidden="true">✓</span> {SEAL_STATE_LABELS.communityVerified}
             </p>
           ) : verifiedHuman ? (
             <p className="pass-state">
-              <span className="check" aria-hidden="true">✓</span> Verified Human
+              <span className="check" aria-hidden="true">✓</span> {SEAL_STATE_LABELS.verifiedHuman}
             </p>
           ) : verification?.humanCheckPassed ? (
-            <p className="pass-state">Human Check Passed</p>
+            <p className="pass-state">{SEAL_STATE_LABELS.humanCheckPassed}</p>
           ) : verification?.walletLinked ? (
-            <p className="pass-state">Wallet Linked</p>
+            <p className="pass-state">{SEAL_STATE_LABELS.walletLinked}</p>
           ) : (
-            <p className="pass-state unverified">Not Verified Yet</p>
+            <p className="pass-state unverified">{SEAL_STATE_LABELS.notVerified}</p>
           )}
           <p className="pass-sub">
             {isSocial
               ? "Discord account proof, without a wallet — weaker than the wallet seal, and labelled as such."
-              : "Proof of humanity, without documents or biometrics."}
+              : `Proof of humanity, ${WITHOUT_DOCS_BIOMETRICS}.`}
           </p>
           <p className="pass-url">
             <a href={url}>{url.replace("https://www.", "")}</a>

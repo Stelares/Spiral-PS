@@ -1,10 +1,16 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import ScoreRing from "@/components/ScoreRing";
+import PassMock from "@/components/PassMock";
 
+// Seal bar, in points (0-100). Mirrors lib/score.ts VERIFIED_THRESHOLD
+// (0.5 -> 50) as a literal on purpose: importing lib/score.ts from a
+// client component pulls viem into the browser bundle (~144 KB dead
+// code on first load of /, /verify, /dashboard, /explorer — proven by
+// the 2026-12-20 build; tree-shaking does not drop it). Same documented
+// mirror as lib/zk-prove.ts. If lib/score.ts ever splits its pure
+// constants out of the viem module, import from there instead.
 const THRESHOLD = 50;
 
 /**
@@ -54,34 +60,7 @@ export default function PassDemo({ qrDataUrl }: { qrDataUrl: string }) {
   return (
     <div className="demo-grid" id="pass-demo">
       <div className={`demo-card${verified ? " is-verified" : ""}`}>
-        <div className="pass-mock-top">
-          <span className="pass-mock-brand">Spiral Pass</span>
-          <span className="badge">Interactive Demo</span>
-        </div>
-        <Image
-          className={`demo-seal${verified ? " seal-breathe" : " seal-dim"}`}
-          src="/logo.png"
-          alt="Spiral ID seal"
-          width={220}
-          height={328}
-        />
-        <p className={`demo-state${verified ? " on" : ""}`} aria-live="polite">
-          <span className="check" aria-hidden="true">✓</span>{" "}
-          {verified ? "Verified Human" : "Not verified yet"}
-        </p>
-        <p className="pass-mock-handle">spiralid.com/@demo</p>
-        <div className="pass-mock-foot">
-          <ScoreRing score={score / 100} size={92} />
-          <div className="pass-mock-meta">
-            <span className="mono">0x742d…f44e</span>
-            <p>Demo wallet. No real person behind this pass.</p>
-          </div>
-        </div>
-        <div className="demo-qr">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={qrDataUrl} alt="QR code linking to the demo Spiral Pass" width={104} height={104} />
-          <p>Scan it — it opens the demo pass.</p>
-        </div>
+        <PassMock interactive score={score / 100} verified={verified} qrDataUrl={qrDataUrl} />
       </div>
 
       <div className="demo-controls">

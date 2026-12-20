@@ -1,6 +1,16 @@
 import { z } from "zod";
-import { AUDIENCE_RE, issueBasicCredential } from "@/lib/credential";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { AUDIENCE_RE, credentialEligibility, mintCredential } from "@/lib/credential";
+import {
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_30_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { getSession } from "@/lib/session";
 import { getVerificationState } from "@/lib/verification";
 
@@ -30,13 +40,21 @@ const Body = z.object({
  * check is refused outright, never minted from a stale state.
  * Linking a wallet later is optional and does not invalidate this
  * credential before its expiry.
+ *
+ * DUP-A4: minting goes through the shared mintCredential() and the
+ * eligibility rule lives in credentialEligibility() (same rule as
+ * the human level). Intentional behavior change from the
+ * unification: a revoked identity is now refused here too
+ * (403 VERIFICATION_REVOKED) — previously only `basicVerified`
+ * was checked, so a revoked identity with a fresh human check
+ * could still mint a basic credential. The state read stays
+ * session-identity-only (no wallet fallback, unlike the human
+ * route) — that difference is real.
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "basic-credential"), 30, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "basic-credential", limit: RATE_LIMIT_30_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
     if (!session.identityId) {
@@ -46,22 +64,20 @@ export async function POST(request: Request) {
         "IDENTITY_REQUIRED",
       );
     }
-    if (!(await rateLimit(`basic-credential-identity:${session.identityId}`, 20, 60_000))) {
+    if (!(await rateLimit(`basic-credential-identity:${session.identityId}`, RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     const { audience } = Body.parse((await readJson(request)) ?? {});
     const state = await getVerificationState(session.identityId).catch(() => null);
     if (!state) return fail("Could not read your verification state. Try again.", 503, "STATE_UNAVAILABLE");
-    if (!state.basicVerified || !state.humanCheckExpiresAt) {
-      return fail(
-        "Basic Verified needs a fresh human check. Take the human check on the Verify page first — it is valid for 30 days.",
-        403,
-        "BASIC_NOT_VERIFIED",
-      );
-    }
-    const issued = await issueBasicCredential({
+    const ineligible = credentialEligibility(state, "basic");
+    if (ineligible) return fail(ineligible.message, ineligible.status, ineligible.code);
+    const issued = await mintCredential({
+      level: "basic",
       identityId: session.identityId,
-      humanCheckExpiresAt: state.humanCheckExpiresAt,
+      // credentialEligibility("basic") already refused a missing
+      // human check above, so this is non-null here.
+      humanCheckExpiresAt: state.humanCheckExpiresAt!,
       audience: audience ?? "public",
     });
     return ok(issued, 201);

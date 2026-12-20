@@ -1,6 +1,7 @@
 import Link from "next/link";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton } from "@/components/PasskeyButtons";
-import { getProviderStatus } from "@/lib/oidc";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
 
 /**
  * Wallet-free verification entry point on /verify, for anonymous
@@ -29,13 +30,12 @@ import { getProviderStatus } from "@/lib/oidc";
  * Human seal. No Apple anywhere (removed entirely by Dev's order).
  */
 export default function VerifyWithoutWallet() {
-  const google = getProviderStatus("google");
   return (
     <section className="card feature-card verify-without-wallet" aria-label="Verify without a wallet with Google or passkey">
       <h3>No wallet? Verify without one.</h3>
       <p>
         Sign in with Google or a passkey, then take a quick human check —
-        no wallet, no documents, no biometrics. That earns{" "}
+        no wallet, {NO_DOCS_BIOMETRICS}. That earns{" "}
         <strong>Basic Verified</strong>: your authenticated account plus a
         passed antibot check, valid for 30 days. You can share it as a
         signed credential or through Spiral Connect, and a server can
@@ -44,15 +44,7 @@ export default function VerifyWithoutWallet() {
         wallet, 50+ points, and a wallet active 90+ days.
       </p>
       <div className="btn-row" style={{ justifyContent: "center", marginBottom: "0.8rem" }}>
-        {google.configured ? (
-          <a className="btn btn-outline auth-btn" href="/api/auth/oidc/google/start?next=/verify">
-            Continue with Google
-          </a>
-        ) : (
-          <button className="btn btn-outline auth-btn" type="button" disabled>
-            Continue with Google — not configured yet
-          </button>
-        )}
+        <GoogleSignInButton next="/verify" />
         <PasskeyLoginButton returnTo="/verify" />
       </div>
       <p className="small" style={{ textAlign: "center", marginBottom: 0 }}>

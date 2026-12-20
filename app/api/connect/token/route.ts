@@ -6,7 +6,7 @@ import {
   redeemCodeDB,
   refreshTokens,
 } from "@/lib/connect-server";
-import { clientKey, rateLimit, rateLimitInfo } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, clientKey, rateLimit, rateLimitInfo } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   // Stage 1/2: per-IP limit before any client authentication work.
   // OAuth-shaped error (this endpoint speaks RFC 6749, not the
   // {success, error} shape), with a Retry-After for backoff.
-  const ipRate = await rateLimitInfo(clientKey(request, "connect-token"), TOKEN_IP_RATE_LIMIT, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "connect-token"), TOKEN_IP_RATE_LIMIT, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) {
     const retryAfter = Math.max(1, Math.ceil((ipRate.resetAt - Date.now()) / 1000));
     const res = oauthError("invalid_request", "Too many requests", 429);
@@ -98,7 +98,7 @@ export async function POST(request: Request) {
   }
   // Stage 1/2: per-client bound as well, so one bad client cannot
   // burn the shared per-IP budget for everyone behind the same NAT.
-  if (!(await rateLimit(`connect-token-client:${clientId}`, TOKEN_CLIENT_RATE_LIMIT, 60_000))) {
+  if (!(await rateLimit(`connect-token-client:${clientId}`, TOKEN_CLIENT_RATE_LIMIT, RATE_LIMIT_WINDOW_1M_MS))) {
     return oauthError("invalid_client", "Too many requests for this client", 429, true);
   }
   const client = await authenticateClient({ clientId, secret: clientSecret }).catch(() => null);

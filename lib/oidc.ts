@@ -1,6 +1,7 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { ensureSchema, getDb } from "./db";
+import { sha256Hex } from "./crypto";
 import {
   createIdentity,
   findIdentityByLinkedAccount,
@@ -10,6 +11,7 @@ import {
   IdentityError,
   type IdentityProvider,
 } from "./auth-identity";
+import { SITE_URL } from "./pass";
 
 /**
  * Spiral ID — Google OIDC sign-in (functional auth, slice D).
@@ -275,7 +277,7 @@ export function providerSubjectHash(iss: string, sub: string): string {
 
 /** Email is stored only as a SHA-256 hash, for the collision notice. */
 export function hashEmail(email: string): string {
-  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+  return sha256Hex(email.trim().toLowerCase());
 }
 
 /** Masked display only, e.g. "d•••@•••.com". Never the raw email. */
@@ -359,6 +361,40 @@ export function sanitizeNext(value: string | null | undefined): string | undefin
   if (value.includes("\\")) return undefined;
   if (value.startsWith("/api/")) return undefined;
   return value;
+}
+
+/**
+ * Spiral Connect authorize URLs (U6): the only query params a
+ * `next`/`return` value may carry when it points at
+ * /api/connect/authorize. Was duplicated as CONNECT_RETURN_PARAM_KEYS
+ * in app/verify/page.tsx and RETURN_PARAM_KEYS in
+ * app/auth/sign-in/page.tsx — the same 8 keys and the same check.
+ * (`sanitizeNext` above is a different allowlist: same-origin
+ * relative paths in general. This one is specifically the
+ * authorize-URL param set.)
+ */
+export const CONNECT_RETURN_PARAM_KEYS: ReadonlySet<string> = new Set([
+  "response_type",
+  "client_id",
+  "redirect_uri",
+  "scope",
+  "state",
+  "nonce",
+  "code_challenge",
+  "code_challenge_method",
+]);
+
+/** True when `value` is a same-origin /api/connect/authorize URL carrying only known params. */
+export function isSafeConnectReturn(value: string | null | undefined): value is string {
+  if (!value) return false;
+  try {
+    const url = new URL(value, SITE_URL);
+    if (url.pathname !== "/api/connect/authorize") return false;
+    if (!url.searchParams.has("client_id") || !url.searchParams.has("redirect_uri")) return false;
+    return [...url.searchParams.keys()].every((key) => CONNECT_RETURN_PARAM_KEYS.has(key));
+  } catch {
+    return false;
+  }
 }
 
 // --- Identity resolution ----------------------------------------------------

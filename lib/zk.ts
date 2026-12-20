@@ -3,13 +3,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Scalar, getCurveFromName, utils } from "ffjavascript";
 import { buildPoseidon } from "circomlibjs";
+import { sha256Hex } from "./crypto";
 
-/** Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100). */
-export function scoreBandIndex(score: number): 0 | 1 | 2 {
-  if (score >= 0.75) return 2;
-  if (score >= 0.5) return 1;
-  return 0;
-}
+/**
+ * Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100).
+ * Canonical implementation lives in lib/score.ts (DUP-A2: the 0.5 /
+ * 0.75 edges are the Verified Human thresholds); re-exported here so
+ * existing importers (app/api/zk/commitment/route.ts) keep working.
+ */
+export { scoreBandIndex } from "./score";
 
 /** bn128 scalar field prime. */
 export const FIELD_PRIME = BigInt(
@@ -290,9 +292,11 @@ export async function verifyZkProof(proof: unknown, publicSignals: unknown): Pro
 }
 
 export function nullifierHash(nullifier: string): string {
-  return createHash("sha256").update(`spiral-id-zk-nullifier-v1\n${nullifier}`, "utf8").digest("hex");
+  // Prefix uses "\n", not ":", so sha256Hex (not sha256Scoped) here.
+  return sha256Hex(`spiral-id-zk-nullifier-v1\n${nullifier}`);
 }
 
 export function passHash(passId: string): string {
-  return createHash("sha256").update(`spiral-id-zk-pass-v1\n${passId}`, "utf8").digest("hex");
+  // Prefix uses "\n", not ":", so sha256Hex (not sha256Scoped) here.
+  return sha256Hex(`spiral-id-zk-pass-v1\n${passId}`);
 }

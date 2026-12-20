@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
+import { sha256Scoped } from "./crypto";
 
 /**
  * Abuse controls for the no-wallet (social) path — and an honest note
@@ -70,7 +70,7 @@ export function clientIp(request: Request): string {
 }
 
 function hashValue(scope: string, value: string): string {
-  return createHash("sha256").update(`${scope}:${value}`).digest("hex");
+  return sha256Scoped(scope, value);
 }
 
 /** A fingerprint is only accepted as a 64-hex SHA-256. Anything else
@@ -283,7 +283,7 @@ export async function recordAbuseStrike(
  */
 export function logAbuse(kind: string, request: Request, detail?: string): void {
   const ip = clientIp(request);
-  const ipHash = createHash("sha256").update(`abuse-log:${ip}`).digest("hex").slice(0, 16);
+  const ipHash = sha256Scoped("abuse-log", ip).slice(0, 16);
   console.warn(
     JSON.stringify({
       event: "abuse",

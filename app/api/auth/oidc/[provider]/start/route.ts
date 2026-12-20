@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clientKey, fail, rateLimit } from "@/lib/http";
+import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, rateLimit } from "@/lib/http";
 import {
   buildAuthorizeUrl,
   discoverProvider,
@@ -38,7 +38,7 @@ export async function GET(
       { status: 501 },
     );
   }
-  if (!(await rateLimit(clientKey(request, `oidc-start:${provider}`), 20, 60_000))) {
+  if (!(await rateLimit(clientKey(request, `oidc-start:${provider}`), RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
     return fail("Too many requests", 429, "RATE_LIMITED");
   }
   const url = new URL(request.url);

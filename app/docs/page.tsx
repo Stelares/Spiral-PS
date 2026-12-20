@@ -1,27 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DevTabs from "@/components/DevTabs";
-import { APP_URL } from "@/lib/subdomains";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { APP_URL, DOCS_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Documentation",
-  alternates: { canonical: "https://docs.spiralid.com/" },
-  openGraph: {
-    title: "Documentation — Spiral ID",
-    description: "Spiral ID developer documentation: add proof of humanity and the Verified Human seal to your product with a simple API.",
-    url: "https://docs.spiralid.com/",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Documentation — Spiral ID",
-    description: "Spiral ID developer documentation: add proof of humanity and the Verified Human seal to your product with a simple API.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
   description: "Spiral ID developer documentation: add proof of humanity and the Verified Human seal to your product with a simple API.",
-};
+  canonical: `${DOCS_URL}/`,
+  ogUrl: `${DOCS_URL}/`,
+});
 
 const VERIFY_PASS = `curl https://api.spiralid.com/api/verify/YOUR_SHORT_CODE
 
@@ -91,8 +80,7 @@ export default function DocsPage() {
         <h1>Build with <span className="accent">Spiral ID.</span></h1>
         <p className="lead">
           Add proof of humanity to your
-          product — let real people prove they&apos;re human, no documents, no
-          biometrics.
+          product — let real people prove they&apos;re human, {NO_DOCS_BIOMETRICS}.
         </p>
         <div className="btn-row">
           <a className="btn btn-primary" href="#quick-start">Quick Start</a>
@@ -224,7 +212,7 @@ export default function DocsPage() {
             <p>
               The humanity score (0–100 points, exposed as 0–1) is computed on
               our server from a wallet&apos;s real on-chain activity, read
-              from public blockchain endpoints — no documents, no biometrics,
+              from public blockchain endpoints — {NO_DOCS_BIOMETRICS},
               and the client never supplies a score.
             </p>
             <ul>

@@ -3,17 +3,20 @@ import Image from "next/image";
 import Link from "next/link";
 import QRCode from "qrcode";
 import HeroPass from "@/components/HeroPass";
+import FaqSection from "@/components/FaqSection";
 import dynamic from "next/dynamic";
 
 // Interactive demo sits below the fold: split it out of the initial
 // home bundle (SSR HTML is unchanged).
 const PassDemo = dynamic(() => import("@/components/PassDemo"));
 import Reveal from "@/components/Reveal";
+import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { SITE_URL } from "@/lib/pass";
 import { APP_URL, DOCS_URL } from "@/lib/subdomains";
 import { getSession } from "@/lib/session";
 
 export const metadata: Metadata = {
-  alternates: { canonical: "https://www.spiralid.com" },
+  alternates: { canonical: SITE_URL },
 };
 
 const STEPS = [
@@ -82,8 +85,8 @@ export default async function HomePage() {
             <p className="lead">
               AI made fake people free. Spiral ID makes them{" "}
               <strong>expensive</strong>: one signature, your real on-chain
-              history, a seal you carry anywhere. No documents, no
-              biometrics, nothing personal to leak.
+              history, a seal you carry anywhere. {NO_DOCS_BIOMETRICS_CAP},
+              nothing personal to leak.
             </p>
             <div className="hero-ctas">
               {loggedIn ? (
@@ -161,7 +164,7 @@ export default async function HomePage() {
                 <span className="eyebrow">For Communities &amp; Platforms</span>
                 <h2>Keep the bots out. Let the humans in.</h2>
                 <p>
-                  No documents, no biometrics. One API call,
+                  {NO_DOCS_BIOMETRICS_CAP}. One API call,
                   one boolean: is a verified human on the other side?
                 </p>
                 <p className="home-strip-code mono">
@@ -183,14 +186,7 @@ export default async function HomePage() {
           <div>
             <span className="eyebrow">FAQ</span>
             <h2>Questions, answered</h2>
-            <div className="faq home-faq">
-              {FAQ.map((item) => (
-                <details key={item.q}>
-                  <summary>{item.q}</summary>
-                  <p>{item.a}</p>
-                </details>
-              ))}
-            </div>
+            <FaqSection items={FAQ} />
           </div>
           <div className="home-final-cta">
             <h2>Be expensive to fake.</h2>

@@ -1,6 +1,7 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
-import { decryptField, encryptField } from "./crypto";
+import { decryptField, encryptField, sha256Hex } from "./crypto";
+import { normalizeAddress } from "./address";
 
 /**
  * Spiral ID — identity model (functional auth, slice A).
@@ -115,7 +116,7 @@ export async function ensureIdentitySchema(): Promise<ReturnType<typeof getDb>> 
 
 /** SHA-256 of the normalized provider subject. The only subject value ever stored. */
 export function hashSubject(subject: string): string {
-  return createHash("sha256").update(subject.trim().toLowerCase()).digest("hex");
+  return sha256Hex(subject.trim().toLowerCase());
 }
 
 /** Recovery-code helpers (pure). Codes are shown once; only hashes are stored. */
@@ -124,7 +125,7 @@ export function normalizeRecoveryCode(code: string): string {
 }
 
 export function hashRecoveryCode(code: string): string {
-  return createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");
+  return sha256Hex(normalizeRecoveryCode(code));
 }
 
 /** One printable recovery code: 4 groups of 4 hex chars (e.g. "a3f9-41bc-88d2-0e71"). */
@@ -468,12 +469,9 @@ export async function hasRecoveryCodes(identityId: string): Promise<boolean> {
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
-/** Constant-time hash comparison helper (recovery-code path uses a DB lookup; kept for callers). */
-export function hashesEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ba.length === bb.length && timingSafeEqual(ba, bb);
-}
+// Constant-time comparison lives in lib/crypto.ts (M3); re-exported
+// here so existing importers keep working.
+export { hashesEqual } from "./crypto";
 
 // --- Identity wallet-link nonces -------------------------------------------
 // One-time nonces for linking a wallet to an already-authenticated
@@ -496,7 +494,7 @@ export async function issueIdentityNonce(
   await db.query(
     `INSERT INTO v2_identity_nonces (id, identity_id, address, nonce)
      VALUES ($1, $2, $3, $4)`,
-    [nonceId, identityId, address.toLowerCase(), encryptField(nonce)],
+    [nonceId, identityId, normalizeAddress(address), encryptField(nonce)],
   );
   return { nonce, nonceId };
 }
@@ -516,7 +514,7 @@ export async function consumeIdentityNonce(
   const { rows } = await db.query<{ id: string; nonce: string; created_at: Date }>(
     `SELECT id, nonce, created_at FROM v2_identity_nonces
      WHERE identity_id = $1 AND address = $2 ORDER BY created_at DESC LIMIT 1`,
-    [identityId, address.toLowerCase()],
+    [identityId, normalizeAddress(address)],
   );
   const row = rows[0];
   if (!row) return null;

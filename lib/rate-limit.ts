@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { getDb } from "./db";
+import { sha256Hex } from "./crypto";
 
 /**
  * Shared rate limiting across serverless instances.
@@ -21,8 +21,28 @@ export interface RateLimitInfo {
   resetAt: number;
 }
 
+/**
+ * Named rate-limit constants (DUP-R2). The per-minute literals
+ * `20, 60_000` / `10, 60_000` / `120, 60_000` used to be copied
+ * into every route; the numbers below ARE those literals, named so
+ * a limit change is one edit and a route's budget is readable.
+ * Values are preserved exactly — changing a number here changes
+ * that route's live budget, so do it deliberately.
+ */
+export const RATE_LIMIT_WINDOW_1M_MS = 60_000;
+export const RATE_LIMIT_WINDOW_1H_MS = 60 * 60_000;
+export const RATE_LIMIT_WINDOW_1D_MS = 24 * 60 * 60_000;
+/** Requests per minute. */
+export const RATE_LIMIT_5_PER_MIN = 5;
+export const RATE_LIMIT_10_PER_MIN = 10;
+export const RATE_LIMIT_20_PER_MIN = 20;
+export const RATE_LIMIT_30_PER_MIN = 30;
+export const RATE_LIMIT_60_PER_MIN = 60;
+export const RATE_LIMIT_120_PER_MIN = 120;
+export const RATE_LIMIT_300_PER_MIN = 300;
+
 function bucketId(key: string, windowStart: number): string {
-  return createHash("sha256").update(`${key}:${windowStart}`).digest("hex");
+  return sha256Hex(`${key}:${windowStart}`);
 }
 
 // --- per-instance memory (last resort) ------------------------------------

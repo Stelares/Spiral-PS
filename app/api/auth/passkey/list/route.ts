@@ -1,13 +1,13 @@
 import { ensurePasskeySchema, hasDatabase, listPasskeys, PasskeyError } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_120_PER_MIN, clientKey, fail, handleError, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   // Stage 2: generous per-IP bound on a session-gated read.
-  const ipRate = await rateLimitInfo(clientKey(request, "auth-passkey-list"), 120, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "auth-passkey-list"), RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   try {
     const session = await getSession();

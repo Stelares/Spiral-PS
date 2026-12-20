@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import {
-  clientKey,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1D_MS,
+  RATE_LIMIT_WINDOW_1H_MS,
   fail,
+  guardedRoute,
   handleError,
   ok,
   rateLimit,
   readJson,
-  sameOrigin,
 } from "@/lib/http";
 import { getSession } from "@/lib/session";
 import {
@@ -85,10 +87,8 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "human-check"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "human-check", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     const session = await getSession().catch(() => null);
     if (!session?.identityId) {
       return fail(
@@ -105,15 +105,15 @@ export async function POST(request: Request) {
         "HUMAN_CHECK_UNAVAILABLE",
       );
     }
-    if (!(await rateLimit(`human-check-identity-hour:${identityId}`, HUMAN_CHECK_IDENTITY_HOUR_LIMIT, 60 * 60_000))) {
+    if (!(await rateLimit(`human-check-identity-hour:${identityId}`, HUMAN_CHECK_IDENTITY_HOUR_LIMIT, RATE_LIMIT_WINDOW_1H_MS))) {
       return fail("Too many human-check attempts this hour. Try again later.", 429, "RATE_LIMITED");
     }
-    if (!(await rateLimit(`human-check-identity-day:${identityId}`, HUMAN_CHECK_IDENTITY_DAY_LIMIT, 24 * 60 * 60_000))) {
+    if (!(await rateLimit(`human-check-identity-day:${identityId}`, HUMAN_CHECK_IDENTITY_DAY_LIMIT, RATE_LIMIT_WINDOW_1D_MS))) {
       return fail("Too many human-check attempts today. Try again tomorrow.", 429, "RATE_LIMITED");
     }
     const { turnstileToken, nonce, fingerprint } = bodySchema.parse(await readJson(request));
     const fp = validFingerprint(fingerprint);
-    if (fp && !(await rateLimit(`human-check-fp-hour:${fp}`, HUMAN_CHECK_IDENTITY_HOUR_LIMIT, 60 * 60_000))) {
+    if (fp && !(await rateLimit(`human-check-fp-hour:${fp}`, HUMAN_CHECK_IDENTITY_HOUR_LIMIT, RATE_LIMIT_WINDOW_1H_MS))) {
       return fail("Too many human-check attempts from this browser in the last hour.", 429, "RATE_LIMITED");
     }
     const db = getDb();

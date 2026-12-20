@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardIpLimit, guardOrigin, handleError, ok, readJson } from "@/lib/http";
 import { isPlanId, type PlanId } from "@/lib/plans";
 import {
   GUILD_CHECKOUT_TOKEN_TTL_MS,
@@ -48,16 +48,17 @@ const guildCheckSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) {
-      return fail("Invalid origin", 403, "INVALID_ORIGIN");
-    }
+    // Same origin contract as stripe/claim ("Invalid origin" /
+    // INVALID_ORIGIN); the IP limit runs after the body is parsed
+    // and the plan is checked as a paid plan.
+    const origin = guardOrigin(request, { originMessage: "Invalid origin", originCode: "INVALID_ORIGIN" });
+    if (origin) return origin;
     const body = guildCheckSchema.parse(await readJson(request));
     if (!isPlanId(body.plan) || body.plan === "free") {
       return fail("Choose a paid plan first", 400, "NOT_A_PAID_PLAN");
     }
-    if (!(await rateLimit(clientKey(request, "stripe-guild-check"), GUILD_CHECK_IP_RATE_LIMIT, 60_000))) {
-      return fail("Too many attempts", 429, "RATE_LIMITED");
-    }
+    const limited = await guardIpLimit(request, "stripe-guild-check", GUILD_CHECK_IP_RATE_LIMIT, { limitMessage: "Too many attempts" });
+    if (limited) return limited;
     const plan = body.plan as Exclude<PlanId, "free">;
     const link = stripePaymentLink(plan);
     if (!link) {

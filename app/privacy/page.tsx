@@ -1,24 +1,14 @@
 import type { Metadata } from "next";
+import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMeta({
   title: "Privacy Policy",
-  alternates: { canonical: "https://www.spiralid.com/privacy" },
-  openGraph: {
-    title: "Privacy Policy — Spiral ID",
-    description: "How Spiral ID handles your data: proof of humanity without documents or biometrics.",
-    url: "https://www.spiralid.com/privacy",
-    siteName: "Spiral ID",
-    type: "website",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You\'re Human" }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Privacy Policy — Spiral ID",
-    description: "How Spiral ID handles your data: proof of humanity without documents or biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
-  },
-  description: "How Spiral ID handles your data: proof of humanity without documents or biometrics.",
-};
+  description: `How Spiral ID handles your data: proof of humanity ${WITHOUT_DOCS_BIOMETRICS}.`,
+  canonical: "/privacy",
+  ogUrl: `${SITE_URL}/privacy`,
+});
 
 export default function PrivacyPage() {
   return (
@@ -27,8 +17,7 @@ export default function PrivacyPage() {
       <h1>Privacy Policy</h1>
       <p className="updated">Last updated: December 15, 2026</p>
       <p>
-        Spiral ID lets you prove you&apos;re human without documents or
-        biometrics. This policy explains, in plain language, the small amount
+        Spiral ID lets you prove you&apos;re human {WITHOUT_DOCS_BIOMETRICS}. This policy explains, in plain language, the small amount
         of data we do handle, why, and the choices you have. For privacy
         questions or requests, contact{" "}
         <a href="mailto:privacy@spiralid.com">privacy@spiralid.com</a>.

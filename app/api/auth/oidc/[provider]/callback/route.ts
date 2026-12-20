@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { clientKey, fail, rateLimit } from "@/lib/http";
+import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, rateLimit } from "@/lib/http";
 import {
   createIdentity,
   findIdentityByLinkedAccount,
@@ -81,7 +81,7 @@ async function handleCallback(
       { status: 501 },
     );
   }
-  if (!(await rateLimit(clientKey(request, `oidc-callback:${provider}`), 20, 60_000))) {
+  if (!(await rateLimit(clientKey(request, `oidc-callback:${provider}`), RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
     return signInWithError("rate_limited");
   }
 

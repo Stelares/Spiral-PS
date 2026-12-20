@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import Footer from "@/components/Footer";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
-import { maskAddress } from "@/lib/pass";
+import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { pageMeta } from "@/lib/page-meta";
+import { maskAddress, SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import "./globals.css";
 import "./globals-part2.css";
@@ -15,9 +17,15 @@ import "./pricing.css";
 import "./auth.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.spiralid.com"),
+  ...pageMeta({
+    title: "Spiral ID — Prove You're Human",
+    description: "Prove you're human in the age of AI. Proof of humanity without documents, biometrics, or personal data — and a Spiral Pass seal you can share anywhere.",
+    ogTitle: "Spiral ID — Prove You're Human",
+    ogDescription: `Proof of humanity in the age of AI — ${NO_DOCS_BIOMETRICS}.`,
+    ogUrl: SITE_URL,
+  }),
+  metadataBase: new URL(SITE_URL),
   title: { default: "Spiral ID — Prove You're Human", template: "%s — Spiral ID" },
-  description: "Prove you're human in the age of AI. Proof of humanity without documents, biometrics, or personal data — and a Spiral Pass seal you can share anywhere.",
   // iOS home-screen app: standalone, black status bar over the black UI.
   appleWebApp: {
     capable: true,
@@ -36,20 +44,6 @@ export const metadata: Metadata = {
       { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-  },
-  openGraph: {
-    title: "Spiral ID — Prove You're Human",
-    description: "Proof of humanity in the age of AI — no documents, no biometrics.",
-    url: "https://www.spiralid.com",
-    siteName: "Spiral ID",
-    images: [{ url: "https://www.spiralid.com/og.png?v=2", width: 1200, height: 630, alt: "Spiral ID logo — Prove You're Human" }],
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Spiral ID — Prove You're Human",
-    description: "Proof of humanity in the age of AI — no documents, no biometrics.",
-    images: ["https://www.spiralid.com/og.png?v=2"],
   },
 };
 

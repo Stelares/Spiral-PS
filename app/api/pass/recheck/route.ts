@@ -1,5 +1,14 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimit, sameOrigin } from "@/lib/http";
+import {
+  RATE_LIMIT_10_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+} from "@/lib/http";
 import { humanityScore } from "@/lib/score";
 import { getSession } from "@/lib/session";
 import { passNeedsRevalidation } from "@/lib/pass";
@@ -23,13 +32,11 @@ export const maxDuration = 30;
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "score-recheck"), 20, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "score-recheck", limit: RATE_LIMIT_20_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
-    if (!(await rateLimit(`score-recheck-address:${session.address}`, 10, 60_000))) {
+    if (!(await rateLimit(`score-recheck-address:${session.address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     }
     const db = getDb();

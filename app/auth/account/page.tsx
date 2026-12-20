@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import AccountClient from "@/components/AccountClient";
 import { hasRecoveryCodes, listLinkedAccounts } from "@/lib/auth-identity";
 import { getProviderStatus } from "@/lib/oidc";
+import { pageMeta } from "@/lib/page-meta";
 import { maskAddress } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 
@@ -10,9 +11,13 @@ export const metadata: Metadata = {
   // The root layout template appends " — Spiral ID": a title that
   // already ends with it renders "Account — Spiral ID — Spiral ID"
   // in the tab (same bug as /auth/sign-in, mobile review 2026-12-19).
-  title: "Account",
-  description: "Your Spiral ID account: linked sign-in methods, recovery codes, and sign-out.",
-  alternates: { canonical: "https://www.spiralid.com/auth/account" },
+  ...pageMeta({
+    title: "Account",
+    description: "Your Spiral ID account: linked sign-in methods, recovery codes, and sign-out.",
+    canonical: "/auth/account",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false, follow: false },
 };
 

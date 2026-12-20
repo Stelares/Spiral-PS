@@ -4,7 +4,7 @@ import {
   authenticateApiKey,
   presentedApiKey,
 } from "@/lib/api-keys";
-import { clientKey, fail, hasApiKey, ok, rateLimit, rateLimitHeaders, rateLimitInfo } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, hasApiKey, ok, rateLimit, rateLimitHeaders, rateLimitInfo } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { getDb } from "@/lib/db";
 import { getPass, passUrl } from "@/lib/pass";
@@ -64,7 +64,7 @@ export async function GET(request: Request, { params }: Props) {
     // Guessing a 256-bit key is infeasible at any such bound; the
     // real protection is key entropy + the per-key limit + the
     // abuse-strike escalation on repeated bad keys below.
-    if (!(await rateLimit(clientKey(request, "public-verify-auth"), API_KEY_RATE_LIMIT, 60_000))) {
+    if (!(await rateLimit(clientKey(request, "public-verify-auth"), API_KEY_RATE_LIMIT, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     if (hasApiKey(request)) {
@@ -81,13 +81,13 @@ export async function GET(request: Request, { params }: Props) {
         return fail("Invalid or revoked API key", 401, "INVALID_API_KEY");
       }
       authenticated = true;
-      if (!(await rateLimit(`public-verify-key:${keyId}`, API_KEY_RATE_LIMIT, 60_000))) {
+      if (!(await rateLimit(`public-verify-key:${keyId}`, API_KEY_RATE_LIMIT, RATE_LIMIT_WINDOW_1M_MS))) {
         return fail("Too many requests for this API key", 429, "RATE_LIMITED");
       }
     }
   }
   const ipLimit = authenticated ? API_KEY_RATE_LIMIT : PUBLIC_RATE_LIMIT;
-  const ipRate = await rateLimitInfo(clientKey(request, "public-verify"), ipLimit, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "public-verify"), ipLimit, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) {
     return fail("Too many requests", 429, "RATE_LIMITED", rateLimitHeaders(ipRate));
   }

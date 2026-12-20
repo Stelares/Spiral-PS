@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMeta } from "@/lib/page-meta";
 
 export const metadata: Metadata = {
-  title: "Checkout cancelled",
-  description: "Your Spiral ID checkout was cancelled — nothing was charged.",
+  ...pageMeta({
+    title: "Checkout cancelled",
+    description: "Your Spiral ID checkout was cancelled — nothing was charged.",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false, follow: false },
 };
 

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { Pool } from "pg";
+import { sha256Scoped } from "./crypto";
 
 /**
  * Spiral Shield — configurable eligibility rules engine (PURE).
@@ -340,7 +340,7 @@ export const SHIELD_AUDIT_VERSION = "shield-audit-v1" as const;
 /** Scoped applicant hash for the audit log: stable per (guild,
  *  user), unlinkable across guilds, never the raw Discord id. */
 export function shieldApplicantHash(guildId: string, userId: string): string {
-  return createHash("sha256").update(`shield-applicant-v1:${guildId}:${userId}`).digest("hex");
+  return sha256Scoped("shield-applicant-v1", `${guildId}:${userId}`);
 }
 
 /**

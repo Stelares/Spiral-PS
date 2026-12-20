@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ensurePasskeySchema, hasDatabase, PasskeyError, verifyRegistration } from "@/lib/passkey";
-import { getDb } from "@/lib/db";
+import { ensurePasskeyDbReady, passkeyRegistrationBodySchema } from "@/lib/passkey-routes";
+import { PasskeyError, verifyRegistration } from "@/lib/passkey";
 import {
   IdentityError,
   generateRecoveryCodes,
@@ -9,25 +9,12 @@ import {
   linkAccount,
 } from "@/lib/auth-identity";
 import { createIdentitySession, isSessionConfigured } from "@/lib/session";
-import { fail, handleError, ok, rateLimit, clientKey, readJson, sameOrigin } from "@/lib/http";
+import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
-const responseSchema = z.object({
-  id: z.string().min(1),
-  rawId: z.string().min(1),
-  type: z.string(),
-  response: z.object({
-    clientDataJSON: z.string().min(1),
-    attestationObject: z.string().min(1),
-    transports: z.array(z.string()).optional(),
-  }),
-});
-
-const bodySchema = z.object({
+const bodySchema = passkeyRegistrationBodySchema.extend({
   identityId: z.string().min(1).max(128),
-  challenge: z.string().min(1),
-  response: responseSchema,
 });
 
 /**
@@ -41,18 +28,22 @@ const bodySchema = z.object({
  * there is nothing to merge with. The passkey never proves humanity
  * — no seal is granted, and the session carries no verification
  * claim (verification is read fresh from the DB, see lib/session.ts).
+ *
+ * DUP-R3: the registration body schema and the ensure-schema
+ * preamble are shared with register (lib/passkey-routes.ts). The
+ * flow stays different: no session here — the passkey is linked,
+ * the session is minted and recovery codes are returned. Error
+ * mapping also stays different (every PasskeyError → 400 here,
+ * vs CREDENTIAL_TAKEN → 409 in register) — contract difference,
+ * pending a decision.
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "passkey-signup"), 10, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "passkey-signup", limit: RATE_LIMIT_10_PER_MIN });
+    if (guard) return guard;
     if (!isSessionConfigured()) return fail("Session not configured", 503, "NOT_CONFIGURED");
     const { identityId, challenge, response } = bodySchema.parse(await readJson(request));
-    if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
-    const db = getDb();
-    if (db) await ensurePasskeySchema(db).catch(() => null);
+    if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const identity = await getIdentityById(identityId);
     if (!identity) return fail("Account creation did not start here", 400, "IDENTITY_NOT_FOUND");
     const { credentialId } = await verifyRegistration(

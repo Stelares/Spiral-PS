@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_60_PER_MIN, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
 import { rateLimitStore, rateLimitStoreHealthy } from "@/lib/rate-limit";
 import { rpcHealthy } from "@/lib/score";
 
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  * 60/min is far above any legitimate prober.
  */
 export async function GET(request: Request) {
-  const ipRate = await rateLimitInfo(clientKey(request, "health"), 60, 60_000);
+  const ipRate = await rateLimitInfo(clientKey(request, "health"), RATE_LIMIT_60_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const started = Date.now();
 

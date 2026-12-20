@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { isPlanId, setGuildPlan } from "@/lib/plans";
 import { CAMPAIGN_DURATION_DAYS, tryClaimOrder } from "@/lib/stripe";
 
@@ -43,14 +43,16 @@ const claimSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) {
-      return fail("Invalid origin", 403, "INVALID_ORIGIN");
-    }
+    // The origin contract differs here ("Invalid origin" /
+    // INVALID_ORIGIN, not the standard CSRF_REJECTED) and the IP
+    // limit runs after the body is parsed — guardOrigin +
+    // guardIpLimit keep both, in the same order.
+    const origin = guardOrigin(request, { originMessage: "Invalid origin", originCode: "INVALID_ORIGIN" });
+    if (origin) return origin;
     const body = claimSchema.parse(await readJson(request));
-    if (!(await rateLimit(clientKey(request, "stripe-claim"), CLAIM_IP_RATE_LIMIT, 60_000))) {
-      return fail("Too many claim attempts", 429, "RATE_LIMITED");
-    }
-    if (!(await rateLimit(`stripe-claim-session:${body.session_id}`, CLAIM_SESSION_RATE_LIMIT, 60_000))) {
+    const limited = await guardIpLimit(request, "stripe-claim", CLAIM_IP_RATE_LIMIT, { limitMessage: "Too many claim attempts" });
+    if (limited) return limited;
+    if (!(await rateLimit(`stripe-claim-session:${body.session_id}`, CLAIM_SESSION_RATE_LIMIT, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many claim attempts for this checkout", 429, "RATE_LIMITED");
     }
     const db = getDb();

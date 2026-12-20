@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton, PasskeySignupButton } from "@/components/PasskeyButtons";
-import { getProviderStatus } from "@/lib/oidc";
+import { NOT_PROOF_OF_HUMAN, NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { isSafeConnectReturn } from "@/lib/oidc";
+import { pageMeta } from "@/lib/page-meta";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
@@ -10,10 +13,14 @@ export const metadata: Metadata = {
   // The root layout template appends " — Spiral ID": a title that
   // already ends with it renders "Sign In — Spiral ID — Spiral ID"
   // in the tab (mobile review 2026-12-19).
-  title: "Sign In",
-  description:
-    "Sign in to Spiral ID with your wallet, Google, or a passkey. Signing in with Google creates a Spiral identity — it does not prove you are human.",
-  alternates: { canonical: "https://www.spiralid.com/auth/sign-in" },
+  ...pageMeta({
+    title: "Sign In",
+    description:
+      "Sign in to Spiral ID with your wallet, Google, or a passkey. Signing in with Google creates a Spiral identity — it does not prove you are human.",
+    canonical: "/auth/sign-in",
+    openGraph: false,
+    twitter: false,
+  }),
   robots: { index: false, follow: false },
 };
 
@@ -35,29 +42,6 @@ export const metadata: Metadata = {
  *   gets the sign-in page (wallet / Google / passkey).
  * - `error` (from an OIDC callback failure) shows a plain message.
  */
-const RETURN_PARAM_KEYS = new Set([
-  "response_type",
-  "client_id",
-  "redirect_uri",
-  "scope",
-  "state",
-  "nonce",
-  "code_challenge",
-  "code_challenge_method",
-]);
-
-function isSafeConnectReturn(value: string | null | undefined): value is string {
-  if (!value) return false;
-  try {
-    const url = new URL(value, "https://www.spiralid.com");
-    if (url.pathname !== "/api/connect/authorize") return false;
-    if (!url.searchParams.has("client_id") || !url.searchParams.has("redirect_uri")) return false;
-    return [...url.searchParams.keys()].every((key) => RETURN_PARAM_KEYS.has(key));
-  } catch {
-    return false;
-  }
-}
-
 const ERROR_MESSAGES: Record<string, string> = {
   state_mismatch: "That sign-in attempt expired or did not start here. Please try again.",
   provider_error: "The provider did not complete the sign-in. Please try again.",
@@ -98,7 +82,6 @@ export default async function SignInPage({
   if (session) redirect("/dashboard");
   if (safeReturn) redirect(`/verify?next=${encodeURIComponent(safeReturn)}`);
 
-  const google = getProviderStatus("google");
   const errorMessage = error ? ERROR_MESSAGES[error] ?? "Sign-in failed. Please try again." : null;
 
   return (
@@ -134,11 +117,8 @@ export default async function SignInPage({
               <PasskeySignupButton returnTo={dashboardReturn ?? undefined} />
               <p className="auth-method-note">
                 A passkey lives on this device — face, fingerprint or PIN.
-                No wallet, no email. It does NOT prove you are human —
-                Verified Human needs a linked wallet with on-chain
-                history, a fresh human check, and a wallet active 90+
-                days. You will get one-time recovery codes to keep
-                somewhere safe.
+                No wallet, no email. {NOT_PROOF_OF_HUMAN} You will get
+                one-time recovery codes to keep somewhere safe.
               </p>
             </>
           ) : null}
@@ -152,28 +132,15 @@ export default async function SignInPage({
             Verified Human seal, which also needs a fresh human check.
           </p>
 
-          {google.configured ? (
-            <a className="btn btn-outline auth-btn" href="/api/auth/oidc/google/start">
-              Continue with Google
-            </a>
-          ) : (
-            <button className="btn btn-outline auth-btn" type="button" disabled>
-              Continue with Google — not configured yet
-            </button>
-          )}
+          <GoogleSignInButton />
           <p className="auth-method-note">
-            Signing in with Google creates a Spiral identity. It
-            does NOT prove you are human — Verified Human needs a linked
-            wallet with on-chain history, a fresh human check, and a
-            wallet active 90+ days.
+            Signing in with Google creates a Spiral identity.{" "}
+            {NOT_PROOF_OF_HUMAN}
           </p>
 
           <PasskeyLoginButton returnTo={dashboardReturn ?? undefined} />
           <p className="auth-method-note">
-            A passkey signs you in on this device. It does NOT prove you
-            are human — Verified Human needs a linked wallet with
-            on-chain history, a fresh human check, and a wallet active
-            90+ days.
+            A passkey signs you in on this device. {NOT_PROOF_OF_HUMAN}
           </p>
         </div>
 
@@ -195,7 +162,7 @@ export default async function SignInPage({
           <>
             New here? <Link href="/sign-in?mode=create">Create your account</Link> with a
             passkey — no wallet needed. Or <Link href="/verify">get verified</Link> — one
-            signature, no documents, no biometrics.
+            signature, {NO_DOCS_BIOMETRICS}.
           </>
         )}
       </p>

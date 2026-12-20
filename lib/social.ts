@@ -1,4 +1,5 @@
 import { ensureSchema, getDb } from "./db";
+import { bytesToHex } from "./hex";
 
 /**
  * Verification WITHOUT a wallet — the social path. Hardened design.
@@ -388,7 +389,7 @@ export interface SocialPassRow {
 export function newSocialPassId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
-  return `spiral_social_${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `spiral_social_${bytesToHex(bytes)}`;
 }
 
 function rowToSocialPass(row: {

@@ -1,4 +1,4 @@
-import { clientKey, fail, ok, rateLimitInfo, rateLimited, sameOrigin } from "@/lib/http";
+import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_120_PER_MIN, fail, guardIpLimit, guardOrigin, ok } from "@/lib/http";
 import { getSession, createIdentitySession } from "@/lib/session";
 import { isIdentityProvider, listLinkedAccounts, unlinkProvider } from "@/lib/auth-identity";
 import { revokeVerification } from "@/lib/verification";
@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   // Stage 2: generous per-IP bound on a session-gated read.
-  const ipRate = await rateLimitInfo(clientKey(request, "auth-linked"), 120, 60_000);
-  if (!ipRate.allowed) return rateLimited(ipRate);
+  const limited = await guardIpLimit(request, "auth-linked", RATE_LIMIT_120_PER_MIN, { withHeaders: true });
+  if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session?.identityId) return ok({ session: null });
   const linked = await listLinkedAccounts(session.identityId).catch(() => []);
@@ -40,10 +40,11 @@ export async function GET(request: Request) {
  * no longer linked.
  */
 export async function DELETE(request: Request) {
-  if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   // Stage 2: unlinking is state-changing; bound per IP as well as by session.
-  const ipRate = await rateLimitInfo(clientKey(request, "auth-linked-delete"), 20, 60_000);
-  if (!ipRate.allowed) return rateLimited(ipRate);
+  const limited = await guardIpLimit(request, "auth-linked-delete", RATE_LIMIT_20_PER_MIN, { withHeaders: true });
+  if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session?.identityId) return fail("Not signed in as an identity", 401, "NOT_SIGNED_IN");
   const provider = new URL(request.url).searchParams.get("provider");

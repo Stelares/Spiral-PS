@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
 import {
   ensureIdentitySchema,
@@ -7,6 +7,16 @@ import {
   hashSubject,
 } from "./auth-identity";
 import { PASS_REVALIDATION_DAYS, passNeedsRevalidation } from "./pass";
+import { VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS } from "./score";
+import { normalizeAddress } from "./address";
+import { sha256Scoped } from "./crypto";
+
+/**
+ * Re-exports of the canonical Verified Human thresholds (DUP-A2):
+ * the bar lives in lib/score.ts; these names are kept so existing
+ * importers keep working. Values unchanged: score 0.5, age 90 days.
+ */
+export { VERIFIED_HUMAN_MIN_SCORE, VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS } from "./score";
 
 /**
  * Spiral ID — verification state store (review §3.1).
@@ -108,12 +118,12 @@ export async function ensureVerificationSchema(): Promise<ReturnType<typeof getD
 
 /** SHA-256 of a Turnstile token. The only token value ever stored. */
 export function hashTurnstileToken(token: string): string {
-  return createHash("sha256").update(`human-check-token:${token}`).digest("hex");
+  return sha256Scoped("human-check-token", token);
 }
 
 /** SHA-256 of a server-issued human-check nonce. The only nonce value ever stored. */
 export function hashHumanCheckNonce(nonce: string): string {
-  return createHash("sha256").update(`human-check-nonce:${nonce}`).digest("hex");
+  return sha256Scoped("human-check-nonce", nonce);
 }
 
 function rowToVerification(row: {
@@ -256,7 +266,12 @@ export const HUMAN_CHECK_NONCE_TTL_MS = 10 * 60_000;
 
 /** A passed human check is valid for 30 days (aligned with the
  *  social re-verification window), then it expires and must be
- *  re-taken. Expiry is never auto-extended. */
+ *  re-taken. Expiry is never auto-extended.
+ *  NOTE (M9): this 30-day period is INDEPENDENT of the other 30-day
+ *  periods in the codebase (session lifetime in lib/session.ts,
+ *  credential TTL in lib/credential.ts, Connect refresh-token TTL in
+ *  lib/connect-server.ts) — same value, different domains. Do not
+ *  change them together; each is decided on its own. */
 export const HUMAN_CHECK_VALIDITY_DAYS = 30;
 
 export async function issueHumanCheckNonce(identityId: string): Promise<string> {
@@ -431,9 +446,8 @@ export const VERIFICATION_STATE_LABELS: Record<VerificationStateName, string> = 
  *  wallet sealed until then (F2). */
 export const VERIFIED_HUMAN_BAR_SINCE = new Date("2026-12-18T00:00:00.000Z");
 
-/** Option A legs: on-chain score, wallet age floor. */
-export const VERIFIED_HUMAN_MIN_SCORE = 0.5;
-export const VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS = 90;
+/** Option A legs: on-chain score (0.5) and wallet age floor (90 days).
+ *  Canonical values live in lib/score.ts — see the re-export above. */
 
 export interface VerificationState {
   accountVerified: boolean;
@@ -669,7 +683,7 @@ async function readWalletUser(address: string): Promise<WalletUserRow | null> {
   const { rows } = await db
     .query<WalletUserRow>(
       "SELECT score, is_verified, created_at, updated_at FROM v2_users WHERE address = $1",
-      [address.toLowerCase()],
+      [normalizeAddress(address)],
     )
     .catch(() => ({ rows: [] as WalletUserRow[] }));
   return rows[0] ?? null;
@@ -687,7 +701,7 @@ async function readCommunityVerified(walletAddress: string | null): Promise<bool
        JOIN v2_discord_links dl ON dl.discord_user_id = sdl.discord_user_id
        JOIN v2_passes p ON p.id = dl.pass_id
        WHERE p.address = $1 AND sp.is_sealed`,
-      [walletAddress.toLowerCase()],
+      [normalizeAddress(walletAddress)],
     )
     .catch(() => ({ rows: [{ n: "0" }] }));
   return Number(rows[0]?.n ?? 0) > 0;
@@ -759,7 +773,7 @@ export async function getVerificationStateForWalletAddress(
   return computeVerificationState(
     {
       walletLinked: false,
-      walletAddress: address.toLowerCase(),
+      walletAddress: normalizeAddress(address),
       walletScore: Number(user.score) || 0,
       walletSealed: Boolean(user.is_verified),
       walletAgeDays: null,
@@ -799,7 +813,7 @@ export async function getWalletAddressForPass(passId: string): Promise<string | 
   const { rows } = await db
     .query<{ address: string }>("SELECT address FROM v2_passes WHERE id = $1", [passId])
     .catch(() => ({ rows: [] as { address: string }[] }));
-  return rows[0]?.address?.toLowerCase() ?? null;
+  return rows[0]?.address ? normalizeAddress(rows[0].address) : null;
 }
 
 /**

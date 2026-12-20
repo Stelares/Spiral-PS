@@ -1,6 +1,16 @@
 import { z } from "zod";
-import { AUDIENCE_RE, issueCredential } from "@/lib/credential";
-import { clientKey, fail, handleError, ok, rateLimit, readJson, sameOrigin } from "@/lib/http";
+import { AUDIENCE_RE, credentialEligibility, mintCredential } from "@/lib/credential";
+import {
+  RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_30_PER_MIN,
+  RATE_LIMIT_WINDOW_1M_MS,
+  fail,
+  guardedRoute,
+  handleError,
+  ok,
+  rateLimit,
+  readJson,
+} from "@/lib/http";
 import { getPassForAddress } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import {
@@ -28,16 +38,20 @@ const Body = z.object({
  * resurrect a seal that was revoked. The score band still comes from
  * the wallet score — the band is coarse activity evidence, while
  * `verifiedHuman` is the seal decision.
+ *
+ * DUP-A4: minting goes through the shared mintCredential() and the
+ * eligibility rule lives in credentialEligibility() (same rule as
+ * the basic level). The state read keeps its own fallback here
+ * (identityId ?? identityIdForWalletAddress) — the basic route
+ * reads by session identity id only, and that difference is real.
  */
 export async function POST(request: Request) {
   try {
-    if (!sameOrigin(request)) return fail("Cross-origin request rejected", 403, "CSRF_REJECTED");
-    if (!(await rateLimit(clientKey(request, "credential"), 30, 60_000))) {
-      return fail("Too many requests", 429, "RATE_LIMITED");
-    }
+    const guard = await guardedRoute(request, { scope: "credential", limit: RATE_LIMIT_30_PER_MIN });
+    if (guard) return guard;
     const session = await getSession();
     if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");
-    if (!(await rateLimit(`credential-address:${session.address}`, 20, 60_000))) {
+    if (!(await rateLimit(`credential-address:${session.address}`, RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     }
     const { audience } = Body.parse((await readJson(request)) ?? {});
@@ -52,14 +66,10 @@ export async function POST(request: Request) {
       ? await getVerificationState(identityId).catch(() => null)
       : await getVerificationStateForWalletAddress(session.address).catch(() => null);
     if (!state) return fail("Could not read your verification state. Try again.", 503, "STATE_UNAVAILABLE");
-    if (state.revoked && !state.verifiedHuman) {
-      return fail(
-        "Your verification was revoked. Re-verify to mint a credential.",
-        403,
-        "VERIFICATION_REVOKED",
-      );
-    }
-    const issued = await issueCredential({
+    const ineligible = credentialEligibility(state, "human");
+    if (ineligible) return fail(ineligible.message, ineligible.status, ineligible.code);
+    const issued = await mintCredential({
+      level: "human",
       passId: pass.id,
       score: pass.score,
       isVerified: state.verifiedHuman,

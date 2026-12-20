@@ -1,4 +1,4 @@
-import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { SignJWT, decodeJwt, importJWK, jwtVerify, type JWTPayload } from "jose";
 import { ensureSchema, getDb } from "./db";
 import type { Pool } from "pg";
@@ -12,6 +12,8 @@ import {
 } from "./connect";
 import { connectSigningKey, credentialJwks, scoreBand } from "./credential";
 import { SITE_URL } from "./pass";
+import { secretCandidates, sha256Hex } from "./crypto";
+import { hashesEqual } from "./auth-identity";
 
 /**
  * Spiral Connect server (Roadmap §3, slice C) — DB-backed OAuth 2.0 /
@@ -41,6 +43,11 @@ import { SITE_URL } from "./pass";
 
 export const CONNECT_ISSUER = SITE_URL;
 export const CONNECT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60; // 1 hour
+// 30 days. NOTE (M9): this refresh-token lifetime is INDEPENDENT of
+// the other 30-day periods in the codebase (session lifetime in
+// lib/session.ts, credential TTL in lib/credential.ts, human-check
+// validity in lib/verification.ts) — same value, different domains.
+// Do not change them together; each is decided on its own.
 export const CONNECT_REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 export const CONNECT_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const DEMO_CLIENT_ID = "spiral-demo";
@@ -190,10 +197,6 @@ interface ConnectStore {
   revokeToken(jtiHash: string, expiresAtMs: number): Promise<void>;
   isAuthRevoked(subject: string, clientId: string): Promise<boolean>;
   revokeAuth(subject: string, clientId: string): Promise<void>;
-}
-
-function sha256Hex(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 function parseScopesJson(value: unknown): ConnectScope[] {
@@ -514,12 +517,10 @@ export async function registerConnectClient(input: {
  * change; no new secret is ever stored that way.
  */
 function clientSecretPeppers(): string[] {
-  const secrets = [
-    process.env.SPIRALID_CONNECT_CLIENT_PEPPER,
-    process.env.SPIRALID_CONNECT_CLIENT_PEPPER_PREVIOUS,
-    process.env.SESSION_SECRET,
-  ].filter((value): value is string => Boolean(value));
-  const unique = [...new Set(secrets)];
+  // Candidate list lives in secretCandidates("connect-client-pepper")
+  // (lib/crypto.ts): dedicated pepper, _PREVIOUS, SESSION_SECRET —
+  // no legacy candidate, no encryption key (same list as before).
+  const unique = secretCandidates("connect-client-pepper");
   if (unique.length === 0) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("A server secret is required for Connect client secrets in production");
@@ -553,9 +554,7 @@ function clientSecretHashCandidates(secret: string): string[] {
 }
 
 function hashMatches(storedHash: string, candidate: string): boolean {
-  const a = Buffer.from(storedHash, "utf8");
-  const b = Buffer.from(candidate, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  return hashesEqual(storedHash, candidate);
 }
 
 /**
