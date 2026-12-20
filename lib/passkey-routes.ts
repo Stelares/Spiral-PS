@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getDb } from "./db";
+import { maskAddress } from "./pass";
 import { ensurePasskeySchema, hasDatabase } from "./passkey";
 
 /**
@@ -26,6 +27,30 @@ import { ensurePasskeySchema, hasDatabase } from "./passkey";
 export const passkeyDisplayNameBodySchema = z.object({
   displayName: z.string().min(1).max(64).optional(),
 });
+
+/** Friendly display name for a passkey when no better name exists. */
+export const PASSKEY_DEFAULT_DISPLAY_NAME = "Spiral ID member";
+
+/**
+ * Resolve the display name for a passkey added to a signed-in
+ * identity (register-options). Priority: explicit name from the
+ * client, then the masked wallet address, then the friendly
+ * default.
+ *
+ * N5 (2026-12-20 audit): the fallback used to be the raw identity
+ * id — a Google-only session has no wallet address, so the 41-char
+ * `identity_…` id ended up as the passkey's display name in the
+ * device picker. The identity binding lives in `user.id`
+ * (userHandle) via registrationOptions, never in `name`, so the raw
+ * id must never reach here.
+ */
+export function resolveRegisterDisplayName(
+  bodyDisplayName: string | undefined,
+  walletAddress: string | null | undefined,
+): string {
+  if (bodyDisplayName) return bodyDisplayName;
+  return maskAddress(walletAddress) ?? PASSKEY_DEFAULT_DISPLAY_NAME;
+}
 
 /** WebAuthn attestation response, shared by register and signup. */
 export const passkeyRegistrationResponseSchema = z.object({

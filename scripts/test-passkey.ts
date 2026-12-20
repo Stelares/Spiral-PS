@@ -25,6 +25,7 @@ import {
   type AuthenticationResponseJson,
   type RegistrationResponseJson,
 } from "../lib/passkey";
+import { PASSKEY_DEFAULT_DISPLAY_NAME, resolveRegisterDisplayName } from "../lib/passkey-routes";
 
 const IDENTITY = "0x1234567890abcdef1234567890abcdef12345678";
 const HOST = "localhost";
@@ -221,6 +222,42 @@ await check("registration shows the display name, not the raw identity id", asyn
   if (b64urlDecode(options.user.id).toString("utf8") !== IDENTITY.toLowerCase()) {
     throw new Error("user.id no longer binds the identity");
   }
+});
+
+/* N5 (2026-12-20 audit): register-options used to fall back to the
+ * raw identity id for a Google-only session (no wallet address, so
+ * `maskAddress(...) ?? identityKey` resolved to the 41-char
+ * `identity_…` id). The fallback must resolve to the friendly
+ * default instead; the masked wallet address must still win for
+ * wallet sessions, and an explicit displayName must still win over
+ * both. */
+const GOOGLE_IDENTITY = "identity_00000000-0000-4000-8000-000000000002";
+
+await check("N5: Google-only session (no wallet) gets the friendly default, never the raw identity id", async () => {
+  for (const address of [null, undefined] as const) {
+    const resolved = resolveRegisterDisplayName(undefined, address);
+    if (resolved !== PASSKEY_DEFAULT_DISPLAY_NAME) throw new Error(`resolved name is ${resolved}`);
+    if (resolved.startsWith("identity_")) throw new Error("resolved name leaks the raw identity id");
+  }
+  const options = await registrationOptions(GOOGLE_IDENTITY, resolveRegisterDisplayName(undefined, null), HOST, stores);
+  const userName = options.user.name;
+  if (userName !== "Spiral ID member") throw new Error(`user.name is ${userName}`);
+  if (userName.startsWith("identity_")) throw new Error("user.name leaks the raw identity id");
+  if (b64urlDecode(options.user.id).toString("utf8") !== GOOGLE_IDENTITY.toLowerCase()) {
+    throw new Error("user.id no longer binds the identity");
+  }
+});
+
+await check("N5: wallet session still shows the masked address", async () => {
+  const resolved = resolveRegisterDisplayName(undefined, IDENTITY);
+  if (resolved !== "0x1234…5678") throw new Error(`resolved name is ${resolved}`);
+  const options = await registrationOptions(IDENTITY, resolved, HOST, stores);
+  if (options.user.name !== "0x1234…5678") throw new Error(`user.name is ${options.user.name}`);
+});
+
+await check("N5: explicit displayName still wins over the masked address", async () => {
+  const resolved = resolveRegisterDisplayName("Dev", IDENTITY);
+  if (resolved !== "Dev") throw new Error(`resolved name is ${resolved}`);
 });
 
 await check("registration fmt=packed self-attestation succeeds", async () => {

@@ -1,7 +1,6 @@
-import { ensurePasskeyDbReady, passkeyDisplayNameBodySchema } from "@/lib/passkey-routes";
+import { ensurePasskeyDbReady, passkeyDisplayNameBodySchema, resolveRegisterDisplayName } from "@/lib/passkey-routes";
 import { PasskeyError, registrationOptions } from "@/lib/passkey";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_20_PER_MIN, readJson } from "@/lib/http";
-import { maskAddress } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +18,15 @@ export async function POST(request: Request) {
     const identityKey = session.identityId ?? session.address;
     if (!identityKey) return fail("Sign in first", 401, "UNAUTHORIZED");
     const parsed = bodySchema.safeParse(await readJson(request).catch(() => ({})));
-    const displayName =
-      parsed.success && parsed.data.displayName ? parsed.data.displayName : (maskAddress(session.address) ?? identityKey);
+    // N5: the fallback used to be `maskAddress(...) ?? identityKey` —
+    // a Google-only session has no wallet address, so the raw 41-char
+    // identity id became the passkey's display name. The helper keeps
+    // the priority (explicit name, masked wallet, friendly default)
+    // and never lets the raw identity id reach `user.name`.
+    const displayName = resolveRegisterDisplayName(
+      parsed.success ? parsed.data.displayName : undefined,
+      session.address,
+    );
     if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const options = await registrationOptions(identityKey, displayName, request.headers.get("host"));
     return ok(options);

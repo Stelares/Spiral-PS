@@ -1,4 +1,4 @@
-import { ensurePasskeyDbReady, passkeyDisplayNameBodySchema } from "@/lib/passkey-routes";
+import { ensurePasskeyDbReady, PASSKEY_DEFAULT_DISPLAY_NAME, passkeyDisplayNameBodySchema } from "@/lib/passkey-routes";
 import { PasskeyError, registrationOptions } from "@/lib/passkey";
 import { createIdentity } from "@/lib/auth-identity";
 import { getSession } from "@/lib/session";
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     if (session) return fail("You are already signed in", 409, "ALREADY_SIGNED_IN");
     if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const parsed = bodySchema.safeParse(await readJson(request).catch(() => ({})));
-    const displayName = parsed.success && parsed.data.displayName ? parsed.data.displayName : "Spiral ID member";
+    const displayName = parsed.success && parsed.data.displayName ? parsed.data.displayName : PASSKEY_DEFAULT_DISPLAY_NAME;
     const identity = await createIdentity();
     const options = await registrationOptions(identity.id, displayName, request.headers.get("host"));
     return ok({ ...options, identityId: identity.id });
