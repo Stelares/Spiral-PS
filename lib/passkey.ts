@@ -8,7 +8,7 @@ import {
 import { ensureSchema, getDb } from "./db";
 import type { Pool } from "pg";
 import { sha256Hex } from "./crypto";
-import { hashesEqual } from "./auth-identity";
+import { hashesEqual, listLinkedAccounts } from "./auth-identity";
 import { maskMiddle } from "./pass";
 
 /**
@@ -960,10 +960,12 @@ export async function listPasskeys(identityId: string, stores: PasskeyStores = d
 
 /**
  * Remaining login methods for an identity, used to refuse deleting
- * the last one. There is no v2_linked_accounts table in this codebase
- * (checked 2026-12-18), so the count is: passkeys + wallet sign-in
- * (a v2_users row — every identity created through wallet sign-in
- * has one). A passkey is therefore always an *additional* method in
+ * the last one. The count is: passkeys + wallet sign-in (a
+ * v2_users row — every identity created through wallet sign-in
+ * has one) + a linked Google account (a v2_linked_accounts row
+ * with provider "google"). Passkey rows in v2_linked_accounts
+ * are NOT counted again — they are the same passkeys counted
+ * above. A passkey is therefore always an *additional* method in
  * practice; the refusal only fires if the wallet row is somehow
  * gone, which would strand the account.
  */
@@ -984,7 +986,29 @@ async function remainingLoginMethods(identityId: string, stores: PasskeyStores):
     // a wallet sign-in, so the wallet method is assumed present.
     wallet = 1;
   }
-  return passkeys + wallet;
+  // OBS-C1 aggravant: a Google-only identity has no v2_users row
+  // (the lookup above keys on the identity id, never a wallet
+  // address), so without this its single passkey looked like the
+  // last login method and delete always refused with
+  // LAST_LOGIN_METHOD. A linked Google account is a real way back
+  // in, so it counts as one method. Same for a wallet linked to
+  // the identity: the v2_users lookup above keys on the identity
+  // id, so a linked wallet never counted either. Fail-closed: any
+  // lookup error counts 0, keeping the old refusal instead of
+  // risking a stranded account. linkedWallet only counts when the
+  // v2_users row did not already count the wallet, so one wallet
+  // is never counted twice.
+  let google = 0;
+  let linkedWallet = 0;
+  try {
+    const linked = await listLinkedAccounts(identityId);
+    google = linked.some((account) => account.provider === "google") ? 1 : 0;
+    linkedWallet = wallet === 0 && linked.some((account) => account.provider === "wallet") ? 1 : 0;
+  } catch {
+    google = 0;
+    linkedWallet = 0;
+  }
+  return passkeys + wallet + google + linkedWallet;
 }
 
 /**

@@ -164,10 +164,18 @@ export type CredentialLevel = "human" | "basic";
 
 /**
  * Centralized mint eligibility (DUP-A4). Both mint routes read a
- * fresh verification state from the DB and refuse the same way:
- * a revoked identity never mints, at either level — the basic
- * route used to check only `basicVerified`, so unifying here
- * means basic-credential now also refuses revoked identities
+ * fresh verification state from the DB and refuse the same way.
+ * A revocation blocks the mint only when it drops the seal: the
+ * check is `revoked && !verifiedHuman`, and `verifiedHuman`
+ * survives a revocation of a non-wallet method (e.g. social) —
+ * only a wallet or human-check revocation kills it (see
+ * lib/verification.ts `computeVerificationState`). So a revoked
+ * identity whose wallet seal still stands CAN mint; the earlier
+ * wording ("a revoked identity never mints, at either level")
+ * overstated the code and is corrected here, not the behavior
+ * (OBS-C2, 2026-12-20 audit). The basic route used to check only
+ * `basicVerified`, so unifying here means basic-credential now
+ * also refuses revoked identities whose seal dropped
  * (intentional unification, not a bug: the same revocation must
  * not mint a basic credential while the human one is refused).
  * The human level mints `verifiedHuman` from the state (false is

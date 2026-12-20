@@ -23,9 +23,23 @@ import { ensurePasskeySchema, hasDatabase } from "./passkey";
  *   decision (see the routes' comments).
  */
 
+/** Control characters are never valid in a passkey display name
+ *  (OBS-C5): the name ends up verbatim in the device picker
+ *  (`user.name`), so trim whitespace and reject C0/C1 controls
+ *  and DEL instead of trusting the client's string. */
+const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
+
 /** `displayName` body shared by register-options and signup-options. */
 export const passkeyDisplayNameBodySchema = z.object({
-  displayName: z.string().min(1).max(64).optional(),
+  displayName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine((s) => !CONTROL_CHARS.test(s), {
+      message: "displayName must not contain control characters",
+    })
+    .optional(),
 });
 
 /** Friendly display name for a passkey when no better name exists. */
@@ -48,7 +62,14 @@ export function resolveRegisterDisplayName(
   bodyDisplayName: string | undefined,
   walletAddress: string | null | undefined,
 ): string {
-  if (bodyDisplayName) return bodyDisplayName;
+  // OBS-C5: defense in depth behind the schema — never pass a
+  // client-supplied name verbatim into `user.name`. A name that
+  // is blank after trim or carries control characters falls
+  // through to the masked wallet / friendly default instead.
+  if (bodyDisplayName) {
+    const trimmed = bodyDisplayName.trim();
+    if (trimmed.length > 0 && !CONTROL_CHARS.test(trimmed)) return trimmed;
+  }
   return maskAddress(walletAddress) ?? PASSKEY_DEFAULT_DISPLAY_NAME;
 }
 

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import QRCode from "qrcode";
-import HeroPass from "@/components/HeroPass";
 import FaqSection from "@/components/FaqSection";
 import dynamic from "next/dynamic";
 
@@ -112,7 +111,6 @@ export default async function HomePage() {
               width={640}
               height={640}
             />
-            <HeroPass />
           </div>
         </div>
       </section>

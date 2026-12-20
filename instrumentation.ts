@@ -31,6 +31,8 @@
  * runtimes.
  */
 
+import { maskSensitiveInUrl } from "./lib/mask";
+
 export async function register(): Promise<void> {
   // Skip only in the Edge runtime: Next sets NEXT_RUNTIME to
   // "nodejs" on the Node.js server and "edge" on Edge. Anything
@@ -43,12 +45,11 @@ export async function register(): Promise<void> {
   registerNodeHandlers();
 }
 
-/** P2-8 — a request URL can carry a wallet address in the path
- *  (/api/verify/0x…): mask any 40-hex address before logging. */
-function maskWalletInUrl(url: string): string {
-  return url.replace(/0x[a-fA-F0-9]{40}/g, "0x…masked");
-}
-
+/** P2-8 / P2-11 extension — a request URL can carry a wallet
+ *  address or a long Pass id in the path (/api/verify/0x…,
+ *  /api/verify/spiral_…), and a query string can carry an
+ *  identifier too: mask them before logging. Shared helper lives
+ *  in lib/mask.ts (also used by logAbuse in lib/abuse.ts). */
 export function onRequestError(
   error: { digest?: string } & Error,
   request: { method: string; url: string },
@@ -58,7 +59,7 @@ export function onRequestError(
   console.error(
     "[node] request error",
     request.method,
-    maskWalletInUrl(request.url),
+    maskSensitiveInUrl(request.url),
     "digest=",
     error?.digest ?? "none",
     error?.message ?? String(error),

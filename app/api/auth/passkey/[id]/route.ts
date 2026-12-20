@@ -19,7 +19,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const maskedId = decodeURIComponent(id);
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
-    const result = await deletePasskey(session.address, maskedId);
+    // OBS-C1: same identity-key reconciliation as register — the
+    // passkey was stored under `identity_…`, not the session
+    // address ("" for identity sessions).
+    const result = await deletePasskey(session.identityId ?? session.address, maskedId);
     return ok(result);
   } catch (error) {
     if (error instanceof PasskeyError) {

@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import { sha256Hex } from "@/lib/crypto";
+import { discordIdHash } from "@/lib/crypto";
 import { discordConfig, verifyDiscordSignature, DEFAULT_MIN_SCORE } from "@/lib/discord-light";
 import { scoreToPct } from "@/lib/score";
 
@@ -31,10 +31,8 @@ function discordDebug(...args: unknown[]): void {
 }
 
 /** P2-3 — Discord guild/user ids are identifiers: log only a
- *  truncated SHA-256 hash, never the raw id. */
-function discordIdHash(scope: "guild" | "user", id: string): string {
-  return sha256Hex(`discord:${scope}:${id}`).slice(0, 16);
-}
+ *  truncated SHA-256 hash, never the raw id. Shared helper lives in
+ *  lib/crypto.ts (discordIdHash); the three call sites below use it. */
 
 interface ReplyPayload { content: string; components?: unknown[] }
 function reply(content: string, components?: unknown[]): ReplyPayload {
@@ -548,9 +546,13 @@ export async function POST(request: Request) {
     const appId = encodeURIComponent(interaction.application_id);
     const token = encodeURIComponent(interaction.token);
     after(async () => {
-      console.info("[discord] after start", interaction.data?.name);
+      // N2: these per-request logs are gated behind
+      // SPIRALID_DISCORD_DEBUG like the header comment promises —
+      // they used to be unconditional console.info. Real failures
+      // still log via console.error below.
+      discordDebug("[discord] after start", interaction.data?.name);
       const payload = await work;
-      console.info("[discord] after run done", interaction.data?.name);
+      discordDebug("[discord] after run done", interaction.data?.name);
       const webhook = `https://discord.com/api/v10/webhooks/${appId}/${token}`;
       try {
         const res = await fetch(`${webhook}/messages/@original`, {
@@ -559,7 +561,7 @@ export async function POST(request: Request) {
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(10_000),
         });
-        console.info("[discord] followup edit", res.status);
+        discordDebug("[discord] followup edit", res.status);
         if (!res.ok) {
           console.error("[discord] followup edit failed", res.status, await res.text().catch(() => ""));
           // Fallback: post a fresh followup message on the same webhook.
@@ -569,7 +571,7 @@ export async function POST(request: Request) {
             body: JSON.stringify({ ...payload, flags: EPHEMERAL }),
             signal: AbortSignal.timeout(10_000),
           });
-          console.info("[discord] followup post", post.status);
+          discordDebug("[discord] followup post", post.status);
           if (!post.ok) console.error("[discord] followup post failed", post.status, await post.text().catch(() => ""));
         }
       } catch (error) {

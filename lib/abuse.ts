@@ -1,5 +1,6 @@
 import { ensureSchema, getDb } from "./db";
 import { sha256Scoped } from "./crypto";
+import { maskSensitiveInUrl } from "./mask";
 
 /**
  * Abuse controls for the no-wallet (social) path — and an honest note
@@ -289,7 +290,11 @@ export function logAbuse(kind: string, request: Request, detail?: string): void 
       event: "abuse",
       kind,
       ipHash,
-      path: new URL(request.url).pathname,
+      // P2-11 — the path can carry an identifier (/api/verify/0x…,
+      // /api/verify/spiral_…): mask it like instrumentation.ts does.
+      // The other logAbuse callers use fixed paths; only
+      // /api/verify/[id] is parametrized with an identifier.
+      path: maskSensitiveInUrl(new URL(request.url).pathname),
       ...(detail ? { detail } : {}),
       at: new Date().toISOString(),
     }),

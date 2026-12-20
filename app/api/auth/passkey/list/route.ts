@@ -15,7 +15,12 @@ export async function GET(request: Request) {
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
-    const passkeys = await listPasskeys(session.address);
+    // OBS-C1: passkeys are stored under the identity key
+    // (`identity_…` when the session carries one — see register),
+    // never under the bare session address, which is "" for
+    // identity sessions. Wallet-only sessions keep the legacy
+    // wallet-address key.
+    const passkeys = await listPasskeys(session.identityId ?? session.address);
     return ok({ passkeys });
   } catch (error) {
     if (error instanceof PasskeyError) return fail(error.message, 400, error.code);

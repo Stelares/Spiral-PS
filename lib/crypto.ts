@@ -56,6 +56,17 @@ export function sha256Scoped(scope: string, value: string): string {
 }
 
 /**
+ * P2-3/P2-12 — Discord guild/user/role ids are identifiers: log only
+ * a truncated SHA-256 hash, never the raw id. Shared helper (was a
+ * local copy in app/api/discord/interactions/route.ts); the
+ * `discord:<scope>:` prefix keeps these hashes unlinkable from other
+ * scoped hashes, and the values are identical to the P2-3 ones.
+ */
+export function discordIdHash(scope: "guild" | "user" | "role", id: string): string {
+  return sha256Hex(`discord:${scope}:${id}`).slice(0, 16);
+}
+
+/**
  * Constant-time hash comparison helper — the single timing-safe
  * comparison for the codebase (M3). Accepts strings (hex digests,
  * state/nonce values) or Buffers (e.g. the WebAuthn rpIdHash in

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decryptField } from "@/lib/crypto";
+import { decryptField, discordIdHash } from "@/lib/crypto";
 import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { isPlanId, setGuildPlan } from "@/lib/plans";
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       !order.customer_email ||
       decryptField(order.customer_email).toLowerCase() !== body.email.toLowerCase()
     ) {
-      console.error("[stripe] claim email mismatch", body.session_id.slice(0, 12), body.guild_id);
+      console.error("[stripe] claim email mismatch", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
       return fail(
         "That email doesn't match the one used at checkout",
         403,
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     // P1-6: when the webhook already bound this order to a guild
     // (signed guild token at checkout), the claim must match it.
     if (order.guild_id && order.guild_id !== body.guild_id) {
-      console.error("[stripe] claim guild mismatch", body.session_id.slice(0, 12), body.guild_id);
+      console.error("[stripe] claim guild mismatch", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
       return fail(
         "This payment was made for a different server. Email suport@spiralid.com to move it.",
         409,
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
         // checkout-time validation already passed, and an outage
         // must not strand a paid buyer.
         if (status && ((!status.ok && status.reason === "not-a-member") || (status.ok && !status.isAdmin))) {
-          console.error("[stripe] claim by non-admin", body.session_id.slice(0, 12), body.guild_id);
+          console.error("[stripe] claim by non-admin", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
           return fail(
             "That Discord account isn't an admin of this server. Sign in with the admin account, or email suport@spiralid.com.",
             403,
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
           );
         }
         if (!status || (!status.ok && status.reason !== "not-a-member" && status.reason !== "guild-not-found")) {
-          console.error("[stripe] claim admin check unavailable", body.session_id.slice(0, 12), body.guild_id);
+          console.error("[stripe] claim admin check unavailable", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
         }
       }
     }
@@ -191,7 +191,7 @@ export async function POST(request: Request) {
       );
     }
     await setGuildPlan(body.guild_id, order.plan, endsAt);
-    console.log("[stripe] claim succeeded", body.session_id.slice(0, 12), order.plan, body.guild_id);
+    console.log("[stripe] claim succeeded", body.session_id.slice(0, 12), order.plan, discordIdHash("guild", body.guild_id));
     return ok({
       plan: order.plan,
       guildId: body.guild_id,

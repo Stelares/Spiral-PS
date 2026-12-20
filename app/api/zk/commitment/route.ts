@@ -64,8 +64,11 @@ export async function POST(request: Request) {
     const pass = await getPassForAddress(session.address);
     if (!pass) return fail("Spiral Pass not found — verify first", 404, "NOT_FOUND");
     // P1: the band is derived from the verification state, not the
-    // raw score alone. A revoked or never-verified identity cannot
-    // register a commitment, even with a 50+ score.
+    // raw score alone. A revoked identity whose seal dropped (or a
+    // never-verified identity) cannot register a commitment, even
+    // with a 50+ score. A revocation of a non-wallet method that
+    // leaves `verifiedHuman` standing does NOT block here — same
+    // rule as credential minting (OBS-C2).
     const identityId =
       session.identityId ??
       (await identityIdForWalletAddress(session.address).catch(() => null));

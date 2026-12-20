@@ -4,7 +4,7 @@ export { discordConfig, verifyDiscordSignature, DISCORD_APPLICATION_ID, DEFAULT_
 export type { DiscordConfig } from "./discord-light";
 import { ensureSchema, getDb } from "./db";
 import { getPassForAddress, SITE_URL } from "./pass";
-import { sha256Scoped } from "./crypto";
+import { discordIdHash, sha256Scoped } from "./crypto";
 import { scoreToPct } from "./score";
 import { normalizeAddress } from "./address";
 
@@ -934,7 +934,10 @@ export async function evaluateShieldForVerify(input: {
         event: "shield.decision",
         decision: result.decision,
         reason: result.reason,
-        guildId: input.guildId,
+        // P2-12 — same class as P2-3: the guild id is an identifier,
+        // log only its scoped hash (the audit object returned to the
+        // caller keeps the raw guildId; only the log line is hashed).
+        guildIdHash: discordIdHash("guild", input.guildId),
         valueTier: result.audit.valueTier,
         method: result.audit.method,
         seal: result.audit.seal,
@@ -1055,6 +1058,16 @@ async function discordRetryAfterSeconds(response: Response): Promise<number | nu
  * interaction window. No retry ever changes the request: same method
  * + path, so a retried PUT/DELETE is idempotent by construction.
  */
+/** P2-12 — the REST path carries guild/user/role ids
+ *  (/guilds/<id>/members/<id>/roles/<id>): mask each segment with
+ *  its scoped hash before logging, keeping the path shape. */
+function maskDiscordRestPath(path: string): string {
+  return path
+    .replace(/\/guilds\/(\d{17,20})/g, (_m, id: string) => `/guilds/${discordIdHash("guild", id)}`)
+    .replace(/\/members\/(\d{17,20})/g, (_m, id: string) => `/members/${discordIdHash("user", id)}`)
+    .replace(/\/roles\/(\d{17,20})/g, (_m, id: string) => `/roles/${discordIdHash("role", id)}`);
+}
+
 async function discordRest(
   method: "PUT" | "DELETE",
   path: string,
@@ -1082,7 +1095,7 @@ async function discordRest(
           ? Math.min(10_000, Math.ceil(hinted * 1000))
           : Math.min(2000, 250 * 2 ** attempt);
       console.error(
-        `[discord] REST ${response.status} on ${method} ${path} — retry ${attempt + 1}/3 in ${waitMs}ms`,
+        `[discord] REST ${response.status} on ${method} ${maskDiscordRestPath(path)} — retry ${attempt + 1}/3 in ${waitMs}ms`,
       );
       await sleep(waitMs);
     } catch {

@@ -25,7 +25,7 @@ import {
   type AuthenticationResponseJson,
   type RegistrationResponseJson,
 } from "../lib/passkey";
-import { PASSKEY_DEFAULT_DISPLAY_NAME, resolveRegisterDisplayName } from "../lib/passkey-routes";
+import { PASSKEY_DEFAULT_DISPLAY_NAME, passkeyDisplayNameBodySchema, resolveRegisterDisplayName } from "../lib/passkey-routes";
 
 const IDENTITY = "0x1234567890abcdef1234567890abcdef12345678";
 const HOST = "localhost";
@@ -258,6 +258,39 @@ await check("N5: wallet session still shows the masked address", async () => {
 await check("N5: explicit displayName still wins over the masked address", async () => {
   const resolved = resolveRegisterDisplayName("Dev", IDENTITY);
   if (resolved !== "Dev") throw new Error(`resolved name is ${resolved}`);
+});
+
+/* OBS-C5 (2026-12-20 audit): the display name reaches the device
+ * picker verbatim (`user.name`), so it must be trimmed and free of
+ * control characters. A blank-after-trim or control-char name falls
+ * back to the masked wallet / friendly default instead of reaching
+ * the picker; the shared schema rejects it at the route. */
+await check("OBS-C5: displayName is trimmed and control chars fall back", async () => {
+  if (resolveRegisterDisplayName("  Dev  ", IDENTITY) !== "Dev") {
+    throw new Error("explicit name was not trimmed");
+  }
+  if (resolveRegisterDisplayName("a\u0001b", IDENTITY) !== "0x1234…5678") {
+    throw new Error("control-char name did not fall back to the masked wallet");
+  }
+  if (resolveRegisterDisplayName("   ", null) !== PASSKEY_DEFAULT_DISPLAY_NAME) {
+    throw new Error("blank name did not fall back to the friendly default");
+  }
+});
+
+await check("OBS-C5: schema trims and rejects control chars in displayName", async () => {
+  const trimmed = passkeyDisplayNameBodySchema.safeParse({ displayName: "  Dev  " });
+  if (!trimmed.success || trimmed.data.displayName !== "Dev") {
+    throw new Error("schema did not trim the display name");
+  }
+  if (passkeyDisplayNameBodySchema.safeParse({ displayName: "a\u0007b" }).success) {
+    throw new Error("schema accepted a control character");
+  }
+  if (passkeyDisplayNameBodySchema.safeParse({ displayName: "   " }).success) {
+    throw new Error("schema accepted a blank display name");
+  }
+  if (!passkeyDisplayNameBodySchema.safeParse({}).success) {
+    throw new Error("schema rejected an empty body (default must apply)");
+  }
 });
 
 await check("registration fmt=packed self-attestation succeeds", async () => {

@@ -287,4 +287,111 @@ check(
   prodOut.trim(),
 );
 
+// ---------- P2-11/P2-12 + P2-8 extension: log masking ----------
+const { maskSensitiveInUrl } = await import("../lib/mask");
+const wallet = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e";
+const longPassId = "spiral_0123456789abcdef0123456789abcdef";
+check(
+  "maskSensitiveInUrl masks a wallet address in the path",
+  maskSensitiveInUrl(`https://www.spiralid.com/api/verify/${wallet}`) ===
+    "https://www.spiralid.com/api/verify/0x…masked",
+);
+check(
+  "maskSensitiveInUrl masks a long Pass id in the path",
+  maskSensitiveInUrl(`https://www.spiralid.com/api/verify/${longPassId}`) ===
+    "https://www.spiralid.com/api/verify/spiral_…masked",
+);
+check(
+  "maskSensitiveInUrl strips the query string",
+  maskSensitiveInUrl(`https://www.spiralid.com/api/verify/${wallet}?key=abc&x=1`) ===
+    "https://www.spiralid.com/api/verify/0x…masked",
+);
+check(
+  "maskSensitiveInUrl leaves a clean path alone",
+  maskSensitiveInUrl("https://www.spiralid.com/api/health") === "https://www.spiralid.com/api/health",
+);
+
+const { discordIdHash } = await import("../lib/crypto");
+const { sha256Hex } = await import("../lib/crypto");
+check(
+  "discordIdHash is a 16-hex truncated hash",
+  /^[0-9a-f]{16}$/.test(discordIdHash("guild", "1582737720625860640")),
+);
+check(
+  "discordIdHash matches the P2-3 formula (same values as before the move)",
+  discordIdHash("guild", "1582737720625860640") ===
+    sha256Hex("discord:guild:1582737720625860640").slice(0, 16),
+);
+check(
+  "discordIdHash differs by scope for the same id",
+  discordIdHash("guild", "1582737720625860640") !== discordIdHash("user", "1582737720625860640"),
+);
+
+// logAbuse (P2-11): the parametrized /api/verify/[id] path must reach
+// the log masked, never with the raw wallet address or Pass id.
+const { logAbuse } = await import("../lib/abuse");
+const abuseWarned: string[] = [];
+const origAbuseWarn = console.warn;
+console.warn = (...args: unknown[]) => {
+  abuseWarned.push(args.map(String).join(" "));
+};
+logAbuse(
+  "api-key",
+  new Request(`https://www.spiralid.com/api/verify/${wallet}`, {
+    headers: { "x-real-ip": "203.0.113.10" },
+  }),
+  "repeated invalid API keys",
+);
+logAbuse(
+  "api-key",
+  new Request(`https://www.spiralid.com/api/verify/${longPassId}`, {
+    headers: { "x-real-ip": "203.0.113.10" },
+  }),
+  "repeated invalid API keys",
+);
+console.warn = origAbuseWarn;
+const abuseParsed = abuseWarned.map((line) => {
+  try {
+    return JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+});
+check(
+  "logAbuse masks the wallet address in the path",
+  abuseParsed[0] !== null &&
+    typeof abuseParsed[0].path === "string" &&
+    !(abuseParsed[0].path as string).includes(wallet) &&
+    (abuseParsed[0].path as string).includes("0x…masked"),
+);
+check(
+  "logAbuse masks the long Pass id in the path",
+  abuseParsed[1] !== null &&
+    typeof abuseParsed[1].path === "string" &&
+    !(abuseParsed[1].path as string).includes(longPassId) &&
+    (abuseParsed[1].path as string).includes("spiral_…masked"),
+);
+
+// Source-level: the P2-12 call sites log Discord ids only via the
+// shared hash, and the REST retry log masks its path.
+import { readFileSync } from "node:fs";
+const claimSrc = readFileSync(new URL("../app/api/stripe/claim/route.ts", import.meta.url), "utf8");
+const claimLogLines = claimSrc.split("\n").filter((line) => /console\.(error|log)/.test(line));
+check(
+  "claim route logs guild ids only via discordIdHash",
+  claimLogLines.length === 5 &&
+    claimLogLines.every(
+      (line) => !line.includes("body.guild_id") || line.includes('discordIdHash("guild", body.guild_id)'),
+    ),
+);
+const discordSrc = readFileSync(new URL("../lib/discord.ts", import.meta.url), "utf8");
+check(
+  "discord REST retry log masks the path",
+  discordSrc.includes("maskDiscordRestPath(path)"),
+);
+check(
+  "shield decision log hashes the guild id",
+  discordSrc.includes('guildIdHash: discordIdHash("guild", input.guildId)'),
+);
+
 console.log(`\n${passed} passed, ${failed} failed`);

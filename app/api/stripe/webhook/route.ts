@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { encryptField } from "@/lib/crypto";
+import { discordIdHash, encryptField } from "@/lib/crypto";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { setGuildPlan, type PlanId } from "@/lib/plans";
@@ -135,7 +135,7 @@ async function handleCheckoutCompleted(session: StripeSession): Promise<void> {
       console.error(
         "[stripe] signed guild binding ignored — bot not in guild",
         sessionId.slice(0, 12),
-        guildId,
+        discordIdHash("guild", guildId),
       );
       return;
     }

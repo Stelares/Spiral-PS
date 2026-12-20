@@ -473,9 +473,11 @@ export interface VerificationState {
   grandfatheredUntil: string | null;
   /** Methods whose latest verification row is revoked. */
   revokedMethods: string[];
-  /** True when any method was revoked (used by credential minting
-   *  and Discord grant checks: a revoked identity does not mint or
-   *  grant until it re-verifies). */
+  /** True when any method was revoked. Discord grant checks refuse
+   *  on any revocation; credential minting and ZK commitments
+   *  refuse only when the revocation also drops `verifiedHuman`
+   *  (a non-wallet revocation leaves the wallet seal standing —
+   *  see `credentialEligibility`, OBS-C2). */
   revoked: boolean;
   /** What is still missing for the Verified Human bar (option A),
    *  in order: "wallet" | "score" | "human-check" | "wallet-age". */
