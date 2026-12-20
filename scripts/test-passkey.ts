@@ -214,6 +214,15 @@ await check("registration fmt=none succeeds", async () => {
   if (result.credentialId !== b64urlEncode(credentialId)) throw new Error("credential id mismatch");
 });
 
+await check("registration shows the display name, not the raw identity id", async () => {
+  const options = await registrationOptions(IDENTITY, "Dev", HOST, stores);
+  if (options.user.name !== "Dev") throw new Error(`user.name is ${options.user.name}`);
+  if (options.user.name === IDENTITY.toLowerCase()) throw new Error("user.name leaks the raw identity id");
+  if (b64urlDecode(options.user.id).toString("utf8") !== IDENTITY.toLowerCase()) {
+    throw new Error("user.id no longer binds the identity");
+  }
+});
+
 await check("registration fmt=packed self-attestation succeeds", async () => {
   const credId = randomBytes(32);
   const options = await registrationOptions(IDENTITY, "Dev", HOST, stores);

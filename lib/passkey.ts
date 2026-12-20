@@ -682,7 +682,13 @@ export async function registrationOptions(
     rp: { name: "Spiral ID", id: rpId },
     user: {
       id: b64urlEncode(Buffer.from(identityId.toLowerCase(), "utf8")),
-      name: identityId.toLowerCase(),
+      // The name is what the device shows in the passkey picker — it
+      // used to be the raw identity id (41 chars of hex), which looked
+      // like a giant random key. The identity binding lives in `id`
+      // (userHandle), never in `name`, so showing the display name
+      // here is safe. Existing passkeys keep the old name; only new
+      // ones pick this up.
+      name: displayName,
       displayName,
     },
     pubKeyCredParams: [
