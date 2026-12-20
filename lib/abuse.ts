@@ -131,7 +131,7 @@ export async function socialVelocityBlocked(
     // still apply) rather than blocking every social verification.
     // P2-8: log it — a silent fail-open is how a farm hides. The
     // alert follow-up is an uptime/log monitor on "[abuse]".
-    console.error("[abuse] social velocity store failed (fail-open)", error);
+    console.error("[abuse] social velocity store failed (fail-open)", (error as Error)?.message ?? String(error));
     return { allowed: true };
   }
 }
@@ -165,7 +165,7 @@ export async function recordSocialVelocity(
   } catch (error) {
     // Best-effort only — but P2-8: log it, so a dead velocity store
     // (fail-open caps) is visible instead of silent.
-    console.error("[abuse] recordSocialVelocity failed", error);
+    console.error("[abuse] recordSocialVelocity failed", (error as Error)?.message ?? String(error));
   }
 }
 
@@ -211,7 +211,7 @@ export async function socialGuildWaveBlocked(guildId: string): Promise<boolean> 
   } catch (error) {
     // Velocity store down: fail open (hour/day IP caps still apply)
     // rather than blocking every social verification. P2-8: log it.
-    console.error("[abuse] social guild wave check failed (fail-open)", error);
+    console.error("[abuse] social guild wave check failed (fail-open)", (error as Error)?.message ?? String(error));
     return false;
   }
 }
@@ -315,6 +315,6 @@ export async function recordSocialGuildVelocity(guildId: string): Promise<void> 
     );
   } catch (error) {
     // Best-effort only — P2-8: log it so a dead store is visible.
-    console.error("[abuse] recordSocialGuildVelocity failed", error);
+    console.error("[abuse] recordSocialGuildVelocity failed", (error as Error)?.message ?? String(error));
   }
 }

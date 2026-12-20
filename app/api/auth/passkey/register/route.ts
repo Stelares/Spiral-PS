@@ -32,7 +32,9 @@ export async function POST(request: Request) {
       ).catch(() => null);
     }
     return ok({
-      credentialId: result.credentialId,
+      // The full credential id is NOT returned: the browser just
+      // created this credential and already knows its id, and the
+      // client never uses the echoed value (P2-9, 2026-12-20).
       // A passkey proves possession of a device credential. It does
       // NOT prove humanity and never changes the score or seal.
       note: "Passkey registered. It signs you in on this device — it does not prove you are human.",

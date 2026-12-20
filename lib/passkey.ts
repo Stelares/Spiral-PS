@@ -928,8 +928,12 @@ export async function verifyAuthentication(
 /* ------------------------------------------------------------------ */
 
 export interface ListedPasskey {
-  id: string; // masked credential id (first 6 … last 4 chars)
-  credentialId: string; // full id, needed for the DELETE call
+  // Masked credential id (first 6 … last 4 chars). This is the only
+  // identifier the client ever sees: it is both the display id and
+  // the delete key — the full credential id never leaves the server
+  // in a list response (P2-9, 2026-12-20). The delete route resolves
+  // it back to the stored row server-side.
+  id: string;
   createdAt: string;
   lastUsedAt: string | null;
   transports: string[] | null;
@@ -947,7 +951,6 @@ export async function listPasskeys(identityId: string, stores: PasskeyStores = d
   const rows = await stores.passkeys.list(identityId.toLowerCase());
   return rows.map((row) => ({
     id: maskCredentialId(row.credentialId),
-    credentialId: row.credentialId,
     createdAt: row.createdAt,
     lastUsedAt: row.lastUsedAt,
     transports: row.transports,
@@ -984,14 +987,32 @@ async function remainingLoginMethods(identityId: string, stores: PasskeyStores):
   return passkeys + wallet;
 }
 
+/**
+ * Deletes a passkey by its *masked* id — the `id` the list returns.
+ * The full credential id never reaches the client (P2-9), so the
+ * masked id is resolved back to the stored row server-side, scoped
+ * to this identity's own passkeys. A real credential id keeps 6
+ * leading + 4 trailing base64url chars in the mask (~60 bits), so
+ * two keys of one identity sharing a mask is not expected — but the
+ * lookup never guesses: an ambiguous mask is refused instead of
+ * deleting the wrong key.
+ */
 export async function deletePasskey(
   identityId: string,
-  credentialId: string,
+  maskedId: string,
   stores: PasskeyStores = defaultStores(),
 ): Promise<{ deleted: boolean }> {
   const identity = identityId.toLowerCase();
-  const stored = await stores.passkeys.get(credentialId);
-  if (!stored) throw new PasskeyError("NOT_FOUND", "Passkey not found");
+  const rows = await stores.passkeys.list(identity);
+  const matches = rows.filter((row) => maskCredentialId(row.credentialId) === maskedId);
+  if (matches.length === 0) throw new PasskeyError("NOT_FOUND", "Passkey not found");
+  if (matches.length > 1) {
+    throw new PasskeyError(
+      "AMBIGUOUS_ID",
+      "More than one passkey matches this id. Contact support to remove it.",
+    );
+  }
+  const stored = matches[0];
   if (stored.identityId !== identity) {
     throw new PasskeyError("NOT_OWNER", "This passkey belongs to a different identity");
   }
@@ -1002,6 +1023,6 @@ export async function deletePasskey(
       "This is your last login method. Add another sign-in method before removing it.",
     );
   }
-  const deleted = await stores.passkeys.delete(credentialId);
+  const deleted = await stores.passkeys.delete(stored.credentialId);
   return { deleted };
 }

@@ -1,4 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
+import { encryptField } from "@/lib/crypto";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { setGuildPlan, type PlanId } from "@/lib/plans";
@@ -66,6 +67,17 @@ async function recordOrder(
   const db = getDb();
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
+  // P2-5: the buyer email is stored field-encrypted (AES-256-GCM via
+  // encryptField, same helper as the sign-in nonces), never in
+  // plaintext. The claim route decrypts before comparing. Rows
+  // written before this change stay in plaintext and keep working:
+  // decryptField passes non-"enc:v1:" values through unchanged, and
+  // the COALESCE below keeps the first stored value on redelivery,
+  // so a legacy row is never overwritten — just never re-encrypted.
+  // No migration: the column stays TEXT, the lookup is by session_id
+  // (PK), and the email index is untouched (it now indexes ciphertext
+  // for new rows, which no query uses — see lib/db.ts).
+  const storedEmail = email ? encryptField(email) : null;
   const { rows } = await db.query<{ created_at: Date; guild_id: string | null }>(
     `INSERT INTO v2_stripe_orders (session_id, plan, customer_email, subscription_id)
      VALUES ($1, $2, $3, $4)
@@ -74,7 +86,7 @@ async function recordOrder(
            customer_email = COALESCE(v2_stripe_orders.customer_email, EXCLUDED.customer_email),
            subscription_id = COALESCE(v2_stripe_orders.subscription_id, EXCLUDED.subscription_id)
      RETURNING created_at, guild_id`,
-    [sessionId, plan, email, subscriptionId],
+    [sessionId, plan, storedEmail, subscriptionId],
   );
   const row = rows[0];
   return {

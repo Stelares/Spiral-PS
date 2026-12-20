@@ -375,27 +375,35 @@ await expectCode("authentication rejects unknown credential", "UNKNOWN_CREDENTIA
   await verifyAuthentication(options.challenge, makeAssertionResponse(options.challenge, randomBytes(32), 1), HOST, IDENTITY, stores);
 });
 
-await check("list masks the credential id", async () => {
+await check("list masks the credential id and exposes no full id (P2-9)", async () => {
   const listed = await listPasskeys(IDENTITY, stores);
   if (listed.length < 2) throw new Error(`expected >= 2 passkeys, got ${listed.length}`);
   if (listed.some((row) => !row.id.includes("…"))) throw new Error("masked id missing ellipsis");
+  // The full credential id must not appear anywhere in the response.
+  if (listed.some((row) => "credentialId" in row)) throw new Error("list exposes a credentialId field");
+  const fullId = b64urlEncode(credentialId);
+  if (JSON.stringify(listed).includes(fullId)) throw new Error("list exposes the full credential id");
 });
 
-await check("delete removes a passkey (wallet sign-in remains)", async () => {
+await check("delete removes a passkey by its masked id (wallet sign-in remains)", async () => {
   const listed = await listPasskeys(IDENTITY, stores);
   const target = listed[listed.length - 1];
   if (!target) throw new Error("nothing to delete");
-  const result = await deletePasskey(IDENTITY, target.credentialId, stores);
+  const result = await deletePasskey(IDENTITY, target.id, stores);
   if (!result.deleted) throw new Error("delete returned false");
   const after = await listPasskeys(IDENTITY, stores);
-  if (after.some((row) => row.credentialId === target.credentialId)) throw new Error("passkey still listed");
+  if (after.some((row) => row.id === target.id)) throw new Error("passkey still listed");
 });
 
-await expectCode("delete refuses another identity's passkey", "NOT_OWNER", async () => {
+await expectCode("delete refuses another identity's passkey", "NOT_FOUND", async () => {
   const listed = await listPasskeys(IDENTITY, stores);
   const target = listed[0];
   if (!target) throw new Error("nothing to test");
-  await deletePasskey("0x0000000000000000000000000000000000000000", target.credentialId, stores);
+  await deletePasskey("0x0000000000000000000000000000000000000000", target.id, stores);
+});
+
+await expectCode("delete refuses an unknown masked id", "NOT_FOUND", async () => {
+  await deletePasskey(IDENTITY, "AAAAAA…AAAA", stores);
 });
 
 /* Wallet-less signup (P0 2026-12-18): a fresh identity_ id — the kind

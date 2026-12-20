@@ -43,16 +43,24 @@ export async function register(): Promise<void> {
   registerNodeHandlers();
 }
 
+/** P2-8 — a request URL can carry a wallet address in the path
+ *  (/api/verify/0x…): mask any 40-hex address before logging. */
+function maskWalletInUrl(url: string): string {
+  return url.replace(/0x[a-fA-F0-9]{40}/g, "0x…masked");
+}
+
 export function onRequestError(
   error: { digest?: string } & Error,
   request: { method: string; url: string },
 ): void {
+  // P2-8 — log only digest + error.message, never the stack (it can
+  // carry DB/driver error values) and never the raw URL.
   console.error(
     "[node] request error",
     request.method,
-    request.url,
+    maskWalletInUrl(request.url),
     "digest=",
     error?.digest ?? "none",
-    error?.stack ?? error?.message ?? error,
+    error?.message ?? String(error),
   );
 }

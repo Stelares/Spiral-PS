@@ -20,15 +20,18 @@ export function registerNodeHandlers(): void {
   try {
     if (!process.listenerCount("unhandledRejection")) {
       process.on("unhandledRejection", (reason: unknown) => {
+        // P2-8 — message only: a rejection reason's stack (or a raw
+        // non-Error value) can carry DB/driver error values.
         console.error(
           "[node] unhandledRejection",
-          reason instanceof Error ? reason.stack ?? reason.message : reason,
+          reason instanceof Error ? reason.message : String(reason),
         );
       });
     }
     if (!process.listenerCount("uncaughtException")) {
       process.on("uncaughtException", (error: Error) => {
-        console.error("[node] uncaughtException", error?.stack ?? error?.message ?? error);
+        // P2-8 — message only: the stack can carry DB/driver values.
+        console.error("[node] uncaughtException", error?.message ?? String(error));
       });
     }
   } catch (error) {

@@ -13,10 +13,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     if (!session) return fail("Sign in first", 401, "UNAUTHORIZED");
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const { id } = await params;
-    const credentialId = decodeURIComponent(id);
+    // `id` is the masked id from GET /api/auth/passkey/list — the
+    // full credential id never reaches the client (P2-9), and the
+    // server resolves the mask back to the stored row.
+    const maskedId = decodeURIComponent(id);
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
-    const result = await deletePasskey(session.address, credentialId);
+    const result = await deletePasskey(session.address, maskedId);
     return ok(result);
   } catch (error) {
     if (error instanceof PasskeyError) {
@@ -25,7 +28,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
           ? 404
           : error.code === "NOT_OWNER"
             ? 403
-            : error.code === "LAST_LOGIN_METHOD"
+            : error.code === "LAST_LOGIN_METHOD" || error.code === "AMBIGUOUS_ID"
               ? 409
               : 400;
       return fail(error.message, status, error.code);

@@ -22,9 +22,12 @@ export function handleError(error: unknown) {
   if (error instanceof ZodError) {
     return fail(error.issues[0]?.message ?? "Invalid request", 400, "VALIDATION_ERROR");
   }
-  const code = (error as { code?: string }).code;
+  const code = (error as { code?: string })?.code;
   if (code === "23505") return fail("That handle is already taken", 409, "CONFLICT");
-  console.error("[api]", error);
+  // P2-4 — log only the message (+ code when present), never the
+  // raw error object: a DB/driver error can carry values.
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("[api]", code ? `${code}: ${message}` : message);
   return fail("Internal server error", 500, "INTERNAL_ERROR");
 }
 

@@ -45,6 +45,7 @@ const { POST: webhookPost } = await import("../app/api/stripe/webhook/route");
 const { POST: claimPost } = await import("../app/api/stripe/claim/route");
 const { POST: guildCheckPost } = await import("../app/api/stripe/guild-check/route");
 const { signGuildCheckoutToken } = await import("../lib/stripe");
+const { decryptField } = await import("../lib/crypto");
 const { getGuildAdminStatus, isBotInGuild } = await import("../lib/discord");
 
 // ---------- Discord stub (fetch layer, no bot, no network) ----------
@@ -178,7 +179,12 @@ check("checkout.completed with metadata.plan records the order", res1.status ===
 const order1 = db.order("cs_test_community_1");
 check(
   "order recorded with plan + email + subscription",
-  order1?.plan === "community" && order1?.customerEmail === "buyer@example.com" &&
+  order1?.plan === "community" &&
+    // P2-5: the stored email is ciphertext now (enc:v1:...), never
+    // plaintext — the claim below proves it still decrypts to the
+    // buyer address.
+    (order1?.customerEmail?.startsWith("enc:v1:") ?? false) &&
+    decryptField(order1?.customerEmail ?? "") === "buyer@example.com" &&
     order1?.subscriptionId === "sub_test_community_1",
   JSON.stringify(order1),
 );
@@ -219,6 +225,27 @@ check("plan stays on the first guild", db.guildPlan(GUILD_A).plan === "community
 
 const claimAgain = await postClaim({ session_id: "cs_test_community_1", guild_id: GUILD_A, email: "buyer@example.com" });
 check("re-claim to the same guild is idempotent", claimAgain.status === 200, `status=${claimAgain.status}`);
+
+// ---------- 7b. P2-5: legacy plaintext row still claims ----------
+// Rows written before field encryption store the email in plaintext.
+// decryptField passes those through unchanged, so a buyer whose
+// order predates the fix claims with the same session+email proof.
+// Seeded directly in the fake DB: no webhook writes plaintext anymore.
+// A fresh guild id: GUILD_C must still be Free for section 9 below.
+const GUILD_LEGACY = "666666666666666666";
+db.stripeOrders.set("cs_test_legacy_1", {
+  plan: "community",
+  customerEmail: "legacy@example.com",
+  subscriptionId: null,
+  guildId: null,
+  claimedAt: null,
+  createdAt: new Date(),
+});
+const claimLegacy = await postClaim({ session_id: "cs_test_legacy_1", guild_id: GUILD_LEGACY, email: "legacy@example.com" });
+check("legacy plaintext email still claims", claimLegacy.status === 200, `status=${claimLegacy.status}`);
+const claimLegacyBad = await postClaim({ session_id: "cs_test_legacy_1", guild_id: GUILD_LEGACY, email: "someone-else@example.com" });
+const claimLegacyBadJson = (await claimLegacyBad.json()) as { error?: { code?: string } };
+check("legacy row still rejects a wrong email", claimLegacyBad.status === 403 && claimLegacyBadJson.error?.code === "EMAIL_MISMATCH", `status=${claimLegacyBad.status}`);
 
 // ---------- 8. Legacy metadata key + campaign window ----------
 const resCampaign = await postWebhook(

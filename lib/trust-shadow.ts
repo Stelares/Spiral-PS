@@ -182,12 +182,12 @@ export async function recordTrustShadow(
           ],
         )
         .catch((error: unknown) => {
-          console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : error);
+          console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : String(error));
         });
     }
     return v2;
   } catch (error) {
-    console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : error);
+    console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : String(error));
     return null;
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { decryptField } from "@/lib/crypto";
 import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { isPlanId, setGuildPlan } from "@/lib/plans";
@@ -79,9 +80,15 @@ export async function POST(request: Request) {
     if (!isPlanId(order.plan) || order.plan === "free") {
       return fail("This order is not a paid plan", 400, "NOT_A_PAID_PLAN");
     }
+    // P2-5: customer_email is stored field-encrypted for orders
+    // recorded after the fix; decryptField passes legacy plaintext
+    // rows through unchanged, so both formats claim identically.
+    // (A decrypt failure throws and surfaces as 500 via handleError,
+    // same as the nonce path in /api/auth/verify — a server
+    // misconfiguration, never a silent "wrong email".)
     if (
       !order.customer_email ||
-      order.customer_email.toLowerCase() !== body.email.toLowerCase()
+      decryptField(order.customer_email).toLowerCase() !== body.email.toLowerCase()
     ) {
       console.error("[stripe] claim email mismatch", body.session_id.slice(0, 12), body.guild_id);
       return fail(
