@@ -307,7 +307,8 @@ function HumanCheckSection() {
 
   return (
     <div className="card" style={{ marginTop: "1.4rem" }}>
-      <h3 style={{ fontSize: "1.15rem" }}>No wallet? Take the human check.</h3>
+      <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>Wallet-free · Basic Verified</span>
+      <h3 style={{ fontSize: "1.15rem" }}>Take the human check</h3>
       <p>
         A quick browser check — {NO_DOCS_BIOMETRICS}. Passing it
         earns <strong>Basic Verified</strong>: your signed-in account

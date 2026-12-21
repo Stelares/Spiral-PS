@@ -984,7 +984,6 @@ export default function DashboardClient() {
             </>
           ) : (
             <>
-              <h2 className="dash-empty-title">Choose how to verify</h2>
               <p>
                 You&apos;re signed in. A human check takes a minute and needs
                 no wallet; linking a wallet adds your on-chain history as

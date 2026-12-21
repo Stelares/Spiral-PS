@@ -108,8 +108,9 @@ export default async function VerifyPage({
         and a wallet active 90+ days.
       </p>
 
-      <section className="card feature-card" aria-label="Verify without a wallet">
-        <h3>No wallet? Verify with Discord instead.</h3>
+      <section className="card feature-card" aria-label="Verify with Discord">
+        <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>For Discord communities · Community Verified</span>
+        <h3>Verify with Discord</h3>
         <p>
           Gamers and members without a wallet can verify with their Discord
           account alone: run <code>/verify</code> in a server with the bot,
