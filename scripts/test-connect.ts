@@ -9,9 +9,19 @@
  * - Consent narrowing: the grant is a subset of the request.
  * - Passkeys: implemented (lib/passkey.ts), login only.
  * Run: bun scripts/test-connect.ts
+ *
+ * The in-memory authorization-code issuer below used to live in
+ * lib/connect.ts next to the DB-backed live issuer
+ * (lib/connect-server.ts issueCodeDB/redeemCodeDB) — two issuers,
+ * one of them only used here. It moved into this test file
+ * (2026-12-21, audit Frente B N1) and is built on the same shared
+ * validation the live path uses (isAllowedRedirectUri,
+ * CODE_CHALLENGE_RE, isValidCodeVerifier, codeChallengeS256).
  */
 export {};
 process.env.SPIRALID_CREDENTIAL_SIGNING_KEY = "test-only-credential-secret-not-production";
+
+import { randomBytes } from "node:crypto";
 
 const {
   CONNECT_SCOPES,
@@ -26,17 +36,124 @@ const {
   statesMatch,
   isAllowedRedirectUri,
   DEFAULT_CONNECT_REDIRECTS,
+  CODE_CHALLENGE_RE,
   connectSubject,
-  issueAuthorizationCode,
-  redeemAuthorizationCode,
-  exchangeAuthorizationCodeStub,
-  revokeAuthorization,
-  isAuthorizationRevoked,
-  AUTHORIZATION_CODE_TTL_MS,
   narrowScopes,
   passkeyStatus,
-  __clearConnectStoresForTests,
 } = await import("../lib/connect");
+
+// --- in-memory authorization-code issuer (test-only) ---
+// Same validation as the live path: registered redirect_uri,
+// 43-char base64url code_challenge, 10-min TTL, single-use,
+// PKCE + redirect binding, revocation list.
+
+const AUTHORIZATION_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+interface AuthorizationCodeGrant {
+  code: string;
+  clientId: string;
+  redirectUri: string;
+  scopes: (typeof CONNECT_SCOPES)[number][];
+  subject: string;
+  codeChallenge: string;
+  issuedAtMs: number;
+  expiresAtMs: number;
+}
+
+const codeStore = new Map<string, AuthorizationCodeGrant>();
+
+/** In-memory revocation list (test only): "subject\nclientId" entries. */
+const revokedAuthorizations = new Set<string>();
+
+function revokeAuthorization(subject: string, clientId: string): void {
+  revokedAuthorizations.add(`${subject}\n${clientId}`);
+}
+
+function isAuthorizationRevoked(subject: string, clientId: string): boolean {
+  return revokedAuthorizations.has(`${subject}\n${clientId}`);
+}
+
+/** Test hook: clear the in-memory code store + revocations. */
+function __clearConnectStoresForTests(): void {
+  codeStore.clear();
+  revokedAuthorizations.clear();
+}
+
+function issueAuthorizationCode(input: {
+  clientId: string;
+  redirectUri: string;
+  scopes: (typeof CONNECT_SCOPES)[number][];
+  subject: string;
+  codeChallenge: string;
+  nowMs?: number;
+}): AuthorizationCodeGrant {
+  if (!isAllowedRedirectUri(input.redirectUri)) {
+    throw new Error("redirect_uri not registered");
+  }
+  if (!CODE_CHALLENGE_RE.test(input.codeChallenge)) {
+    throw new Error("invalid code_challenge");
+  }
+  const nowMs = input.nowMs ?? Date.now();
+  const grant: AuthorizationCodeGrant = {
+    code: randomBytes(32).toString("base64url"),
+    clientId: input.clientId,
+    redirectUri: input.redirectUri,
+    scopes: input.scopes,
+    subject: input.subject,
+    codeChallenge: input.codeChallenge,
+    issuedAtMs: nowMs,
+    expiresAtMs: nowMs + AUTHORIZATION_CODE_TTL_MS,
+  };
+  codeStore.set(grant.code, grant);
+  return grant;
+}
+
+/**
+ * Single-use redemption. The code is deleted BEFORE any validation
+ * outcome is returned, so a replayed code never verifies twice.
+ * Validates expiry, redirect_uri binding, PKCE verifier and the
+ * revocation list. Throws with a short reason on any failure.
+ */
+function redeemAuthorizationCode(
+  code: string,
+  input: { codeVerifier: string; redirectUri: string; nowMs?: number },
+): Omit<AuthorizationCodeGrant, "code" | "codeChallenge"> {
+  const grant = codeStore.get(code);
+  codeStore.delete(code);
+  if (!grant) throw new Error("unknown-or-reused-code");
+  const nowMs = input.nowMs ?? Date.now();
+  if (nowMs > grant.expiresAtMs) throw new Error("code-expired");
+  if (input.redirectUri !== grant.redirectUri) throw new Error("redirect-mismatch");
+  if (!isValidCodeVerifier(input.codeVerifier)) throw new Error("invalid-verifier");
+  if (codeChallengeS256(input.codeVerifier) !== grant.codeChallenge) {
+    throw new Error("pkce-mismatch");
+  }
+  if (isAuthorizationRevoked(grant.subject, grant.clientId)) {
+    throw new Error("authorization-revoked");
+  }
+  const { code: _code, codeChallenge: _challenge, ...rest } = grant;
+  void _code;
+  void _challenge;
+  return rest;
+}
+
+/**
+ * Token-exchange stub (test only). Deliberately issues NO token: the
+ * real token endpoint is the DB-backed one in lib/connect-server.ts.
+ * Callers get the validated grant plus an explicit stub marker.
+ */
+function exchangeAuthorizationCodeStub(
+  code: string,
+  input: { codeVerifier: string; redirectUri: string; nowMs?: number },
+): { stub: true; tokenIssued: false; grant: Omit<AuthorizationCodeGrant, "code" | "codeChallenge">; note: string } {
+  const grant = redeemAuthorizationCode(code, input);
+  return {
+    stub: true,
+    tokenIssued: false,
+    grant,
+    note: "Dev stub: code redeemed and consumed, but no access/ID token is issued until the production token endpoint exists.",
+  };
+}
 
 let passed = 0;
 function check(name: string, cond: boolean, extra = "") {

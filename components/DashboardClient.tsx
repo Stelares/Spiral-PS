@@ -393,6 +393,11 @@ export default function DashboardClient() {
             }
           : current,
       );
+      // Local Math.round on purpose: scoreToPct lives in lib/score.ts,
+      // and importing that module from a client component pulls viem
+      // into the browser bundle (~144 KB dead code — proven by the
+      // 2026-12-20 build). Documented mirror; server components use
+      // scoreToPct directly.
       setNotice(`Score updated: ${Math.round(result.score * 100)} / 100.`);
       // The seal may have changed with the score — refresh the
       // verification state from the server.

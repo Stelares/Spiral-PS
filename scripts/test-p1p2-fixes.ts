@@ -389,6 +389,46 @@ check(
   "discord REST retry log masks the path",
   discordSrc.includes("maskDiscordRestPath(path)"),
 );
+
+// OBS-NEW-2 (audit 2026-12-21) — maskDiscordRestPath must mask the
+// generic segments too, and keep masking the original three.
+const { maskDiscordRestPath } = await import("../lib/discord");
+const testGuildId = "1582737720625860640";
+const testUserId = "987654321098765432";
+const testRoleId = "112233445566778899";
+const testChannelId = "123456789012345678";
+const testAppId = "555555555555555555";
+const maskedGuild = discordIdHash("guild", testGuildId);
+const maskedUser = discordIdHash("user", testUserId);
+const maskedRole = discordIdHash("role", testRoleId);
+const maskedChannel = sha256Hex(`discord:channel:${testChannelId}`).slice(0, 16);
+const maskedApp = sha256Hex(`discord:application:${testAppId}`).slice(0, 16);
+check(
+  "maskDiscordRestPath still masks guild/member/role segments",
+  maskDiscordRestPath(`/guilds/${testGuildId}/members/${testUserId}/roles/${testRoleId}`) ===
+    `/guilds/${maskedGuild}/members/${maskedUser}/roles/${maskedRole}`,
+);
+check(
+  "maskDiscordRestPath masks a channels segment",
+  maskDiscordRestPath(`/channels/${testChannelId}/messages`) === `/channels/${maskedChannel}/messages`,
+);
+check(
+  "maskDiscordRestPath masks an applications segment (command registration path)",
+  maskDiscordRestPath(`/applications/${testAppId}/commands`) === `/applications/${maskedApp}/commands`,
+);
+check(
+  "maskDiscordRestPath masks a users segment with the user scope",
+  maskDiscordRestPath(`/users/${testUserId}`) === `/users/${maskedUser}`,
+);
+check(
+  "maskDiscordRestPath leaves short (non-id) numbers alone",
+  maskDiscordRestPath("/channels/123/messages") === "/channels/123/messages" &&
+    maskDiscordRestPath("/guilds/abc/members/xyz") === "/guilds/abc/members/xyz",
+);
+check(
+  "maskDiscordRestPath leaves a path without ids alone",
+  maskDiscordRestPath("/gateway/bot") === "/gateway/bot",
+);
 check(
   "shield decision log hashes the guild id",
   discordSrc.includes('guildIdHash: discordIdHash("guild", input.guildId)'),

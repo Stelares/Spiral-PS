@@ -56,6 +56,21 @@ const FLAG_RDNS: Array<[flag: "isMetaMask" | "isPhantom", rdns: string]> = [
   ["isPhantom", "app.phantom"],
 ];
 
+/**
+ * Known rdns variants that identify the same wallet as their canonical
+ * rdns. The MetaMask in-app browser announces EIP-6963 with rdns
+ * `io.metamask.mobile` (its registered rdns — wagmi's `metaMask()`
+ * connector lists `['io.metamask', 'io.metamask.mobile']` for the same
+ * wallet; see wagmi issue #4404), while `window.ethereum` with the
+ * `isMetaMask` flag maps to `io.metamask`. Without this alias the two
+ * entries get different identity keys and render "MetaMask" and
+ * "MetaMask (2)". Only add entries here with equivalent vendor
+ * evidence; never merge by display name alone.
+ */
+const RDNS_ALIASES: Record<string, string> = {
+  "io.metamask.mobile": "io.metamask",
+};
+
 function nameFromFlags(provider: EthereumProvider): string {
   if (provider.isMetaMask) return "MetaMask";
   if (provider.isPhantom) return "Phantom";
@@ -67,7 +82,8 @@ function identityKey(
   entry: DetectedWalletEntry,
   objectIds: Map<EthereumProvider, number>,
 ): string {
-  const rdns = entry.rdns?.trim().toLowerCase();
+  const rawRdns = entry.rdns?.trim().toLowerCase();
+  const rdns = rawRdns ? (RDNS_ALIASES[rawRdns] ?? rawRdns) : undefined;
   if (rdns) return `rdns:${rdns}`;
   for (const [flag, known] of FLAG_RDNS) {
     if (entry.provider[flag]) return `rdns:${known}`;

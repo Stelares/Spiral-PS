@@ -13,11 +13,11 @@ import {
 } from "@/lib/http";
 import { getSession } from "@/lib/session";
 import {
-  HUMAN_CHECK_VALIDITY_DAYS,
   claimHumanCheckToken,
   consumeHumanCheckNonce,
   getCurrentHumanCheck,
   hashTurnstileToken,
+  humanCheckExpiresAt,
   isHumanCheckTokenReplay,
   issueHumanCheckNonce,
   recordVerification,
@@ -167,7 +167,7 @@ export async function POST(request: Request) {
       return fail("This challenge was already used. Start a new human check.", 409, "TOKEN_REPLAYED");
     }
 
-    const expiresAt = new Date(Date.now() + HUMAN_CHECK_VALIDITY_DAYS * 24 * 60 * 60_000);
+    const expiresAt = humanCheckExpiresAt(new Date());
     const row = await recordVerification(identityId, {
       method: "antibot",
       provider: "turnstile",

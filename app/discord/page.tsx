@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DiscordInstallButton from "@/components/DiscordInstallButton";
-import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { DISCORD_SETUP_STEP, NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { discordConfigured, discordInstallUrl } from "@/lib/discord";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
@@ -19,10 +19,7 @@ export const metadata: Metadata = pageMeta({
 });
 
 const STEPS = [
-  [
-    "Add the bot, run /setup",
-    "Install Spiral ID, then an admin runs /setup and picks the Verified Human role. On the Free plan the bar is fixed at 50 — the same bar as the seal; paid plans can set a custom minimum score. Add social:true to also let members verify without a wallet."
-  ],
+  DISCORD_SETUP_STEP,
   [
     "Members run /verify",
     "Each member gets a private, single-use link and signs one free wallet message on spiralid.com — or, if the server enabled it, verifies without a wallet from their Discord account alone (up to 40 points, Community Verified seal at 28). No documents, no face scan, nothing to leak.",

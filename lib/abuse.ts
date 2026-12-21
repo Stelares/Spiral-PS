@@ -239,18 +239,21 @@ export async function socialGuildWaveBlocked(guildId: string): Promise<boolean> 
  */
 export type AbuseKind = "api-key" | "connect-client" | "stripe-webhook" | "discord-interaction" | "human-check";
 
+/** Shared strike window for every abuse kind: 10 minutes. */
+const ABUSE_WINDOW_MS = 10 * 60_000;
+
 const ABUSE_STRIKE_LIMITS: Record<AbuseKind, { limit: number; windowMs: number }> = {
   // Guessing a 256-bit API key or client secret is infeasible; the
   // cap bounds DB/CPU burn from a guessing loop, not key compromise.
-  "api-key": { limit: 20, windowMs: 10 * 60_000 },
-  "connect-client": { limit: 20, windowMs: 10 * 60_000 },
+  "api-key": { limit: 20, windowMs: ABUSE_WINDOW_MS },
+  "connect-client": { limit: 20, windowMs: ABUSE_WINDOW_MS },
   // Machine senders never send a bad signature legitimately; the
   // higher cap leaves room for a misconfigured secret rotation.
-  "stripe-webhook": { limit: 50, windowMs: 10 * 60_000 },
-  "discord-interaction": { limit: 50, windowMs: 10 * 60_000 },
+  "stripe-webhook": { limit: 50, windowMs: ABUSE_WINDOW_MS },
+  "discord-interaction": { limit: 50, windowMs: ABUSE_WINDOW_MS },
   // Replaying a Turnstile token is never legitimate (tokens are
   // single-use); the cap bounds the flood, the 409 is the answer.
-  "human-check": { limit: 20, windowMs: 10 * 60_000 },
+  "human-check": { limit: 20, windowMs: ABUSE_WINDOW_MS },
 };
 
 /**

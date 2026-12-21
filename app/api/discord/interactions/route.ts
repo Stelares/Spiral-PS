@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { discordIdHash } from "@/lib/crypto";
+import { formatDateShort } from "@/lib/date";
 import { discordConfig, verifyDiscordSignature, DEFAULT_MIN_SCORE } from "@/lib/discord-light";
 import { scoreToPct } from "@/lib/score";
 
@@ -324,7 +325,7 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
     const { getSocialPassByDiscordUser, isSocialStale, SOCIAL_REVERIFY_DAYS } = await import("@/lib/social");
     const pass = await getSocialPassByDiscordUser(userId);
     const lastChecked = pass?.updatedAt
-      ? ` Last verified ${new Date(pass.updatedAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}`
+      ? ` Last verified ${formatDateShort(pass.updatedAt)}`
       : "";
     const stale = pass && isSocialStale(pass.updatedAt)
       ? ` — verification is over ${SOCIAL_REVERIFY_DAYS} days old, run \`/verify\` to re-check.`
@@ -339,7 +340,7 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
     const level = state.revoked
       ? "Basic Verified revoked — re-verify at spiralid.com/verify"
       : state.basicVerified
-        ? `Basic Verified active (authenticated account + human check passed${state.humanCheckExpiresAt ? `, check expires ${new Date(state.humanCheckExpiresAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}` : ""})`
+        ? `Basic Verified active (authenticated account + human check passed${state.humanCheckExpiresAt ? `, check expires ${formatDateShort(state.humanCheckExpiresAt)}` : ""})`
         : "Basic Verified not active — human check expired or missing, pass it again at spiralid.com/verify";
     const role = config?.basicRoleId
       ? "this server grants the Basic Verified role"

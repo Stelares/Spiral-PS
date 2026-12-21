@@ -1,11 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
-import QRCode from "qrcode";
 import PassActions from "./PassActions";
 import ScoreRing from "./ScoreRing";
 import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
 import { formatDateShort } from "@/lib/date";
 import { passAssetPath, passUrl, SITE_URL, type SpiralPass } from "@/lib/pass";
+import { passQrDataUrl } from "@/lib/pass-qr";
 import { scoreToPct } from "@/lib/score";
 import { SEAL_STATE_LABELS } from "@/lib/seal-copy";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
@@ -22,13 +22,7 @@ import { APP_URL } from "@/lib/subdomains";
 export default async function PassCard({ pass, privatePreview = false }: { pass: SpiralPass; privatePreview?: boolean }) {
   const url = passUrl(pass);
   const isPublic = pass.isPublic || pass.demo;
-  const qr = isPublic
-    ? await QRCode.toDataURL(url, {
-        width: 256,
-        margin: 1,
-        color: { dark: "#000000", light: "#bef264" },
-      }).catch(() => null)
-    : null;
+  const qr = isPublic ? await passQrDataUrl(pass) : null;
   const scorePct = scoreToPct(pass.score);
   const isSocial = pass.method === "social";
   const verification =

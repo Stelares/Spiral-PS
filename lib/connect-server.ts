@@ -3,6 +3,8 @@ import { SignJWT, decodeJwt, importJWK, jwtVerify, type JWTPayload } from "jose"
 import { ensureSchema, getDb } from "./db";
 import type { Pool } from "pg";
 import {
+  CODE_CHALLENGE_RE,
+  DEFAULT_CONNECT_REDIRECTS,
   codeChallengeS256,
   connectSubject,
   isAllowedRedirectUri,
@@ -53,21 +55,18 @@ export const CONNECT_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const DEMO_CLIENT_ID = "spiral-demo";
 
 /**
- * Redirect URIs registered for the public demo client. Defaults are
- * localhost (dev) and www.spiralid.com; extra URIs (e.g. Vercel
- * Preview hosts) come from CONNECT_DEMO_REDIRECT_URIS (comma list)
- * — no preview host pattern is hardcoded.
+ * Redirect URIs registered for the public demo client. Derived from
+ * DEFAULT_CONNECT_REDIRECTS (lib/connect.ts) — the demo client
+ * accepts the whole union, never a divergent subset; extra URIs
+ * (e.g. Vercel Preview hosts) come from CONNECT_DEMO_REDIRECT_URIS
+ * (comma list) — no preview host pattern is hardcoded.
  */
 export function demoRedirectUris(): string[] {
-  const defaults = [
-    "http://localhost:3000/connect/callback",
-    "https://www.spiralid.com/connect/callback",
-  ];
   const extra = (process.env.CONNECT_DEMO_REDIRECT_URIS ?? "")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
-  return [...new Set([...defaults, ...extra])];
+  return [...new Set([...DEFAULT_CONNECT_REDIRECTS, ...extra])];
 }
 
 // ---------------------------------------------------------------- types
@@ -648,16 +647,16 @@ export async function validateAuthorizeRequest(
     const error = parsed.reason.startsWith("unknown-scope") ? "invalid_scope" : "invalid_request";
     return fail(error, parsed.reason, redirectUri, state);
   }
-  if (!state || !/^[A-Za-z0-9\-_]{43}$/.test(state)) {
+  if (!state || !CODE_CHALLENGE_RE.test(state)) {
     return fail("invalid_request", "state is required (43-char base64url)", redirectUri, state);
   }
   const nonce = search.get("nonce");
-  if (!nonce || !/^[A-Za-z0-9\-_]{43}$/.test(nonce)) {
+  if (!nonce || !CODE_CHALLENGE_RE.test(nonce)) {
     return fail("invalid_request", "nonce is required (43-char base64url)", redirectUri, state);
   }
   const codeChallenge = search.get("code_challenge");
   const method = search.get("code_challenge_method");
-  if (!codeChallenge || method !== "S256" || !/^[A-Za-z0-9\-_]{43}$/.test(codeChallenge)) {
+  if (!codeChallenge || method !== "S256" || !CODE_CHALLENGE_RE.test(codeChallenge)) {
     return fail("invalid_request", "code_challenge (S256) is required", redirectUri, state);
   }
   // Reject unexpected parameters so a client cannot smuggle extras.
@@ -697,7 +696,7 @@ export async function issueCodeDB(input: {
   if (!client.redirectUris.includes(input.redirectUri)) {
     throw new Error("redirect_uri not registered");
   }
-  if (!/^[A-Za-z0-9\-_]{43}$/.test(input.codeChallenge)) {
+  if (!CODE_CHALLENGE_RE.test(input.codeChallenge)) {
     throw new Error("invalid code_challenge");
   }
   const nowMs = input.nowMs ?? Date.now();
@@ -825,6 +824,7 @@ async function storeRefreshToken(input: {
   const nowMs = input.nowMs ?? Date.now();
   const token = randomBytes(32).toString("base64url");
   const hash = sha256Hex(token);
+  const expiresAtMs = nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000;
   await activeStore().putRefresh({
     tokenHash: hash,
     subject: input.subject,
@@ -832,11 +832,11 @@ async function storeRefreshToken(input: {
     scopes: input.scopes,
     profile: input.profile,
     createdAtMs: nowMs,
-    expiresAtMs: nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000,
+    expiresAtMs,
     revokedAtMs: null,
     rotatedFromHash: input.rotatedFromHash ?? null,
   });
-  return { token, hash, expiresAtMs: nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000 };
+  return { token, hash, expiresAtMs };
 }
 
 /** Issue a fresh access + ID + refresh token set for a grant. */

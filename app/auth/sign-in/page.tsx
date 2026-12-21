@@ -6,6 +6,7 @@ import { PasskeyLoginButton, PasskeySignupButton } from "@/components/PasskeyBut
 import { NOT_PROOF_OF_HUMAN, NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { isSafeConnectReturn } from "@/lib/oidc";
 import { pageMeta } from "@/lib/page-meta";
+import { SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
@@ -61,7 +62,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 function resolveDashboardReturn(value: string | null | undefined): string | null {
   if (!value) return null;
   if (value === "/dashboard") return APP_URL;
-  if (value === "/auth/account") return "https://www.spiralid.com/auth/account";
+  if (value === "/auth/account") return `${SITE_URL}/auth/account`;
   if (value === "/verify") return "/verify";
   if (value === "/") return "/";
   return null;
@@ -117,8 +118,8 @@ export default async function SignInPage({
               <PasskeySignupButton returnTo={dashboardReturn ?? undefined} />
               <p className="auth-method-note">
                 A passkey lives on this device — face, fingerprint or PIN.
-                No wallet, no email. {NOT_PROOF_OF_HUMAN} You will get
-                one-time recovery codes to keep somewhere safe.
+                No wallet, no email. You will get one-time recovery codes
+                to keep somewhere safe.
               </p>
             </>
           ) : null}
@@ -134,14 +135,17 @@ export default async function SignInPage({
 
           <GoogleSignInButton />
           <p className="auth-method-note">
-            Signing in with Google creates a Spiral identity.{" "}
-            {NOT_PROOF_OF_HUMAN}
+            Signing in with Google creates a Spiral identity.
           </p>
 
           <PasskeyLoginButton returnTo={dashboardReturn ?? undefined} />
           <p className="auth-method-note">
-            A passkey signs you in on this device. {NOT_PROOF_OF_HUMAN}
+            A passkey signs you in on this device.
           </p>
+
+          {/* One shared note for both methods above (D8): signing in
+              — with Google or a passkey — is not proof of humanity. */}
+          <p className="auth-method-note">{NOT_PROOF_OF_HUMAN}</p>
         </div>
 
         <p className="legal-note">

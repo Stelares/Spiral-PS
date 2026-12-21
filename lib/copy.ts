@@ -27,3 +27,14 @@ export const NO_DOCS_BIOMETRICS_PERSONAL = "no documents, no biometrics, no pers
  */
 export const NOT_PROOF_OF_HUMAN =
   "It does NOT prove you are human — Verified Human needs a linked wallet with on-chain history, a fresh human check, and a wallet active 90+ days.";
+
+/**
+ * Shared first step of the Discord setup flow (D4): the identical
+ * "Add the bot, run /setup" step on /discord and /giveaway, kept in
+ * one place so the two pages can never drift apart again. The other
+ * steps differ per page and stay inline there.
+ */
+export const DISCORD_SETUP_STEP = [
+  "Add the bot, run /setup",
+  "Install Spiral ID, then an admin runs /setup and picks the Verified Human role. On the Free plan the bar is fixed at 50 — the same bar as the seal; paid plans can set a custom minimum score. Add social:true to also let members verify without a wallet.",
+] as const;

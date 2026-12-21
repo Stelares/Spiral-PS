@@ -81,6 +81,35 @@ check("rdns is case-insensitive (IO.MetaMask vs io.metamask) -> one button", () 
   assert(out.length === 1, `expected 1, got ${out.length}`);
 });
 
+check("MetaMask mobile announce (io.metamask.mobile) + window.ethereum MetaMask -> one button", () => {
+  const announced = mockProvider({ isMetaMask: true });
+  const injected = mockProvider({ isMetaMask: true });
+  assert(announced !== injected, "mocks must be distinct objects");
+  const out = dedupeWalletOptions([
+    { name: "MetaMask", provider: announced, rdns: "io.metamask.mobile" },
+    { name: fallbackWalletName(injected), provider: injected },
+  ]);
+  assert(out.length === 1, `expected 1 option, got ${out.length}`);
+  assert(out[0].name === "MetaMask", `expected MetaMask, got ${out[0].name}`);
+  assert(out[0].provider === announced, "EIP-6963 provider wins");
+});
+
+check("announcements io.metamask + io.metamask.mobile -> one button", () => {
+  const out = dedupeWalletOptions([
+    { name: "MetaMask", provider: mockProvider({ isMetaMask: true }), rdns: "io.metamask" },
+    { name: "MetaMask", provider: mockProvider({ isMetaMask: true }), rdns: "io.metamask.mobile" },
+  ]);
+  assert(out.length === 1, `expected 1, got ${out.length}`);
+});
+
+check("rdns alias is case-insensitive (IO.MetaMask.Mobile) -> one button", () => {
+  const out = dedupeWalletOptions([
+    { name: "MetaMask", provider: mockProvider({ isMetaMask: true }), rdns: "IO.MetaMask.Mobile" },
+    { name: "MetaMask", provider: mockProvider({ isMetaMask: true }), rdns: "io.metamask" },
+  ]);
+  assert(out.length === 1, `expected 1, got ${out.length}`);
+});
+
 check("two genuinely different wallets sharing a display name -> distinct labels", () => {
   const out = dedupeWalletOptions([
     { name: "Wallet", provider: mockProvider(), rdns: "com.example.one" },

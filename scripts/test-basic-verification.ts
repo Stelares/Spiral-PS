@@ -379,7 +379,7 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
   const files = [
     "components/DashboardClient.tsx",
     "components/VerifyFlow.tsx",
-    "app/verify/page.tsx",
+    "components/VerifyWithoutWallet.tsx",
     "app/trust/page.tsx",
     "app/docs/page.tsx",
     "DEVELOPER-API.md",

@@ -4,9 +4,12 @@ import { hashesEqual } from "./auth-identity";
 
 /**
  * Spiral Connect (Roadmap §3) — dev/test-only OAuth 2.0 / OpenID
- * Connect helpers. Pure functions + an in-memory store; NO production
- * wiring, NO external calls, NO Google provider (that belongs
- * to the integrator — see app/connect/demo and SPIRAL-CONNECT.md).
+ * Connect helpers. Pure functions only; NO production wiring, NO
+ * external calls, NO Google provider (that belongs to the integrator
+ * — see app/connect/demo and SPIRAL-CONNECT.md). The live
+ * authorization-code issuer is DB-backed in lib/connect-server.ts
+ * (issueCodeDB / redeemCodeDB); the old in-memory issuer moved to
+ * scripts/test-connect.ts (2026-12-21, audit Frente B N1).
  *
  * Design invariants:
  * - Authorization Code flow with PKCE (S256) only. No implicit flow.
@@ -16,9 +19,10 @@ import { hashesEqual } from "./auth-identity";
  *   NEVER claimable — they are not scopes at all.
  * - Pairwise pseudonym per audience (client), reusing the credential
  *   pairwise logic, so clients cannot link the same person.
- * - Authorization codes: in-memory, TTL 10 min, single-use, bound to
- *   code_challenge + redirect_uri. Revocation list is in-memory here;
- *   production needs a DB table (design in SPIRAL-CONNECT.md).
+ * - Authorization codes: the live issuer is DB-backed
+ *   (lib/connect-server.ts issueCodeDB, TTL 10 min, single-use,
+ *   bound to code_challenge + redirect_uri). The in-memory issuer
+ *   that used to live here now lives in scripts/test-connect.ts.
  */
 
 // ---------------------------------------------------------------- scopes
@@ -99,8 +103,13 @@ export function generateNonce(): string {
   return randomBytes(32).toString("base64url");
 }
 
+/** 43-char base64url: the exact shape of a PKCE S256 code_challenge —
+ *  and, by construction (32 random bytes), of state and nonce too.
+ *  One regex for all three, so the shape can never drift apart. */
+export const CODE_CHALLENGE_RE = /^[A-Za-z0-9\-_]{43}$/;
+
 export function isValidStateOrNonce(value: string): boolean {
-  return /^[A-Za-z0-9\-_]{43}$/.test(value);
+  return CODE_CHALLENGE_RE.test(value);
 }
 
 /** Constant-time comparison for state/nonce round-trip validation. */
@@ -152,115 +161,17 @@ export function connectSubject(passId: string, clientId: string): string {
 }
 
 // ---------------------------------------------------------------- authorization codes (dev, in-memory)
-
-export const AUTHORIZATION_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-
-export interface AuthorizationCodeGrant {
-  code: string;
-  clientId: string;
-  redirectUri: string;
-  scopes: ConnectScope[];
-  subject: string;
-  codeChallenge: string;
-  issuedAtMs: number;
-  expiresAtMs: number;
-}
-
-const codeStore = new Map<string, AuthorizationCodeGrant>();
-
-/** In-memory revocation list (dev only): "subject\nclientId" entries. */
-const revokedAuthorizations = new Set<string>();
-
-export function revokeAuthorization(subject: string, clientId: string): void {
-  revokedAuthorizations.add(`${subject}\n${clientId}`);
-}
-
-export function isAuthorizationRevoked(subject: string, clientId: string): boolean {
-  return revokedAuthorizations.has(`${subject}\n${clientId}`);
-}
-
-/** Dev-only test hook: clear the in-memory code store + revocations. */
-export function __clearConnectStoresForTests(): void {
-  codeStore.clear();
-  revokedAuthorizations.clear();
-}
-
-export function issueAuthorizationCode(input: {
-  clientId: string;
-  redirectUri: string;
-  scopes: ConnectScope[];
-  subject: string;
-  codeChallenge: string;
-  nowMs?: number;
-}): AuthorizationCodeGrant {
-  if (!isAllowedRedirectUri(input.redirectUri)) {
-    throw new Error("redirect_uri not registered");
-  }
-  if (!/^[A-Za-z0-9\-_]{43}$/.test(input.codeChallenge)) {
-    throw new Error("invalid code_challenge");
-  }
-  const nowMs = input.nowMs ?? Date.now();
-  const grant: AuthorizationCodeGrant = {
-    code: randomBytes(32).toString("base64url"),
-    clientId: input.clientId,
-    redirectUri: input.redirectUri,
-    scopes: input.scopes,
-    subject: input.subject,
-    codeChallenge: input.codeChallenge,
-    issuedAtMs: nowMs,
-    expiresAtMs: nowMs + AUTHORIZATION_CODE_TTL_MS,
-  };
-  codeStore.set(grant.code, grant);
-  return grant;
-}
-
-/**
- * Single-use redemption. The code is deleted BEFORE any validation
- * outcome is returned, so a replayed code never verifies twice.
- * Validates expiry, redirect_uri binding, PKCE verifier and the
- * revocation list. Throws with a short reason on any failure.
- */
-export function redeemAuthorizationCode(
-  code: string,
-  input: { codeVerifier: string; redirectUri: string; nowMs?: number },
-): Omit<AuthorizationCodeGrant, "code" | "codeChallenge"> {
-  const grant = codeStore.get(code);
-  codeStore.delete(code);
-  if (!grant) throw new Error("unknown-or-reused-code");
-  const nowMs = input.nowMs ?? Date.now();
-  if (nowMs > grant.expiresAtMs) throw new Error("code-expired");
-  if (input.redirectUri !== grant.redirectUri) throw new Error("redirect-mismatch");
-  if (!isValidCodeVerifier(input.codeVerifier)) throw new Error("invalid-verifier");
-  if (codeChallengeS256(input.codeVerifier) !== grant.codeChallenge) {
-    throw new Error("pkce-mismatch");
-  }
-  if (isAuthorizationRevoked(grant.subject, grant.clientId)) {
-    throw new Error("authorization-revoked");
-  }
-  const { code: _code, codeChallenge: _challenge, ...rest } = grant;
-  void _code;
-  void _challenge;
-  return rest;
-}
-
-/**
- * Token-exchange stub (dev only). Deliberately issues NO token: the
- * real token endpoint needs a DB-backed code store, a signing key and
- * a client registry, none of which exist yet. Callers get the
- * validated grant plus an explicit stub marker.
- */
-export function exchangeAuthorizationCodeStub(
-  code: string,
-  input: { codeVerifier: string; redirectUri: string; nowMs?: number },
-): { stub: true; tokenIssued: false; grant: Omit<AuthorizationCodeGrant, "code" | "codeChallenge">; note: string } {
-  const grant = redeemAuthorizationCode(code, input);
-  return {
-    stub: true,
-    tokenIssued: false,
-    grant,
-    note: "Dev stub: code redeemed and consumed, but no access/ID token is issued until the production token endpoint exists.",
-  };
-}
+//
+// REMOVED (2026-12-21, audit Frente B N1): the in-memory authorization
+// code issuer (issueAuthorizationCode / redeemAuthorizationCode /
+// exchangeAuthorizationCodeStub, AUTHORIZATION_CODE_TTL_MS) lived here
+// next to the DB-backed issuer in lib/connect-server.ts (issueCodeDB /
+// redeemCodeDB) — two issuers, one of them only used by
+// scripts/test-connect.ts. It now lives in that test file, built on
+// the shared pure helpers below (isAllowedRedirectUri,
+// CODE_CHALLENGE_RE, isValidCodeVerifier, codeChallengeS256). The live
+// path is issueCodeDB/redeemCodeDB only; nothing in production imports
+// the in-memory issuer.
 
 // ---------------------------------------------------------------- passkeys / WebAuthn (implemented — see below)
 

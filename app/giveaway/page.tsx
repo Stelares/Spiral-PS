@@ -3,7 +3,7 @@ import Link from "next/link";
 import DiscordInstallButton from "@/components/DiscordInstallButton";
 import FaqSection from "@/components/FaqSection";
 import { discordConfigured, discordInstallUrl } from "@/lib/discord";
-import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { DISCORD_SETUP_STEP, NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
@@ -21,13 +21,10 @@ export const metadata: Metadata = pageMeta({
 });
 
 const STEPS = [
-  [
-    "Add the bot, run /setup",
-    "Install Spiral ID, then an admin runs /setup and picks the Verified Human role. On the Free plan the bar is fixed at 50 — the same bar as the seal; paid plans can set a custom minimum score. Add social:true to also let members verify without a wallet.",
-  ],
+  DISCORD_SETUP_STEP,
   [
     "Members verify in a minute",
-    "Each member connects a wallet, signs one free message, and gets a score from their real on-chain history — 50 or more, a fresh human check and a wallet active 90+ days earn the Verified Human seal. No wallet? If the server enabled it, they verify from their Discord account instead: up to 40 points, Community Verified seal at 28.",
+    "Each member connects a wallet, signs one free message, and gets a score from their real on-chain history — 50 or more, a fresh human check and a wallet active 90+ days earn the Verified Human seal. No wallet? See the no-wallet path below.",
   ],
   [
     "Draw from verified humans only",
@@ -49,7 +46,7 @@ const WAYS = [
 const FAQ = [
   {
     q: "Do members need a wallet to enter?",
-    a: "No. Members with a wallet verify with one free signature. Members without one can verify from their Discord account alone — if the admin enabled the no-wallet path with /setup social:true. The no-wallet seal is weaker and labelled Community Verified, so use it for small giveaways.",
+    a: "No. Members with a wallet verify with one free signature. Members without one can verify from their Discord account alone — if the admin enabled the no-wallet path with /setup social:true. See \"Without a wallet — Community Verified\" above for how it works and its limits.",
   },
   {
     q: "What if a real member scores below 50?",

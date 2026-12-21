@@ -1060,12 +1060,22 @@ async function discordRetryAfterSeconds(response: Response): Promise<number | nu
  */
 /** P2-12 — the REST path carries guild/user/role ids
  *  (/guilds/<id>/members/<id>/roles/<id>): mask each segment with
- *  its scoped hash before logging, keeping the path shape. */
-function maskDiscordRestPath(path: string): string {
+ *  its scoped hash before logging, keeping the path shape.
+ *  OBS-NEW-2 (audit 2026-12-21) — defence in depth: also mask the
+ *  generic segments /channels/, /applications/ and /users/, so a
+ *  future log of a new REST path (e.g. command registration
+ *  /applications/<clientId>/commands) never leaks a raw id.
+ *  discordIdHash only scopes guild/user/role, so channels and
+ *  applications use the same `discord:<scope>:` formula via
+ *  sha256Scoped, keeping their hashes unlinkable from the others. */
+export function maskDiscordRestPath(path: string): string {
   return path
     .replace(/\/guilds\/(\d{17,20})/g, (_m, id: string) => `/guilds/${discordIdHash("guild", id)}`)
     .replace(/\/members\/(\d{17,20})/g, (_m, id: string) => `/members/${discordIdHash("user", id)}`)
-    .replace(/\/roles\/(\d{17,20})/g, (_m, id: string) => `/roles/${discordIdHash("role", id)}`);
+    .replace(/\/roles\/(\d{17,20})/g, (_m, id: string) => `/roles/${discordIdHash("role", id)}`)
+    .replace(/\/channels\/(\d{17,20})/g, (_m, id: string) => `/channels/${sha256Scoped("discord:channel", id).slice(0, 16)}`)
+    .replace(/\/applications\/(\d{17,20})/g, (_m, id: string) => `/applications/${sha256Scoped("discord:application", id).slice(0, 16)}`)
+    .replace(/\/users\/(\d{17,20})/g, (_m, id: string) => `/users/${discordIdHash("user", id)}`);
 }
 
 async function discordRest(

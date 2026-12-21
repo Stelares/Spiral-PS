@@ -140,7 +140,7 @@ export default function DocsPage() {
 
           <section id="quick-start">
             <h2>Quick Start</h2>
-            <p>No SDK install needed — one HTTP call checks a Spiral Pass or a wallet:</p>
+            <p>One HTTP call checks a Spiral Pass or a wallet:</p>
             <DevTabs />
           </section>
 
@@ -182,16 +182,9 @@ export default function DocsPage() {
               </table>
             </div>
             <p>
-              The score runs from 0 to 1; <code>verifiedHuman</code> is true
-              when the identity holds the Verified Human seal (score 0.5+,
-              a fresh human check, and a wallet active 90+ days — or the
-              grandfathered legacy seal). The endpoint accepts a pass id, a
-              handle, or the short code from a{" "}
-              <code>spiralid.com/p/&lt;code&gt;</code> link. Requests are
-              rate-limited — see <a href="#api-keys">API Keys</a> for higher
-              limits. The response contract is unchanged by score-engine
-              updates — the same fields, the same 0-to-1 scale, the same 0.5
-              score leg.
+              Rate limits for keyed calls are listed under{" "}
+              <a href="#api-keys">API Keys</a> below, and the response
+              contract does not change with score-engine updates.
             </p>
             <p>
               <code>verification.basicVerified</code> is the wallet-free

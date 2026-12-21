@@ -274,6 +274,13 @@ export const HUMAN_CHECK_NONCE_TTL_MS = 10 * 60_000;
  *  change them together; each is decided on its own. */
 export const HUMAN_CHECK_VALIDITY_DAYS = 30;
 
+/** Expiry of a human check passed at `passedAt`: validity days after
+ *  the pass. Single formula for both writers (recordHumanCheck here
+ *  and POST /api/auth/human-check) so the two can never drift apart. */
+export function humanCheckExpiresAt(passedAt: Date): Date {
+  return new Date(passedAt.getTime() + HUMAN_CHECK_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+}
+
 export async function issueHumanCheckNonce(identityId: string): Promise<string> {
   const db = getDb();
   if (!db) throw new Error("Database not configured");
@@ -888,9 +895,7 @@ export async function recordHumanCheck(
     const claimed = await claimHumanCheckToken(input.tokenHash, identityId);
     if (!claimed) return null;
     const passedAt = input.passedAt ?? new Date();
-    const expiresAt = new Date(
-      passedAt.getTime() + HUMAN_CHECK_VALIDITY_DAYS * 24 * 60 * 60 * 1000,
-    );
+    const expiresAt = humanCheckExpiresAt(passedAt);
     const row = await recordVerification(identityId, {
       method: "antibot",
       provider: input.provider,

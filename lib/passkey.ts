@@ -38,6 +38,14 @@ import { maskMiddle } from "./pass";
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
 export const PASSKEY_TIMEOUT_MS = 60_000;
 
+/** Identity ids are lowercase hex (generated lowercase, stored
+ *  lowercase). Normalize once at each entry point so every store
+ *  lookup and comparison uses the same form — lowercase is
+ *  idempotent, so this never changes behaviour. */
+export function normalizeIdentityId(identityId: string): string {
+  return identityId.toLowerCase();
+}
+
 const PASSKEY_DDL = `
 CREATE TABLE IF NOT EXISTS v2_passkeys (
   credential_id TEXT PRIMARY KEY,
@@ -677,13 +685,14 @@ export async function registrationOptions(
   stores: PasskeyStores = defaultStores(),
 ): Promise<RegistrationOptions> {
   const rpId = rpIdForHost(host);
-  const { challenge } = await stores.challenges.create(identityId.toLowerCase(), "registration");
-  const existing = await stores.passkeys.list(identityId.toLowerCase());
+  const identity = normalizeIdentityId(identityId);
+  const { challenge } = await stores.challenges.create(identity, "registration");
+  const existing = await stores.passkeys.list(identity);
   return {
     challenge,
     rp: { name: "Spiral ID", id: rpId },
     user: {
-      id: b64urlEncode(Buffer.from(identityId.toLowerCase(), "utf8")),
+      id: b64urlEncode(Buffer.from(identity, "utf8")),
       // The name is what the device shows in the passkey picker — it
       // used to be the raw identity id (41 chars of hex), which looked
       // like a giant random key. The identity binding lives in `id`
@@ -720,7 +729,7 @@ export async function verifyRegistration(
   stores: PasskeyStores = defaultStores(),
 ): Promise<{ credentialId: string; transports: string[]; aaguid: string | null }> {
   const rpId = rpIdForHost(host);
-  const identity = identityId.toLowerCase();
+  const identity = normalizeIdentityId(identityId);
   if (response.type !== "public-key") throw new PasskeyError("BAD_RESPONSE", "Not a public-key credential");
   // Consume first: a challenge is single-use even when verification fails.
   const consumed = await stores.challenges.consume(challenge, "registration");
@@ -825,7 +834,7 @@ export async function authenticationOptions(
   stores: PasskeyStores = defaultStores(),
 ): Promise<AuthenticationOptions> {
   const rpId = rpIdForHost(host);
-  const identity = identityId?.toLowerCase() ?? null;
+  const identity = identityId == null ? null : normalizeIdentityId(identityId);
   const { challenge } = await stores.challenges.create(identity, "authentication");
   const creds = identity ? await stores.passkeys.list(identity) : [];
   return {
@@ -851,13 +860,14 @@ export async function verifyAuthentication(
   stores: PasskeyStores = defaultStores(),
 ): Promise<{ identityId: string; credentialId: string }> {
   const rpId = rpIdForHost(host);
+  const expectedIdentity = expectedIdentityId ? normalizeIdentityId(expectedIdentityId) : null;
   if (response.type !== "public-key") throw new PasskeyError("BAD_RESPONSE", "Not a public-key credential");
   const consumed = await stores.challenges.consume(challenge, "authentication");
   if (!consumed.ok) {
     throw new PasskeyError("CHALLENGE_INVALID", "Challenge expired, already used, or never issued");
   }
   const boundIdentity = consumed.identityId;
-  if (expectedIdentityId && boundIdentity && boundIdentity !== expectedIdentityId.toLowerCase()) {
+  if (expectedIdentity && boundIdentity && boundIdentity !== expectedIdentity) {
     throw new PasskeyError("CHALLENGE_MISMATCH", "Challenge was issued for a different identity");
   }
   const clientDataBytes = parseClientData(response.response.clientDataJSON, "webauthn.get", challenge, rpId);
@@ -868,7 +878,7 @@ export async function verifyAuthentication(
   }
   const stored = await stores.passkeys.get(credentialId);
   if (!stored) throw new PasskeyError("UNKNOWN_CREDENTIAL", "This passkey is not registered");
-  if (expectedIdentityId && stored.identityId !== expectedIdentityId.toLowerCase()) {
+  if (expectedIdentity && stored.identityId !== expectedIdentity) {
     throw new PasskeyError("WRONG_IDENTITY", "This passkey belongs to a different identity");
   }
   if (boundIdentity && stored.identityId !== boundIdentity) {
@@ -879,7 +889,7 @@ export async function verifyAuthentication(
   if (response.response.userHandle) {
     let handleIdentity: string;
     try {
-      handleIdentity = b64urlDecode(response.response.userHandle).toString("utf8").toLowerCase();
+      handleIdentity = normalizeIdentityId(b64urlDecode(response.response.userHandle).toString("utf8"));
     } catch {
       throw new PasskeyError("BAD_USER_HANDLE", "userHandle is not valid base64url");
     }
@@ -948,7 +958,7 @@ export function maskCredentialId(credentialId: string): string {
 }
 
 export async function listPasskeys(identityId: string, stores: PasskeyStores = defaultStores()): Promise<ListedPasskey[]> {
-  const rows = await stores.passkeys.list(identityId.toLowerCase());
+  const rows = await stores.passkeys.list(normalizeIdentityId(identityId));
   return rows.map((row) => ({
     id: maskCredentialId(row.credentialId),
     createdAt: row.createdAt,
@@ -1026,7 +1036,7 @@ export async function deletePasskey(
   maskedId: string,
   stores: PasskeyStores = defaultStores(),
 ): Promise<{ deleted: boolean }> {
-  const identity = identityId.toLowerCase();
+  const identity = normalizeIdentityId(identityId);
   const rows = await stores.passkeys.list(identity);
   const matches = rows.filter((row) => maskCredentialId(row.credentialId) === maskedId);
   if (matches.length === 0) throw new PasskeyError("NOT_FOUND", "Passkey not found");

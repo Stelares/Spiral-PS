@@ -97,17 +97,6 @@ export default async function VerifyPage({
         {!session && !linkMode ? <VerifyWithoutWallet /> : null}
       </div>
 
-      {/* One-line seal map (B6 copy honesty): the wallet-free card
-          above explains Basic Verified in full; this line keeps the
-          page itself stating that Basic Verified is not the Verified
-          Human seal, so the distinction survives without a third
-          card repeating the whole explanation. */}
-      <p className="small" style={{ textAlign: "center", marginTop: "1.2rem" }}>
-        The wallet-free path earns <strong>Basic Verified</strong> — it is
-        not the Verified Human seal, which needs a wallet, 50+ points,
-        and a wallet active 90+ days.
-      </p>
-
       <section className="card feature-card" aria-label="Verify with Discord">
         <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>For Discord communities · Community Verified</span>
         <h3>Verify with Discord</h3>
@@ -117,7 +106,7 @@ export default async function VerifyPage({
           open the private link, and choose <strong>Verify without a wallet</strong>.
           We score what Discord itself can prove — account age, time in the
           server, roles, and boosting — up to 40 points, with a separate{" "}
-          <strong>Community Verified</strong> seal at 28. It never earns the
+          <strong>Community Verified</strong> seal at 28. It is never the
           Verified Human seal, never reaches 50, and only works in servers
           whose admin enabled it. A verification lasts 30 days, then you
           re-verify. {NO_DOCS_BIOMETRICS_CAP}.

@@ -133,10 +133,9 @@ export default function SupportPage() {
                 <p>
                   Score by network, Spiral Pass visibility and handle, API
                   keys, and security — all in one place at{" "}
-                  <Link href={APP_URL}>your dashboard</Link>, or{" "}
-                  <a href="https://app.spiralid.com">app.spiralid.com</a>.
-                  Signed out, it shows the same &ldquo;Prove you&apos;re
-                  human&rdquo; entry — never a dead end.
+                  <Link href={APP_URL}>your dashboard</Link>. Signed out, it
+                  shows the same &ldquo;Prove you&apos;re human&rdquo; entry
+                  — never a dead end.
                 </p>
               </section>
             </div>
