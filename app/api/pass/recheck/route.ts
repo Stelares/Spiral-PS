@@ -14,6 +14,7 @@ import { getSession } from "@/lib/session";
 import { passNeedsRevalidation } from "@/lib/pass";
 import { recordTrustShadow, startWalletAgeLookup } from "@/lib/trust-shadow";
 import {
+  getCurrentHumanCheckEvidence,
   identityIdForWalletAddress,
   recordWalletVerification,
 } from "@/lib/verification";
@@ -46,12 +47,22 @@ export async function POST(request: Request) {
     // Trust Engine V2 SHADOW MODE (see lib/trust-shadow.ts): V2 is
     // computed from the same live result and recorded aggregate-only.
     // It never influences `score`, `isVerified`, or the stored pass.
+    // The human-check evidence is read here too (2026-12-21): until
+    // now no call site passed a check, so every production row
+    // recorded human_check_known=false. Best effort — a store
+    // failure degrades to no evidence, never to a failed recheck.
     const agePromise = startWalletAgeLookup(session.address);
     const live = await humanityScore(session.address);
     if (live.checkedNetworks === 0) {
       return fail("Could not reach the score networks right now. Try again in a moment.", 503, "RPC_UNAVAILABLE");
     }
-    await recordTrustShadow(db, live, { agePromise });
+    const identityId =
+      session.identityId ??
+      (await identityIdForWalletAddress(session.address).catch(() => null));
+    const humanCheck = identityId
+      ? await getCurrentHumanCheckEvidence(identityId).catch(() => null)
+      : null;
+    await recordTrustShadow(db, live, { agePromise, humanCheck });
 
     const stored = await db.query<{ score: number; is_verified: boolean; updated_at: Date }>(
       "SELECT score, is_verified, updated_at FROM v2_users WHERE address = $1",
@@ -78,9 +89,6 @@ export async function POST(request: Request) {
       // new Verified Human bar applies. Best-effort — a store
       // failure must never fail the recheck itself.
       if (passNeedsRevalidation(stored.rows[0].updated_at)) {
-        const identityId =
-          session.identityId ??
-          (await identityIdForWalletAddress(session.address).catch(() => null));
         if (identityId) {
           const walletAgeDays = await Promise.race([
             agePromise.catch(() => null),

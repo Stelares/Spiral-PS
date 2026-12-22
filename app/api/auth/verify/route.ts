@@ -15,7 +15,7 @@ import {
 import { maskAddress, newPassId, passNeedsRevalidation, passPath } from "@/lib/pass";
 import { newShortCode } from "@/lib/short-code";
 import { createIdentitySession, getSession, isSessionConfigured } from "@/lib/session";
-import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
+import { getVerificationState, getCurrentHumanCheckEvidence, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
 import {
   IDENTITY_NONCE_TTL_MS,
   IdentityError,
@@ -95,10 +95,24 @@ export async function POST(request: Request) {
     // latency. V2 is computed from the SAME live result and recorded
     // as an aggregate-only row; it never influences `score`,
     // `isVerified`, the pass, or the session below.
+    //
+    // The human-check evidence is read here too (2026-12-21): the
+    // shadow table has human_check_known/fresh columns, but no call
+    // site ever passed a check, so every production row recorded
+    // known=false. The identity is looked up BEFORE the shadow row
+    // — a first-time wallet has no identity yet, so there is
+    // genuinely no check on record and the row says so. Best
+    // effort: a store failure degrades to no evidence, never to a
+    // failed verify. The lookup is reused below, so the identity is
+    // not read twice.
+    const linkedIdentity = await findIdentityByLinkedAccount("wallet", hashSubject(address)).catch(() => null);
+    const humanCheck = linkedIdentity
+      ? await getCurrentHumanCheckEvidence(linkedIdentity.id).catch(() => null)
+      : null;
     const scored = await scoreWithAge(address);
     const live = scored.live;
     const trustV2 = live.checkedNetworks > 0
-      ? await recordTrustShadow(db, live, { agePromise: scored.agePromise })
+      ? await recordTrustShadow(db, live, { agePromise: scored.agePromise, humanCheck })
       : null;
     // Wallet age for the verification evidence row (option A leg).
     // The lookup already ran in parallel with the score read; wait
@@ -162,7 +176,7 @@ export async function POST(request: Request) {
     const existingSession = await getSession().catch(() => null);
     let identityId: string;
     if (existingSession?.identityId) {
-      const other = await findIdentityByLinkedAccount("wallet", hashSubject(address));
+      const other = linkedIdentity;
       if (other && other.id !== existingSession.identityId) {
         return fail("This wallet is already linked to another identity", 409, "ALREADY_LINKED");
       }
@@ -182,7 +196,7 @@ export async function POST(request: Request) {
       );
       identityId = existingSession.identityId;
     } else {
-      const other = await findIdentityByLinkedAccount("wallet", hashSubject(address));
+      const other = linkedIdentity;
       if (other) {
         identityId = other.id;
       } else {

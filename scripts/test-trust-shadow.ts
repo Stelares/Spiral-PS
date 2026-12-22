@@ -17,15 +17,19 @@
  */
 import { scoreFromSignals, type RawSignal } from "../lib/score";
 import { scoreSocial } from "../lib/social";
-import { trustEngineFromSocial, trustEngineFromWallet } from "../lib/trust-engine";
+import { TRUST_ENGINE_VERSION, trustEngineFromSocial, trustEngineFromWallet } from "../lib/trust-engine";
 import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain, WALLET_AGE_CHAINS } from "../lib/wallet-age";
 import {
   experimentalTrustV2Field,
+  formatTrustShadowReport,
   recordTrustShadow,
+  recordTrustShadowSocial,
+  shadowReadiness,
   shadowRowFromTrustEngine,
   trustShadowEnabled,
   trustShadowMetrics,
   trustShadowSummary,
+  type TrustShadowMetrics,
 } from "../lib/trust-shadow";
 
 let passed = 0;
@@ -330,6 +334,11 @@ check(
   insertedWithCheck.length === 1 && insertedWithCheck[0]?.[13] === true && insertedWithCheck[0]?.[14] === true,
   `params[13]=${String(insertedWithCheck[0]?.[13])} params[14]=${String(insertedWithCheck[0]?.[14])}`,
 );
+check(
+  "recordTrustShadow inserts the engine version as the last param",
+  insertedWithCheck.length === 1 && insertedWithCheck[0]?.[15] === TRUST_ENGINE_VERSION,
+  `params[15]=${String(insertedWithCheck[0]?.[15])}`,
+);
 const insertedNoCheck: unknown[][] = [];
 const noCheckDb = {
   query: async (_sql: string, params: unknown[]) => {
@@ -352,6 +361,8 @@ const summaryDb = {
         sealed_v1: "7",
         low_sybil: "3",
         sealed_low_sybil: "2",
+        sealed_low_composite: "1",
+        no_native_balance: "2",
         mean_delta: "-0.5",
         mean_composite: "70.0",
         age_known: "8",
@@ -367,6 +378,16 @@ check(
   summary !== null && summary.rows === 10 && summary.sealedV1 === 7 && summary.sealedLowSybil === 2,
   `rows=${summary?.rows} sealedLowSybil=${summary?.sealedLowSybil}`,
 );
+check(
+  "summary: sealed-low-composite count (cheap-seal population)",
+  summary !== null && summary.sealedLowComposite === 1,
+  `sealedLowComposite=${summary?.sealedLowComposite}`,
+);
+check(
+  "summary: no-native-balance count",
+  summary !== null && summary.noNativeBalance === 2,
+  `noNativeBalance=${summary?.noNativeBalance}`,
+);
 check("summary: walletAgeKnownRate is 8/10", summary !== null && summary.walletAgeKnownRate === 0.8, `rate=${summary?.walletAgeKnownRate}`);
 check("summary: humanCheckKnownRate is 4/10", summary !== null && summary.humanCheckKnownRate === 0.4, `rate=${summary?.humanCheckKnownRate}`);
 check("summary: humanCheckKnown/Fresh counts", summary !== null && summary.humanCheckKnown === 4 && summary.humanCheckFresh === 3);
@@ -379,6 +400,8 @@ const emptySummaryDb = {
         sealed_v1: "0",
         low_sybil: "0",
         sealed_low_sybil: "0",
+        sealed_low_composite: "0",
+        no_native_balance: "0",
         mean_delta: null,
         mean_composite: null,
         age_known: "0",
@@ -390,8 +413,9 @@ const emptySummaryDb = {
 } as never;
 const emptySummary = await trustShadowSummary(emptySummaryDb);
 check("summary: zero rows gives null rates, not NaN", emptySummary !== null && emptySummary.walletAgeKnownRate === null && emptySummary.humanCheckKnownRate === null && emptySummary.meanDelta === null);
+check("summary: zero rows gives zero cheap-seal counts", emptySummary !== null && emptySummary.sealedLowComposite === 0 && emptySummary.noNativeBalance === 0);
 
-// --- 9. Shadow metrics (aggregate + by-tier + by-source) ---
+// --- 9. Shadow metrics (aggregate + by-tier + by-source + by-method + by-version) ---
 const metricsDb = {
   query: async (sql: string) => {
     if (sql.includes("GROUP BY wallet_age_tier")) {
@@ -410,6 +434,22 @@ const metricsDb = {
         ],
       };
     }
+    if (sql.includes("GROUP BY method")) {
+      return {
+        rows: [
+          { method: "wallet", rows: "4", sealed_v1: "3", mean_composite: "78.0" },
+          { method: "social", rows: "1", sealed_v1: "1", mean_composite: "35.0" },
+        ],
+      };
+    }
+    if (sql.includes("GROUP BY engine_version")) {
+      return {
+        rows: [
+          { version: "trust-engine-v2.1", rows: "4" },
+          { version: "trust-engine-v2", rows: "1" },
+        ],
+      };
+    }
     return {
       rows: [
         {
@@ -417,6 +457,8 @@ const metricsDb = {
           sealed_v1: "4",
           low_sybil: "2",
           sealed_low_sybil: "1",
+          sealed_low_composite: "1",
+          no_native_balance: "1",
           mean_delta: "-0.1",
           mean_composite: "75.5",
           age_known: "4",
@@ -432,6 +474,11 @@ check(
   "metrics: totals + sealed-but-cheap count",
   metrics !== null && metrics.rows === 5 && metrics.sealedV1 === 4 && metrics.sealedLowSybil === 1,
   `rows=${metrics?.rows} sealedLowSybil=${metrics?.sealedLowSybil}`,
+);
+check(
+  "metrics: sealed-low-composite + no-native-balance counts",
+  metrics !== null && metrics.sealedLowComposite === 1 && metrics.noNativeBalance === 1,
+  `sealedLowComposite=${metrics?.sealedLowComposite} noNativeBalance=${metrics?.noNativeBalance}`,
 );
 check("metrics: age-known rate is 4/5", metrics !== null && metrics.ageKnownRate === 0.8, `rate=${metrics?.ageKnownRate}`);
 check("metrics: humanCheckKnownRate is 2/5", metrics !== null && metrics.humanCheckKnownRate === 0.4, `rate=${metrics?.humanCheckKnownRate}`);
@@ -451,15 +498,34 @@ check(
     metrics.bySource.find((s) => s.source === "discord")?.rows === 1,
   JSON.stringify(metrics?.bySource),
 );
+check(
+  "metrics: by-method breakdown (wallet + social, never averaged together)",
+  metrics !== null &&
+    metrics.byMethod.length === 2 &&
+    metrics.byMethod.find((m) => m.method === "wallet")?.rows === 4 &&
+    metrics.byMethod.find((m) => m.method === "social")?.rows === 1 &&
+    metrics.byMethod.find((m) => m.method === "social")?.meanComposite === 35,
+  JSON.stringify(metrics?.byMethod),
+);
+check(
+  "metrics: by-version breakdown (two engines never mix silently)",
+  metrics !== null &&
+    metrics.byVersion.length === 2 &&
+    metrics.byVersion.find((v) => v.version === "trust-engine-v2.1")?.rows === 4 &&
+    metrics.byVersion.find((v) => v.version === "trust-engine-v2")?.rows === 1,
+  JSON.stringify(metrics?.byVersion),
+);
 check("metrics: DB failure returns null (never throws)", (await trustShadowMetrics(failingDb as never)) === null);
 
-// --- 10. Known gap (calibration 2026-12-18): social-only has NO shadow coverage ---
-// `recordTrustShadow` takes a HumanityResult (wallet only) and the
-// shadow row hardcodes method "wallet". A social-only observation
-// therefore has nowhere to go — the V2-vs-V1 comparison for
-// Google/passkey-only and social-only accounts is unmeasured in
-// production shadow. These checks pin the gap so it cannot silently
-// change: if a social shadow row is ever added, they must be updated.
+// --- 10. Social shadow coverage (2026-12-21 — the 2026-12-18 gap, now closed) ---
+// Before this change `recordTrustShadow` took a HumanityResult
+// (wallet only) and the shadow row hardcoded method "wallet", so a
+// social-only observation had nowhere to go. The wallet-free path
+// is the primary growth path, so its traffic was invisible to the
+// shadow. Social rows now record method "social", legacyVerified =
+// the Community Verified seal, tier "social" (wallet age does not
+// apply), and the social legacy score on its own 0–0.40 scale —
+// aggregates must be read split by method (see §9 byMethod).
 const socialForGap = scoreSocial({
   accountCreatedAt: new Date("2025-12-18T00:00:00Z"),
   guildJoinedAt: new Date("2026-09-09T00:00:00Z"),
@@ -468,9 +534,95 @@ const socialForGap = scoreSocial({
   now: NOW,
 });
 const socialV2ForGap = trustEngineFromSocial(socialForGap, { humanCheck: FRESH_CHECK, now: NOW });
-check("gap: social engine result is method social, never verified-human", socialV2ForGap.method === "social" && socialV2ForGap.legacyVerifiedHuman === false);
-const socialRow = shadowRowFromTrustEngine(socialV2ForGap as never);
-check("gap: shadow row hardcodes method wallet even for a social result — social observations must NOT be recorded here", socialRow.method === "wallet");
-check("gap: shadow summary/metrics count wallet rows only (no social source exists)", true); // enforced by the TrustShadowSource type ("web" | "discord") + method "wallet"
+check("social: engine result is method social, never verified-human", socialV2ForGap.method === "social" && socialV2ForGap.legacyVerifiedHuman === false);
+const socialRow = shadowRowFromTrustEngine(socialV2ForGap);
+check(
+  "social: shadow row records method social (not wallet)",
+  socialRow.method === "social",
+  `method=${socialRow.method}`,
+);
+check(
+  "social: legacyVerified is the Community Verified seal",
+  socialRow.legacyVerified === true && socialRow.legacyScore === 0.28,
+  `legacyVerified=${socialRow.legacyVerified} legacyScore=${socialRow.legacyScore}`,
+);
+check(
+  "social: tier is social, age unknown (wallet age does not apply)",
+  socialRow.walletAgeTier === "social" && socialRow.walletAgeKnown === false,
+  `tier=${socialRow.walletAgeTier}`,
+);
+check(
+  "social: human-check evidence rides along (known+fresh)",
+  socialRow.humanCheckKnown === true && socialRow.humanCheckFresh === true,
+);
+check("social: row carries the engine version", socialRow.engineVersion === TRUST_ENGINE_VERSION);
+check(
+  "social: row still has no identity fields",
+  !Object.keys(socialRow).some((k) => /address|discord|user|ip|fingerprint/i.test(k) && k !== "walletAgeTier" && k !== "walletAgeKnown"),
+  `keys=[${Object.keys(socialRow).sort().join(",")}]`,
+);
+
+// --- 11. Recording a social shadow row ---
+const insertedSocial: unknown[][] = [];
+const socialDb = {
+  query: async (_sql: string, params: unknown[]) => {
+    insertedSocial.push(params);
+    return { rows: [] };
+  },
+} as never;
+const recordedSocial = await recordTrustShadowSocial(socialDb, socialForGap, { humanCheck: FRESH_CHECK, now: NOW });
+check("recordTrustShadowSocial returns the pure social V2 result", recordedSocial !== null && recordedSocial.method === "social" && recordedSocial.composite === socialV2ForGap.composite);
+check(
+  "recordTrustShadowSocial inserts one row with method social",
+  insertedSocial.length === 1 && insertedSocial[0]?.[1] === "social" && insertedSocial[0]?.[3] === true,
+  `params[1]=${String(insertedSocial[0]?.[1])} params[3]=${String(insertedSocial[0]?.[3])}`,
+);
+check(
+  "recordTrustShadowSocial inserts the engine version",
+  insertedSocial.length === 1 && insertedSocial[0]?.[15] === TRUST_ENGINE_VERSION,
+  `params[15]=${String(insertedSocial[0]?.[15])}`,
+);
+process.env.SPIRALID_TRUST_SHADOW = "0";
+check("recordTrustShadowSocial flag off records nothing", (await recordTrustShadowSocial(socialDb, socialForGap)) === null && insertedSocial.length === 1);
+delete process.env.SPIRALID_TRUST_SHADOW;
+const survivedSocial = await recordTrustShadowSocial(failingDb, socialForGap, {});
+check("recordTrustShadowSocial DB outage still returns V2 (never throws)", survivedSocial !== null && survivedSocial.method === "social");
+check("recordTrustShadowSocial null DB still computes V2", (await recordTrustShadowSocial(null, socialForGap, {})) !== null);
+
+// --- 12. Calibration readiness report (pure formatter, no DB) ---
+const readyMetrics: TrustShadowMetrics = {
+  rows: 130,
+  sealedV1: 45,
+  lowSybilCost: 20,
+  sealedLowSybil: 5,
+  sealedLowComposite: 3,
+  noNativeBalance: 4,
+  meanDelta: -0.4,
+  meanComposite: 72.1,
+  ageKnown: 110,
+  ageKnownRate: 110 / 130,
+  humanCheckKnownRate: 60 / 130,
+  humanCheckKnown: 60,
+  humanCheckFresh: 55,
+  byTier: [{ tier: "veteran", rows: 60, meanComposite: 88.8, sealedV1: 30 }],
+  bySource: [{ source: "web", rows: 100, ageKnown: 85 }],
+  byMethod: [
+    { method: "wallet", rows: 120, sealedV1: 40, meanComposite: 74.0 },
+    { method: "social", rows: 10, sealedV1: 5, meanComposite: 35.0 },
+  ],
+  byVersion: [{ version: "trust-engine-v2.1", rows: 130 }],
+};
+const ready = shadowReadiness(readyMetrics);
+check("report: 120 wallet rows / 40 sealed is READY", ready.ready === true && ready.walletRows === 120 && ready.walletSealed === 40);
+const readyReport = formatTrustShadowReport(readyMetrics, new Date("2026-12-21T12:00:00Z"));
+check("report: READY report names the verdict and the cheap-seal watch", readyReport.includes("READY TO MEASURE") && readyReport.includes("sealed AND V2 composite < 60: 3 of 40 sealed"));
+check("report: READY report never claims V2 may decide", readyReport.includes("does NOT mean V2 may decide"));
+check("report: social split is shown, never averaged in", readyReport.includes("social 10") && readyReport.includes("wallet 120"));
+const notReadyMetrics: TrustShadowMetrics = { ...readyMetrics, rows: 12, sealedV1: 4, byMethod: [{ method: "wallet", rows: 12, sealedV1: 4, meanComposite: 70 }] };
+const notReady = shadowReadiness(notReadyMetrics);
+check("report: 12 wallet rows / 4 sealed is NOT READY with both blockers", notReady.ready === false && notReady.blockers.length === 2, notReady.blockers.join(" | "));
+check("report: NOT READY report names what is missing", formatTrustShadowReport(notReadyMetrics).includes("NOT READY") && formatTrustShadowReport(notReadyMetrics).includes("only 12/100 wallet shadow rows"));
+check("report: null metrics is UNAVAILABLE, never a crash", formatTrustShadowReport(null).includes("UNAVAILABLE"));
+check("report: null metrics readiness has the blocker", shadowReadiness(null).ready === false && shadowReadiness(null).blockers.length === 1);
 
 console.log(`\n${passed}/${total} passed — trust shadow mode`);

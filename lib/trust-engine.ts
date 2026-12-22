@@ -111,8 +111,24 @@ export interface TrustEngineResult {
   verification: VerificationDecisionV2;
 }
 
-/** Engine version — bump on ANY weight/formula change, never silently. */
-export const TRUST_ENGINE_VERSION = "trust-engine-v2" as const;
+/** Engine version — bump on ANY weight/formula change, never silently.
+ *  v2.1 (2026-12-21): Sybil gains the native-balance signal (a wallet
+ *  with transactions but no native balance on any read mainnet loses
+ *  10 sybil points, labelled "no-native-balance"); the sealed-low-
+ *  composite label is additive only and changes no weight. */
+export const TRUST_ENGINE_VERSION = "trust-engine-v2.1" as const;
+
+/**
+ * Sybil penalty for a wallet with on-chain activity but no native
+ * balance on any mainnet whose balance was actually read. A farmed
+ * wallet is usually drained to ~zero after its transactions; a real
+ * user usually keeps some native balance somewhere. The penalty is
+ * modest and labelled — a legitimate user who spent everything is
+ * dinged 10 points in a shadow-only dimension, never blocked — and
+ * it never fires when every balance read failed (unknown, not
+ * absent). No new data: `hasBalance` is already read by V1.
+ */
+export const NO_NATIVE_BALANCE_SYBIL_PENALTY = 10;
 
 /**
  * Wallet age, in days since the first-seen transaction. OPTIONAL:
@@ -180,6 +196,9 @@ function walletDimensions(
   sybilResistance: TrustDimension;
   partial: boolean;
   age: WalletAgeTier;
+  /** True when the wallet transacts but holds no native balance on
+   *  any read mainnet (v2.1 balance signal — see sybilResistance). */
+  noNativeBalance: boolean;
 } {
   const partial = !h.complete;
   const mainnets = h.breakdown.filter((n) => !n.testnet);
@@ -245,12 +264,27 @@ function walletDimensions(
   // Wallet age adds up to +15: sustaining a wallet for a year costs
   // time (or money, on the bought-wallet market). Unknown age caps
   // the dimension at 85, same rationale as reputation.
+  //
+  // Native-balance signal (v2.1): a wallet with mainnet transactions
+  // but no native balance on any mainnet whose balance was read is
+  // cheaper to fake — the farmer drains the wallet after farming.
+  // Only a DEFINITE absence counts (at least one balance read
+  // returned false, none true); an unreadable balance is unknown,
+  // never a penalty. The penalty is modest (-10) and labelled, so a
+  // legitimate user who spent everything is only dinged in shadow.
+  const mainnetTx = mainnets.reduce((s, n) => s + (n.txCount ?? 0), 0);
+  const balanceRead = mainnets.filter((n) => n.hasBalance !== null);
+  const balanceHeld = mainnets.filter((n) => n.hasBalance === true);
+  const noNativeBalance =
+    mainnetTx >= 3 && balanceRead.length >= 1 && balanceHeld.length === 0;
+  const balanceUnknown = balanceRead.length === 0;
   const mainnetPoints = mainnets.reduce((s, n) => s + n.points, 0);
   const topShare = mainnetPoints > 0 ? Math.max(...mainnets.map((n) => n.points)) / mainnetPoints : 1;
   const sybilBase = clamp100(
     Math.min(60, h.breadthPoints * 3.5) + // breadth is the cost
       Math.min(25, active.length * 6) +
-      (1 - topShare) * 15, // not concentrated in one network
+      (1 - topShare) * 15 - // not concentrated in one network
+      (noNativeBalance ? NO_NATIVE_BALANCE_SYBIL_PENALTY : 0),
   );
   const sybilScore = age.unknown
     ? Math.min(UNKNOWN_AGE_SYBIL_CAP, sybilBase)
@@ -258,6 +292,9 @@ function walletDimensions(
 
   const ageCaveat = age.unknown
     ? ["wallet age unknown — reputation/sybil capped at 85; unknown age is not fraud, just unproven age"]
+    : [];
+  const balanceCaveat = balanceUnknown
+    ? ["native balance unreadable on all mainnets — no balance signal, not a penalty"]
     : [];
 
   return {
@@ -291,15 +328,20 @@ function walletDimensions(
         `breadth +${h.breadthPoints} pts`,
         `largest network share ${Math.round(topShare * 100)}%`,
         `${active.length} active mainnets`,
+        noNativeBalance
+          ? `no native balance on ${balanceRead.length} read mainnet(s) despite ${mainnetTx} transactions (−${NO_NATIVE_BALANCE_SYBIL_PENALTY} sybil)`
+          : `native balance on ${balanceHeld.length} mainnet(s)`,
         `wallet age: ${age.label}${age.unknown ? "" : ` (+${age.sybilPoints} sybil)`}${ageSourceSuffix}`,
       ],
       caveats: [
         "activity only — a bought aged wallet can still pass; this raises cost, it does not prove uniqueness",
         ...ageCaveat,
+        ...balanceCaveat,
       ],
     },
     partial,
     age,
+    noNativeBalance,
   };
 }
 
@@ -402,6 +444,14 @@ export function trustEngineFromWallet(
       d.partial ? "partial-evidence" : "complete-evidence",
       d.age.unknown ? "wallet-age-unknown" : `wallet-age-${d.age.tier}`,
       humanCheckStatusLabel(humanCheck, opts.now),
+      ...(d.noNativeBalance ? ["no-native-balance"] : []),
+      // Calibration 2026-12-18, operationalised 2026-12-21: the
+      // cheap seal (V1 0.548) meets bar A at sybil 63.6 once it is
+      // 90+ days old, so "low-sybil-cost" misses it — but its V2
+      // composite stays 59.7, below the old wallet's 88.8. A V1 seal
+      // whose V2 composite is still below 60 is the cheap-seal
+      // population the shadow must count before any bar-A talk.
+      ...(h.isVerified && composite < 60 ? ["sealed-low-composite"] : []),
     ],
     version: TRUST_ENGINE_VERSION,
     partial: d.partial,

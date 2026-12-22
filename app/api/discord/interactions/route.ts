@@ -161,6 +161,10 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
     // grace — see getOrCreateSocialPass) and grant on it.
     // A complete live read replaces it — up or down.
     const live = await computeSocialScore(guildId, userId);
+    // Trust Engine V2 SHADOW (social, 2026-12-21): record the
+    // V1/V2 comparison for this live social read, sealed or not.
+    // Aggregate-only, never throws, never changes the grant below.
+    if (live) await lib.recordSocialTrustShadow(live);
     let points = scoreToPct(stored?.score ?? 0);
     let sealed = stored?.sealed ?? false;
     if (live) {

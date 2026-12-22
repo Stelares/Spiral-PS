@@ -300,6 +300,11 @@ ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAUL
 -- Aggregate booleans only — no provider, token or timestamp.
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_known BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_fresh BOOLEAN NOT NULL DEFAULT false;
+-- 2026-12-21: engine version per row — calibration must never
+-- silently mix rows computed by two engines after a weight change.
+-- Default is the pre-2.1 version so rows written before the column
+-- existed stay labelled with the engine that computed them.
+ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS engine_version TEXT NOT NULL DEFAULT 'trust-engine-v2';
 CREATE INDEX IF NOT EXISTS v2_trust_shadow_created_idx ON v2_trust_shadow (created_at);
 -- Spiral Shield audit log (Front 3, 2026-12-19): one row per
 -- evaluateShield call on a real guarded action, append-only — rows

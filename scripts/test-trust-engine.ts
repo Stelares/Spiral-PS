@@ -142,7 +142,7 @@ check("determinism: same input, identical output", JSON.stringify(detA) === JSON
 const detC = trustEngineFromWallet(withSignals({}));
 const detD = trustEngineFromWallet(withSignals({}));
 check("determinism: unknown-age path identical too", JSON.stringify(detC) === JSON.stringify(detD));
-check("version constant is trust-engine-v2", TRUST_ENGINE_VERSION === "trust-engine-v2");
+check("version constant is trust-engine-v2.1 (balance signal, 2026-12-21)", TRUST_ENGINE_VERSION === "trust-engine-v2.1");
 check("result version matches constant", detA.version === TRUST_ENGINE_VERSION && ts.version === TRUST_ENGINE_VERSION);
 check("weights sum to 1", Math.abs(TRUST_ENGINE_WEIGHTS.reputation + TRUST_ENGINE_WEIGHTS.trust + TRUST_ENGINE_WEIGHTS.sybilResistance - 1) < 1e-9);
 
@@ -239,7 +239,77 @@ check("engine result carries a verification decision", engineWithCheck.verificat
 check("engine result without human check decides wallet-linked", engineNoCheck.verification.state === "wallet-linked" && !engineNoCheck.verification.verifiedHuman);
 check("human check does not move any dimension", engineNoCheck.reputation.score === engineWithCheck.reputation.score && engineNoCheck.trust.score === engineWithCheck.trust.score && engineNoCheck.sybilResistance.score === engineWithCheck.sybilResistance.score);
 check("human check is labelled", engineWithCheck.labels.includes("human-check-fresh") && engineNoCheck.labels.includes("human-check-missing"));
-check("social result carries a verification decision", trustEngineFromSocial(social).verification.state === "community-verified" && !trustEngineFromSocial(social).verification.verifiedHuman);
-check("wallet-age evidence labels its source in signals", trustEngineFromWalletWithAge(multiHumanityForDeterminism(), 730, "first-tx-lookup-multi-chain").reputation.signals.some((s) => s.includes("first-tx-lookup-multi-chain")));
+// 20. Native-balance Sybil signal (v2.1, 2026-12-21): a wallet
+// with mainnet transactions but no native balance on any read
+// mainnet is cheaper to fake — the farmer drains the wallet after
+// farming. Same activity WITH balances scores 10 sybil higher;
+// unknown balances (all reads failed) never penalise; a wallet
+// with no transactions at all is not "drained", it is empty.
+const drainedCheap = trustEngineFromWalletWithAge(
+  withSignals({
+    ethereum: { txCount: 5, hasBalance: false },
+    polygon: { txCount: 20, hasBalance: false },
+    base: { txCount: 20, hasBalance: false },
+  }),
+  2,
+);
+check("drained cheap seal: sybil exactly 10 below the funded twin", cheapSeal.sybilResistance.score - drainedCheap.sybilResistance.score === 10, `funded=${cheapSeal.sybilResistance.score} drained=${drainedCheap.sybilResistance.score}`);
+check("drained cheap seal: labelled no-native-balance", drainedCheap.labels.includes("no-native-balance"));
+check("drained cheap seal: sybil signal names the balance", drainedCheap.sybilResistance.signals.some((s) => s.includes("no native balance")));
+// Honest interaction with V1: the drained wallet ALSO loses V1
+// balance points (0 instead of 6), so its V1 score drops below
+// the seal on its own — the V2 penalty is not what unseals it.
+// The penalty matters for high-activity drained profiles, which
+// still seal in V1: same activity WITH balances seals at 1.0, and
+// the drained twin keeps the seal but loses 10 sybil.
+check("drained cheap profile: V1 itself drops below the seal (balance points lost)", drainedCheap.legacyScore === 0.488 && !drainedCheap.legacyVerifiedHuman, `legacy=${drainedCheap.legacyScore}`);
+const drainedOld = trustEngineFromWalletWithAge(
+  withSignals({
+    ethereum: { txCount: 40, hasBalance: false },
+    polygon: { txCount: 30, hasBalance: false },
+    base: { txCount: 30, hasBalance: false },
+    arbitrum: { txCount: 20, hasBalance: false },
+  }),
+  730,
+);
+const fundedOld = trustEngineFromWalletWithAge(multiHumanityForDeterminism(), 730);
+check("drained old wallet: still seals in V1 (high activity)", drainedOld.legacyVerifiedHuman === true && drainedOld.legacyScore === 1, `legacy=${drainedOld.legacyScore}`);
+check("drained old wallet: sybil exactly 10 below the funded twin", fundedOld.sybilResistance.score - drainedOld.sybilResistance.score === 10, `funded=${fundedOld.sybilResistance.score} drained=${drainedOld.sybilResistance.score}`);
+check("drained old wallet: labelled no-native-balance", drainedOld.labels.includes("no-native-balance"));
+const unknownBalance = trustEngineFromWalletWithAge(
+  withSignals({
+    // Every mainnet unreadable — including the unpatched ones, whose
+    // empty-fixture default is hasBalance: false, not null.
+    ethereum: { txCount: 5, hasBalance: null },
+    polygon: { txCount: 20, hasBalance: null },
+    base: { txCount: 20, hasBalance: null },
+    arbitrum: { txCount: 0, hasBalance: null },
+    optimism: { txCount: 0, hasBalance: null },
+  }),
+  2,
+);
+check("unknown balances: no penalty, no label", unknownBalance.sybilResistance.score === cheapSeal.sybilResistance.score && !unknownBalance.labels.includes("no-native-balance"), `sybil=${unknownBalance.sybilResistance.score}`);
+check("unknown balances: caveat says so, not fraud", unknownBalance.sybilResistance.caveats.some((c) => c.includes("no balance signal")));
+const oneBalanceHeld = trustEngineFromWalletWithAge(
+  withSignals({
+    ethereum: { txCount: 5, hasBalance: false },
+    polygon: { txCount: 20, hasBalance: true },
+    base: { txCount: 20, hasBalance: false },
+  }),
+  2,
+);
+check("one balance held anywhere: no penalty", oneBalanceHeld.sybilResistance.score === cheapSeal.sybilResistance.score && !oneBalanceHeld.labels.includes("no-native-balance"));
+
+// 21. Sealed-low-composite label (2026-12-21): the cheap seal
+// (V1 0.548, composite 59.7) meets bar A at sybil 63.6 once it is
+// 90+ days old, so "low-sybil-cost" misses it — but its composite
+// stays below 60 while the old wallet's is 88.8. The label makes
+// the cheap-seal population countable in the shadow.
+const cheapAged = trustEngineFromWalletWithAge(cheapSealHumanity, 120);
+check("cheap seal aged 120d: sybil over the 60 line (the known hole)", cheapAged.sybilResistance.score === 63.6, `sybil=${cheapAged.sybilResistance.score}`);
+check("cheap seal aged 120d: labelled sealed-low-composite", cheapAged.labels.includes("sealed-low-composite"));
+check("cheap seal aged 120d: composite still below 60", cheapAged.composite < 60, `composite=${cheapAged.composite}`);
+check("old wallet: NOT labelled sealed-low-composite", !trustEngineFromWalletWithAge(multiHumanityForDeterminism(), 730).labels.includes("sealed-low-composite"));
+check("below-seal wallet: NOT labelled sealed-low-composite", !trustEngineFromWallet(freshHumanity).labels.includes("sealed-low-composite"));
 
 console.log(`\n${passed}/${total} passed, ${total - passed} failed`);

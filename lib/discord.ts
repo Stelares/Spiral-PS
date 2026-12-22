@@ -7,6 +7,7 @@ import { getPassForAddress, SITE_URL } from "./pass";
 import { discordIdHash, sha256Scoped } from "./crypto";
 import { scoreToPct } from "./score";
 import { normalizeAddress } from "./address";
+import type { SocialScore } from "./social";
 
 /**
  * Spiral ID Discord bot — proof of humanity for communities.
@@ -827,6 +828,34 @@ export async function getFreshPassScore(
     };
   }
   return { ...stored, fresh: false, scoreUpdatedAt };
+}
+
+/**
+ * Trust Engine V2 SHADOW — social observations (2026-12-21).
+ * Records one aggregate-only V2-vs-V1 row for a live Discord
+ * social (no-wallet) verification. The wallet-free path is the
+ * primary growth path, and until now its traffic was invisible to
+ * the shadow — the "walletless-state" V2 decision kind could never
+ * be calibrated. The row carries no Discord id, no pass id, no IP:
+ * only the numeric comparison and generic labels (see
+ * lib/trust-shadow.ts). Never throws and never changes the grant:
+ * a shadow failure only means no row, and V1 below stays the only
+ * decision. Called by the /verify social flow after the live
+ * social score is computed, sealed or not — calibration needs the
+ * full distribution, not just the seals.
+ */
+export async function recordSocialTrustShadow(live: SocialScore): Promise<void> {
+  try {
+    const { recordTrustShadowSocial } = await import("./trust-shadow");
+    const db = getDb();
+    await recordTrustShadowSocial(db, live, { source: "discord" });
+  } catch (error) {
+    // Shadow must never fail /verify: log and let V1 decide alone.
+    console.warn(
+      "[trust-shadow] recordSocialTrustShadow failed (non-fatal, V1 decides alone)",
+      error instanceof Error ? error.message : error,
+    );
+  }
 }
 
 /**

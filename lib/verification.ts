@@ -10,6 +10,7 @@ import { PASS_REVALIDATION_DAYS, passNeedsRevalidation } from "./pass";
 import { VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS } from "./score";
 import { normalizeAddress } from "./address";
 import { sha256Scoped } from "./crypto";
+import type { HumanCheckInput } from "./trust-engine";
 
 /**
  * Re-exports of the canonical Verified Human thresholds (DUP-A2):
@@ -253,6 +254,54 @@ export async function getCurrentHumanCheck(identityId: string): Promise<{
 }> {
   const rows = await listVerifications(identityId);
   return humanCheckStateFromRows(rows);
+}
+
+/**
+ * Pure: the latest antibot row as a V2 `HumanCheckInput`, or null
+ * when the identity has no antibot record at all.
+ *
+ * This is the bridge the shadow was missing (2026-12-21): the
+ * shadow table has `human_check_known` / `human_check_fresh`
+ * columns, but no call site ever passed a human check, so every
+ * production row recorded known=false. The mapper returns the
+ * record even when it is expired or revoked — freshness is the
+ * engine's job (`humanCheckStatus`), not the reader's — so the
+ * shadow can measure coverage AND staleness separately. Only the
+ * provider name, pass/expiry timestamps and the revoked flag cross
+ * over; no token, nonce or challenge ever leaves the store.
+ */
+export function humanCheckEvidenceFromRows(
+  rows: Pick<
+    VerificationRow,
+    "method" | "provider" | "status" | "passedAt" | "expiresAt" | "revokedAt" | "revokeReason"
+  >[],
+): HumanCheckInput {
+  const latest = rows
+    .filter((row) => row.method === "antibot")
+    .sort((a, b) => new Date(b.passedAt).getTime() - new Date(a.passedAt).getTime())[0];
+  if (!latest) return null;
+  return {
+    provider: latest.provider ?? "antibot",
+    passedAt: latest.passedAt,
+    expiresAt: latest.expiresAt,
+    revoked: latest.status === "revoked" || latest.revokedAt !== null,
+    revokeReason: latest.revokeReason,
+  };
+}
+
+/**
+ * The identity's current human-check evidence for the V2 shadow,
+ * read fresh from the DB. Returns null when there is no antibot
+ * record (or the store is unreachable) — the shadow then records
+ * humanCheckKnown=false, exactly as today. Best-effort by design:
+ * callers wrap it in `.catch(() => null)` so a store outage can
+ * never fail the verify/recheck itself.
+ */
+export async function getCurrentHumanCheckEvidence(
+  identityId: string,
+): Promise<HumanCheckInput> {
+  const rows = await listVerifications(identityId).catch(() => [] as VerificationRow[]);
+  return humanCheckEvidenceFromRows(rows);
 }
 
 // --- Human-check nonces -----------------------------------------------------

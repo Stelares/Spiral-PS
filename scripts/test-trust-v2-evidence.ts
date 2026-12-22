@@ -172,7 +172,7 @@ for (const d of allDecisions) {
 }
 check("every decision carries honest limits", allDecisions.every((d) => d.limits.length >= 2 && d.limits.some((l) => l.includes("unique human"))));
 check("bar A note still says 'not proof of a unique human'", dBarA.note.includes("not proof of a unique human"));
-check("version is trust-engine-v2 (no weight change)", dBarA.version === TRUST_ENGINE_VERSION && TRUST_ENGINE_VERSION === "trust-engine-v2");
+check("version is trust-engine-v2.1 (balance signal, 2026-12-21 — weights still 40/30/30)", dBarA.version === TRUST_ENGINE_VERSION && TRUST_ENGINE_VERSION === "trust-engine-v2.1");
 check("weights unchanged (40/30/30, sum 1)", TRUST_ENGINE_WEIGHTS.reputation === 0.4 && TRUST_ENGINE_WEIGHTS.trust === 0.3 && TRUST_ENGINE_WEIGHTS.sybilResistance === 0.3);
 
 // --- 6. Human-check status edge cases (fail closed) ---

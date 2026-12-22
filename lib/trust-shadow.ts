@@ -1,6 +1,8 @@
 import type { Pool } from "pg";
 import type { HumanityResult } from "./score";
+import type { SocialScore } from "./social";
 import {
+  trustEngineFromSocial,
   trustEngineFromWallet,
   type HumanCheckInput,
   type TrustEngineResult,
@@ -47,15 +49,23 @@ export function trustShadowEnabled(): boolean {
 export interface TrustShadowRow {
   /** Where the observation came from: the web verify/recheck flow or the Discord /verify flow. Aggregate metadata only. */
   source: TrustShadowSource;
-  method: "wallet";
+  /** "wallet" for a wallet verification, "social" for a no-wallet
+   *  Discord verification (2026-12-21 — social observations were
+   *  unmeasured before; their legacy score is on the 0–0.40 social
+   *  scale, so aggregates must be read split by method). */
+  method: "wallet" | "social";
   legacyScore: number;
+  /** Holds the legacy seal for its method: Verified Human (wallet)
+   *  or Community Verified (social). Split by method before reading
+   *  this as a seal count — see `byMethod` in the metrics. */
   legacyVerified: boolean;
   v2Composite: number;
   v2Reputation: number;
   v2Trust: number;
   v2Sybil: number;
   deltaVsLegacy: number;
-  /** "unknown" | "new" | "established" | "mature" | "veteran" — tier only, never a date. */
+  /** "unknown" | "new" | "established" | "mature" | "veteran" — tier only, never a date.
+   *  "social" for social rows (wallet age does not apply to them). */
   walletAgeTier: string;
   walletAgeKnown: boolean;
   partial: boolean;
@@ -71,6 +81,10 @@ export interface TrustShadowRow {
   humanCheckKnown: boolean;
   /** True when the supplied human-check record was fresh at decision time. */
   humanCheckFresh: boolean;
+  /** Engine version that computed this row (e.g. "trust-engine-v2.1").
+   *  Rows from before a weight change stay labelled with their own
+   *  version, so calibration never silently mixes two engines. */
+  engineVersion: string;
 }
 
 /** Observation source. "web" = /api/auth/verify + /api/pass/recheck; "discord" = the bot's /verify live re-read. */
@@ -78,28 +92,39 @@ export type TrustShadowSource = "web" | "discord";
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Pure: build the aggregate-only shadow row from a V2 result. No I/O. */
+/** Pure: build the aggregate-only shadow row from a V2 result. No I/O.
+ *  Works for wallet AND social results: a social row records method
+ *  "social", legacyVerified = the Community Verified seal, tier
+ *  "social" (wallet age does not apply), and the social legacy score
+ *  on its own 0–0.40 scale — read aggregates split by method. */
 export function shadowRowFromTrustEngine(
   v2: TrustEngineResult,
   source: TrustShadowSource = "web",
 ): TrustShadowRow {
-  const ageLabel = v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown";
+  const isSocial = v2.method === "social";
+  const ageLabel = isSocial
+    ? "social"
+    : (v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown").replace(
+        "wallet-age-",
+        "",
+      );
   return {
     source,
-    method: "wallet",
+    method: v2.method === "social" ? "social" : "wallet",
     legacyScore: round1(v2.legacyScore * 100) / 100,
-    legacyVerified: v2.legacyVerifiedHuman,
+    legacyVerified: v2.legacyVerifiedHuman || v2.legacyCommunityVerified,
     v2Composite: v2.composite,
     v2Reputation: v2.reputation.score,
     v2Trust: v2.trust.score,
     v2Sybil: v2.sybilResistance.score,
     deltaVsLegacy: v2.deltaVsLegacy,
-    walletAgeTier: ageLabel.replace("wallet-age-", ""),
-    walletAgeKnown: !v2.labels.includes("wallet-age-unknown"),
+    walletAgeTier: ageLabel,
+    walletAgeKnown: !isSocial && !v2.labels.includes("wallet-age-unknown"),
     partial: v2.partial,
     labels: v2.labels.join(","),
     humanCheckKnown: v2.verification.humanCheckStatus !== "missing",
     humanCheckFresh: v2.verification.humanCheckStatus === "fresh",
+    engineVersion: v2.version,
   };
 }
 
@@ -155,39 +180,86 @@ export async function recordTrustShadow(
       now: opts.now,
     });
     if (db) {
-      const row = shadowRowFromTrustEngine(v2, opts.source ?? "web");
-      await db
-        .query(
-          `INSERT INTO v2_trust_shadow
-             (source, method, legacy_score, legacy_verified, v2_composite, v2_reputation,
-              v2_trust, v2_sybil, delta_vs_legacy, wallet_age_tier, wallet_age_known,
-              partial, labels, human_check_known, human_check_fresh)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-          [
-            row.source,
-            row.method,
-            row.legacyScore,
-            row.legacyVerified,
-            row.v2Composite,
-            row.v2Reputation,
-            row.v2Trust,
-            row.v2Sybil,
-            row.deltaVsLegacy,
-            row.walletAgeTier,
-            row.walletAgeKnown,
-            row.partial,
-            row.labels,
-            row.humanCheckKnown,
-            row.humanCheckFresh,
-          ],
-        )
-        .catch((error: unknown) => {
-          console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : String(error));
-        });
+      await insertShadowRow(db, shadowRowFromTrustEngine(v2, opts.source ?? "web"));
     }
     return v2;
   } catch (error) {
     console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
+/** Shared insert for wallet and social shadow rows. Best-effort:
+ *  a failed insert only warns — the caller's V1 decision never
+ *  depends on the shadow table. `engine_version` is the LAST
+ *  parameter on purpose: the existing positional checks on the
+ *  human-check columns (params 13/14) stay valid. */
+async function insertShadowRow(db: Pool, row: TrustShadowRow): Promise<void> {
+  await db
+    .query(
+      `INSERT INTO v2_trust_shadow
+         (source, method, legacy_score, legacy_verified, v2_composite, v2_reputation,
+          v2_trust, v2_sybil, delta_vs_legacy, wallet_age_tier, wallet_age_known,
+          partial, labels, human_check_known, human_check_fresh, engine_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [
+        row.source,
+        row.method,
+        row.legacyScore,
+        row.legacyVerified,
+        row.v2Composite,
+        row.v2Reputation,
+        row.v2Trust,
+        row.v2Sybil,
+        row.deltaVsLegacy,
+        row.walletAgeTier,
+        row.walletAgeKnown,
+        row.partial,
+        row.labels,
+        row.humanCheckKnown,
+        row.humanCheckFresh,
+        row.engineVersion,
+      ],
+    )
+    .catch((error: unknown) => {
+      console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    });
+}
+
+/**
+ * Compute V2 for a live SOCIAL (no-wallet) verification and record
+ * the shadow row. Same contract as `recordTrustShadow`: never
+ * throws, never blocks the caller's decision, aggregate-only.
+ * Social rows are the wallet-free path's observations — without
+ * them the "walletless-state" decision kind (an enabled V2
+ * decision) could never be calibrated, because the wallet-free
+ * path is the primary growth path and its traffic would be
+ * invisible to the shadow. The Discord /verify social flow calls
+ * this; the web has no social verify of its own.
+ */
+export async function recordTrustShadowSocial(
+  db: Pool | null,
+  social: SocialScore,
+  opts: {
+    /** Observation source; "discord" for the bot's /verify social flow. */
+    source?: TrustShadowSource;
+    humanCheck?: HumanCheckInput;
+    /** Evaluation time for human-check expiry; defaults to now. */
+    now?: Date | string;
+  } = {},
+): Promise<TrustEngineResult | null> {
+  try {
+    if (!trustShadowEnabled()) return null;
+    const v2 = trustEngineFromSocial(social, {
+      humanCheck: opts.humanCheck ?? null,
+      now: opts.now,
+    });
+    if (db) {
+      await insertShadowRow(db, shadowRowFromTrustEngine(v2, opts.source ?? "discord"));
+    }
+    return v2;
+  } catch (error) {
+    console.warn("[trust-shadow] social failed (non-fatal)", error instanceof Error ? error.message : String(error));
     return null;
   }
 }
@@ -228,13 +300,24 @@ export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, 
   };
 }
 
-/** Aggregate-only summary over the shadow table (counts and means, no rows). */
+/** Aggregate-only summary over the shadow table (counts and means, no rows).
+ *  Headline counts mix wallet and social rows: `sealedV1` means "holds
+ *  the legacy seal for its method" (Verified Human for wallet,
+ *  Community Verified for social). Read the by-method split in
+ *  `trustShadowMetrics` before quoting a seal count. */
 export async function trustShadowSummary(db: Pool): Promise<{
   rows: number;
   sealedV1: number;
   lowSybilCost: number;
   /** Sealed by V1 AND flagged low-sybil-cost by V2 — the FP/FN watch number. */
   sealedLowSybil: number;
+  /** Sealed by V1 AND V2 composite below 60 (wallet only) — the
+   *  cheap-seal population the 60 sybil line misses once the wallet
+   *  is 90+ days old (calibration 2026-12-18). */
+  sealedLowComposite: number;
+  /** Rows labelled no-native-balance (wallet only) — wallets that
+   *  transact but hold no native balance on any read mainnet. */
+  noNativeBalance: number;
   meanDelta: number | null;
   meanComposite: number | null;
   ageKnown: number;
@@ -251,6 +334,8 @@ export async function trustShadowSummary(db: Pool): Promise<{
       sealed_v1: string;
       low_sybil: string;
       sealed_low_sybil: string;
+      sealed_low_composite: string;
+      no_native_balance: string;
       mean_delta: string | null;
       mean_composite: string | null;
       age_known: string;
@@ -261,6 +346,8 @@ export async function trustShadowSummary(db: Pool): Promise<{
               COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1,
               COUNT(*) FILTER (WHERE labels LIKE '%low-sybil-cost%') AS low_sybil,
               COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%low-sybil-cost%') AS sealed_low_sybil,
+              COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%sealed-low-composite%') AS sealed_low_composite,
+              COUNT(*) FILTER (WHERE labels LIKE '%no-native-balance%') AS no_native_balance,
               AVG(delta_vs_legacy) AS mean_delta,
               AVG(v2_composite) AS mean_composite,
               COUNT(*) FILTER (WHERE wallet_age_known) AS age_known,
@@ -276,6 +363,8 @@ export async function trustShadowSummary(db: Pool): Promise<{
       sealedV1: Number(r.sealed_v1),
       lowSybilCost: Number(r.low_sybil),
       sealedLowSybil: Number(r.sealed_low_sybil),
+      sealedLowComposite: Number(r.sealed_low_composite),
+      noNativeBalance: Number(r.no_native_balance),
       meanDelta: r.mean_delta === null ? null : Number(r.mean_delta),
       meanComposite: r.mean_composite === null ? null : Number(r.mean_composite),
       ageKnown: Number(r.age_known),
@@ -295,6 +384,10 @@ export interface TrustShadowMetrics {
   lowSybilCost: number;
   /** Sealed by V1 AND flagged low-sybil-cost by V2 — the FP/FN watch number. */
   sealedLowSybil: number;
+  /** Sealed by V1 AND V2 composite below 60 (wallet only). */
+  sealedLowComposite: number;
+  /** Rows labelled no-native-balance (wallet only). */
+  noNativeBalance: number;
   meanDelta: number | null;
   meanComposite: number | null;
   ageKnown: number;
@@ -306,6 +399,13 @@ export interface TrustShadowMetrics {
   humanCheckFresh: number;
   byTier: Array<{ tier: string; rows: number; meanComposite: number | null; sealedV1: number }>;
   bySource: Array<{ source: string; rows: number; ageKnown: number }>;
+  /** Wallet vs social rows. Wallet and social legacy scores live on
+   *  different scales (0–1 vs 0–0.40) — never average them together;
+   *  the readiness verdict reads the wallet split. */
+  byMethod: Array<{ method: string; rows: number; sealedV1: number; meanComposite: number | null }>;
+  /** Rows per engine version — calibration must never silently mix
+   *  two engines after a weight change. */
+  byVersion: Array<{ version: string; rows: number }>;
 }
 
 /**
@@ -317,12 +417,14 @@ export interface TrustShadowMetrics {
  */
 export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics | null> {
   try {
-    const [agg, tiers, sources] = await Promise.all([
+    const [agg, tiers, sources, methods, versions] = await Promise.all([
       db.query<{
         rows: string;
         sealed_v1: string;
         low_sybil: string;
         sealed_low_sybil: string;
+        sealed_low_composite: string;
+        no_native_balance: string;
         mean_delta: string | null;
         mean_composite: string | null;
         age_known: string;
@@ -333,6 +435,8 @@ export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics |
                 COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1,
                 COUNT(*) FILTER (WHERE labels LIKE '%low-sybil-cost%') AS low_sybil,
                 COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%low-sybil-cost%') AS sealed_low_sybil,
+                COUNT(*) FILTER (WHERE legacy_verified AND labels LIKE '%sealed-low-composite%') AS sealed_low_composite,
+                COUNT(*) FILTER (WHERE labels LIKE '%no-native-balance%') AS no_native_balance,
                 AVG(delta_vs_legacy) AS mean_delta,
                 AVG(v2_composite) AS mean_composite,
                 COUNT(*) FILTER (WHERE wallet_age_known) AS age_known,
@@ -356,6 +460,21 @@ export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics |
                 COUNT(*) FILTER (WHERE wallet_age_known) AS age_known
          FROM v2_trust_shadow GROUP BY source ORDER BY rows DESC`,
       ),
+      db.query<{
+        method: string;
+        rows: string;
+        sealed_v1: string;
+        mean_composite: string | null;
+      }>(
+        `SELECT method, COUNT(*) AS rows,
+                COUNT(*) FILTER (WHERE legacy_verified) AS sealed_v1,
+                AVG(v2_composite) AS mean_composite
+         FROM v2_trust_shadow GROUP BY method ORDER BY rows DESC`,
+      ),
+      db.query<{ version: string; rows: string }>(
+        `SELECT COALESCE(engine_version, 'unknown') AS version, COUNT(*) AS rows
+         FROM v2_trust_shadow GROUP BY engine_version ORDER BY rows DESC`,
+      ),
     ]);
     const r = agg.rows[0];
     if (!r) return null;
@@ -365,6 +484,8 @@ export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics |
       sealedV1: Number(r.sealed_v1),
       lowSybilCost: Number(r.low_sybil),
       sealedLowSybil: Number(r.sealed_low_sybil),
+      sealedLowComposite: Number(r.sealed_low_composite),
+      noNativeBalance: Number(r.no_native_balance),
       meanDelta: r.mean_delta === null ? null : Number(r.mean_delta),
       meanComposite: r.mean_composite === null ? null : Number(r.mean_composite),
       ageKnown: Number(r.age_known),
@@ -383,8 +504,131 @@ export async function trustShadowMetrics(db: Pool): Promise<TrustShadowMetrics |
         rows: Number(s.rows),
         ageKnown: Number(s.age_known),
       })),
+      byMethod: methods.rows.map((m) => ({
+        method: m.method,
+        rows: Number(m.rows),
+        sealedV1: Number(m.sealed_v1),
+        meanComposite: m.mean_composite === null ? null : Number(m.mean_composite),
+      })),
+      byVersion: versions.rows.map((v) => ({
+        version: v.version,
+        rows: Number(v.rows),
+      })),
     };
   } catch {
     return null;
   }
+}
+
+/* ---------------- calibration readiness report ----------------
+ *
+ * Pure formatter over `TrustShadowMetrics` — no DB, no network, so
+ * it is unit-tested without DATABASE_URL. The CLI thin wrapper is
+ * scripts/report-trust-shadow.ts.
+ *
+ * The readiness bar is the one the 2026-12-18 review set for ANY
+ * activation talk: at least 100 real wallet shadow rows, at least
+ * 30 of them sealed. Wallet rows only — social rows live on a
+ * different score scale (0–0.40) and calibrate the walletless
+ * states, not bar A. READY means "there is enough data to measure
+ * false positives/negatives", never "V2 may decide": the flag and
+ * the decision allowlist still gate everything.
+ */
+
+/** Minimum real wallet shadow rows before activation is even discussed. */
+export const SHADOW_CALIBRATION_MIN_ROWS = 100;
+/** Minimum sealed wallet shadow rows (the sealed population is what FP/FN is measured on). */
+export const SHADOW_CALIBRATION_MIN_SEALED = 30;
+
+export interface ShadowReadiness {
+  ready: boolean;
+  walletRows: number;
+  walletSealed: number;
+  /** Plain-words reasons when not ready (empty when ready). */
+  blockers: string[];
+}
+
+export function shadowReadiness(metrics: TrustShadowMetrics | null): ShadowReadiness {
+  if (!metrics) {
+    return { ready: false, walletRows: 0, walletSealed: 0, blockers: ["no shadow data could be read"] };
+  }
+  const wallet = metrics.byMethod.find((m) => m.method === "wallet");
+  const walletRows = wallet?.rows ?? metrics.rows;
+  const walletSealed = wallet?.sealedV1 ?? metrics.sealedV1;
+  const blockers: string[] = [];
+  if (walletRows < SHADOW_CALIBRATION_MIN_ROWS) {
+    blockers.push(
+      `only ${walletRows}/${SHADOW_CALIBRATION_MIN_ROWS} wallet shadow rows — need ${SHADOW_CALIBRATION_MIN_ROWS - walletRows} more`,
+    );
+  }
+  if (walletSealed < SHADOW_CALIBRATION_MIN_SEALED) {
+    blockers.push(
+      `only ${walletSealed}/${SHADOW_CALIBRATION_MIN_SEALED} sealed wallet rows — need ${SHADOW_CALIBRATION_MIN_SEALED - walletSealed} more`,
+    );
+  }
+  return { ready: blockers.length === 0, walletRows, walletSealed, blockers };
+}
+
+const pct = (rate: number | null): string => (rate === null ? "n/a" : `${(rate * 100).toFixed(1)}%`);
+const num = (n: number | null): string => (n === null ? "n/a" : String(n));
+
+/** Plain-text calibration report for the activation conversation. */
+export function formatTrustShadowReport(metrics: TrustShadowMetrics | null, now = new Date()): string {
+  if (!metrics) {
+    return [
+      "Spiral Trust Engine V2 — shadow calibration report",
+      `Generated: ${now.toISOString()}`,
+      "",
+      "READINESS: UNAVAILABLE — the shadow table could not be read (no rows or DB unreachable).",
+      "No activation talk is possible without data.",
+    ].join("\n");
+  }
+  const readiness = shadowReadiness(metrics);
+  const social = metrics.byMethod.find((m) => m.method === "social");
+  const lines: string[] = [
+    "Spiral Trust Engine V2 — shadow calibration report",
+    `Generated: ${now.toISOString()}`,
+    "",
+    readiness.ready
+      ? `READINESS: READY TO MEASURE — ${readiness.walletRows} wallet rows, ${readiness.walletSealed} sealed.`
+      : `READINESS: NOT READY — ${readiness.blockers.join("; ")}.`,
+    "READY means there is enough data to measure false positives/negatives.",
+    "It does NOT mean V2 may decide anything: the flag stays off and V1 still decides.",
+    "",
+    "Headline (all methods — wallet and social scores live on different scales, read them split below)",
+    `  rows: ${metrics.rows} (wallet ${readiness.walletRows}, social ${social?.rows ?? 0})`,
+    `  sealed (legacy seal for the method): ${metrics.sealedV1} (wallet ${readiness.walletSealed}, social ${social?.sealedV1 ?? 0})`,
+    `  mean V2 composite: ${num(metrics.meanComposite)} | mean delta vs legacy: ${num(metrics.meanDelta)}`,
+    "",
+    "Cheap-seal watch (wallet only — the 2026-12-18 audit finding)",
+    `  sealed AND low-sybil-cost (sybil < 60): ${metrics.sealedLowSybil} of ${readiness.walletSealed} sealed`,
+    `  sealed AND V2 composite < 60: ${metrics.sealedLowComposite} of ${readiness.walletSealed} sealed`,
+    `  rows with no native balance: ${metrics.noNativeBalance}`,
+    "",
+    "Coverage (what the shadow actually observes)",
+    `  wallet age known: ${pct(metrics.ageKnownRate)} (${metrics.ageKnown}/${metrics.rows})`,
+    `  human check known: ${pct(metrics.humanCheckKnownRate)} (${metrics.humanCheckKnown}/${metrics.rows})`,
+    `  human check fresh: ${metrics.humanCheckFresh}/${metrics.rows}`,
+    "",
+    "By method",
+    ...metrics.byMethod.map(
+      (m) => `  ${m.method}: ${m.rows} rows, ${m.sealedV1} sealed, mean composite ${num(m.meanComposite)}`,
+    ),
+    "",
+    "By wallet-age tier",
+    ...metrics.byTier.map(
+      (t) => `  ${t.tier}: ${t.rows} rows, ${t.sealedV1} sealed, mean composite ${num(t.meanComposite)}`,
+    ),
+    "",
+    "By source",
+    ...metrics.bySource.map((s) => `  ${s.source}: ${s.rows} rows, age known ${s.ageKnown}`),
+    "",
+    "By engine version (rows must not silently mix two engines)",
+    ...metrics.byVersion.map((v) => `  ${v.version}: ${v.rows} rows`),
+    "",
+    "What this report does NOT say: no row here identifies a person (aggregate only),",
+    "and no number here grants, denies or changes a seal. V2 is shadow-only until Dev",
+    "approves an activation with measured FP/FN rates — this report is the measurement.",
+  ];
+  return lines.join("\n");
 }

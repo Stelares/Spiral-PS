@@ -2,7 +2,7 @@
 
 Documento de referência: `~/workspace/user/files/SpiralID_Roadmap_Melhorias.md`
 Status: **V2 validado em paralelo em dados reais em 2026-12-18 (18/18 checks) — NÃO ativado. Produção publicada em 2026-12-18 (`dpl_GAt9QB9Ec1Emh71EbTwKyAmm1eup`) continua 100% V1: V2 não é importado por nenhuma rota, API, bot ou passe.**
-Versão do motor: **`trust-engine-v2`** (`TRUST_ENGINE_VERSION`, `lib/trust-engine.ts`).
+Versão do motor: **`trust-engine-v2.1`** (`TRUST_ENGINE_VERSION`, `lib/trust-engine.ts`) — v2.1 desde 2026-12-21 (sinal de saldo nativo no Sybil; ver seção final). Pesos 40/30/30 intactos.
 
 ## O que já existe (inventário V1)
 
@@ -361,3 +361,26 @@ Código: `lib/trust-engine.ts` — `V2_ENABLED_DECISION_KINDS`, `decideVerificat
 | Concordância P1↔V2 em tráfego real | Comparar `computeVerificationState` vs `evaluateVerificationV2` nas mesmas identidades reais; hoje só sintético (10/17, classes conhecidas acima) |
 
 Até essa evidência existir: **flag OFF por padrão; com a flag ON, só as 4 decisões não-concessivas acima; concessão de selo, bloqueio por sybil, calibração de piso e detecção de rajada ficam em shadow.**
+
+## Melhorias de detecção de fraude (2026-12-21, LOCAL — nada publicado)
+
+Trabalho local em `~/workspace/spiral-id-v2/`, para revisão do Dev antes de qualquer publicação. V2 continua **shadow-only**: nada aqui muda um selo, um score ou uma resposta; V1 segue sendo a única decisão. Nenhuma linha nova do shadow guarda carteira, pass id, Discord id, IP, fingerprint ou dado biométrico/comportamental.
+
+| # | Melhoria | O quê | Por quê |
+|---|---|---|---|
+| 1 | Human check no shadow | `lib/verification.ts`: `humanCheckEvidenceFromRows()` (puro) + `getCurrentHumanCheckEvidence()`; `/api/auth/verify` e `/api/pass/recheck` passam o registro ao `recordTrustShadow` (best-effort, lookup de identidade reaproveitado — nenhuma leitura extra de identidade) | As colunas `human_check_known/fresh` existiam desde P3, mas nenhum call site passava o check: **toda linha de produção registrava known=false**. A cobertura de HC era imensurável |
+| 2 | Sinal de saldo nativo no Sybil (v2.1) | `lib/trust-engine.ts`: carteira com transações mas sem saldo nativo em nenhuma mainnet lida perde 10 de sybil, rótulo `no-native-balance`; saldo ilegível nunca penaliza; só dispara com ≥3 tx em mainnet | Carteira farmada costuma ser drenada a ~zero depois das transações; usuário real costuma manter algum saldo. Derivado de `hasBalance`, dado que o V1 já lê — sem nova coleta, sem RPC novo |
+| 3 | Rótulo `sealed-low-composite` | V1 selado E compósito V2 < 60 → rótulo; contado em `trustShadowSummary`/`trustShadowMetrics` (`sealedLowComposite`) | O achado-chave da calibração: cheap-seal cumpre bar A a sybil 63.6, então `sealedLowSybil` não o conta — mas o compósito fica 59.7 vs 88.8 do old wallet. O rótulo torna a população cheap-seal contável no shadow |
+| 4 | Coluna `engine_version` no shadow | DDL `ALTER TABLE ... ADD COLUMN IF NOT EXISTS engine_version` (default `trust-engine-v2` para linhas antigas); cada linha carrega `v2.version`; `byVersion` nas métricas | Sem ela, a mudança de peso v2→v2.1 misturaria linhas de dois motores na mesma tabela sem ninguém perceber |
+| 5 | Shadow social | `recordTrustShadowSocial()` + `recordSocialTrustShadow()` em `lib/discord.ts`, chamado pelo `/verify` social no Discord após o `computeSocialScore` (selado ou não) | O caminho sem carteira é o principal caminho de crescimento e seu tráfego era invisível ao shadow — a decisão `walletless-state` (habilitada) nunca poderia ser calibrada. Linha: method `social`, seal = Community Verified, tier `social`, score na escala 0–0.40 — agregados devem ser lidos por método (`byMethod`) |
+| 6 | Relatório de calibração | `scripts/report-trust-shadow.ts` (lê `DATABASE_URL`, só leitura) + `formatTrustShadowReport()` / `shadowReadiness()` puros em `lib/trust-shadow.ts` | Antes só existiam as funções de biblioteca — nenhum script gerava o veredito pronto. O relatório imprime READY/NOT READY contra o bar (≥100 linhas wallet, ≥30 seladas) + cheap-seal watch + coberturas + splits por método/fonte/tier/versão |
+
+**O que foi deliberadamente NÃO feito, e por quê:**
+- **Penalidade por concentração em L2 barata / por falta de Ethereum:** considerada e rejeitada — a maioria dos usuários reais em 2026 é L2-first (Base/Polygon com pouca atividade em Ethereum mainnet por custo de gas); penalizar isso geraria falso positivo em gente real. O sinal de saldo (#2) distingue o perfil drenado sem punir o usuário L2 legítimo.
+- **Mudança na tabela de bônus de idade (+5 aos 90 dias):** é o que empurra o cheap-seal de 58.6 para 63.6, mas idade É custo (esperar 90 dias ou comprar carteira envelhecida custa dinheiro); o problema não é o bônus, é que o bar A não inclui nenhuma condição de sybil/compósito — e o bar A é decisão do P1/V1, fora do escopo shadow-only. O rótulo #3 torna o problema mensurável em vez de tentar resolvê-lo com um peso novo.
+- **Nenhuma decisão nova habilitada:** a allowlist continua as mesmas 4 decisões não-concessivas; concessão de selo, bloqueio por sybil, calibração de piso e detecção de rajada continuam em shadow.
+- **Nada de biometria:** nenhum sinal comportamental que identifique a pessoa (digitação, mouse, timing) — fora do princípio "sem biometria".
+
+**Testes (local, 2026-12-21):** `test-trust-engine` 86/86, `test-trust-shadow` 85/85, `test-trust-v2-evidence` 81/81, `test-v2-calibration` 74/74, `validate-trust-v2` 18/18, `test-human-check-evidence` 9/9 (novo), `test-shield` 22, `test-shield-integration` 28, `test-score` 10/10, `test-passkey` 31/31, `test-p1p2-fixes` 55/55, `test-basic-verification` 18 (+4 pulados, DB-gated). `tsc --noEmit` limpo, `eslint` 0 erros (4 warnings pré-existentes em arquivos não tocados), `bun run build` passa. **Nada publicado, nada commitado.** O sync do repo (commit `b7d648a`, 2026-12-21 ~15:41) já estava feito antes deste trabalho; este pacote precisa do seu próprio sync depois da revisão do Dev.
+
+**O que ainda falta medir com dados reais antes de qualquer ativação:** rodar `scripts/report-trust-shadow.ts` onde houver `DATABASE_URL` e ler o veredito — hoje, sem `DATABASE_URL` neste ambiente, a contagem real de linhas continua desconhecida. O relatório dirá: linhas wallet ≥100 e seladas ≥30? Qual a taxa de `sealedLowComposite` (cheap-seal em tráfego real)? Qual a cobertura de idade e de human check agora que as colunas são alimentadas? Quantas linhas sociais chegam por dia? Sem esses números, nenhuma conversa de ativação.
