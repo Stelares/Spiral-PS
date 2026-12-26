@@ -446,7 +446,7 @@ curl -X POST https://api.spiralid.com/api/zk/verify \\
               bar; Community and above are unlimited with a custom minimum
               score, shown in <code>/stats</code> with this month&apos;s
               usage. Paid plans are assigned by hand after emailing{" "}
-              <a href="mailto:suport@spiralid.com">suport@spiralid.com</a> — there
+              <a href="mailto:support@spiralid.com">support@spiralid.com</a> — there
               is no checkout and no automatic billing yet.
             </p>
           </section>

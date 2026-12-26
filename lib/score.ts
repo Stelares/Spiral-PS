@@ -14,6 +14,15 @@ import {
   polygonAmoy,
 } from "viem/chains";
 import { normalizeAddress } from "./address";
+import {
+  createAdapterRegistry,
+  type ChainAdapter,
+  type ChainAdapterRegistry,
+  type RawSignal,
+} from "./chain-adapter";
+
+/** RawSignal lives in lib/chain-adapter.ts; re-exported so existing importers keep working. */
+export type { RawSignal } from "./chain-adapter";
 
 /**
  * Humanity score, computed only on the server.
@@ -124,7 +133,7 @@ interface NetworkConfig {
   rpcUrls: string[];
 }
 
-const NETWORKS: NetworkConfig[] = [
+const EVM_NETWORK_CONFIGS: NetworkConfig[] = [
   {
     id: "ethereum",
     label: "Ethereum",
@@ -206,6 +215,41 @@ const NETWORKS: NetworkConfig[] = [
   },
 ];
 
+/**
+ * The EVM chains behind the ChainAdapter interface (Phase 4). Each
+ * config becomes one live adapter with the same cap/scale, RPC
+ * fallbacks and timeout behaviour as before — the refactor only moves
+ * the read path behind the interface, it does not change it.
+ */
+function createEvmAdapter(config: NetworkConfig): ChainAdapter {
+  return {
+    id: config.id,
+    label: config.label,
+    family: "evm",
+    testnet: config.testnet,
+    cap: config.cap,
+    scale: config.scale,
+    live: true,
+    fetchSignal: (address: string) => fetchSignal(config, address),
+  };
+}
+
+/** The six live EVM chain adapters (5 mainnets + Polygon Amoy). */
+export const EVM_ADAPTERS: ChainAdapter[] =
+  EVM_NETWORK_CONFIGS.map(createEvmAdapter);
+
+/**
+ * Registry of the adapters that feed live scoring (EVM only).
+ * Solana is deliberately NOT registered here: lib/adapters/solana.ts
+ * is a skeleton (live: false, no RPC, no calibrated cap/scale) and
+ * contributes 0 points. Registering it is a Dev decision (Phase 4);
+ * until then Solana is observed in the shadow only
+ * (`solanaShadowObservation` in lib/adapters/solana.ts, logged by
+ * `recordTrustShadow`), never in the live score.
+ */
+export const chainAdapterRegistry: ChainAdapterRegistry =
+  createAdapterRegistry(EVM_ADAPTERS);
+
 /** A mainnet counts as "active" for the breadth bonus at this many txs. */
 const ACTIVE_TX_THRESHOLD = 3;
 /** Breadth bonus by number of active mainnets (index = count). */
@@ -230,11 +274,6 @@ function clientFor(network: NetworkConfig) {
   return client;
 }
 
-export interface RawSignal {
-  txCount: number | null;
-  hasBalance: boolean | null;
-}
-
 export type SignalFetcher = (
   networkId: string,
   address: string,
@@ -254,28 +293,40 @@ async function fetchSignal(network: NetworkConfig, address: string): Promise<Raw
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Pure scoring from raw per-network signals; exported for tests. */
-export function scoreFromSignals(
+/**
+ * Pure scoring from raw per-network signals over an explicit adapter
+ * list. Adapters with a null cap contribute zero points (not live /
+ * not calibrated). Signals for ids with no adapter in the list are
+ * ignored. The formula is unchanged from the pre-adapter engine.
+ */
+export function scoreFromAdapterSignals(
+  adapters: readonly ChainAdapter[],
   raw: Record<string, RawSignal>,
 ): Omit<HumanityResult, "txCount"> & { txCount: number | null } {
-  const breakdown: NetworkSignal[] = NETWORKS.map((network) => {
-    const signal = raw[network.id] ?? { txCount: null, hasBalance: null };
+  const breakdown: NetworkSignal[] = adapters.map((adapter) => {
+    const signal = raw[adapter.id] ?? { txCount: null, hasBalance: null };
     const points =
-      signal.txCount === null
+      signal.txCount === null || adapter.cap === null || adapter.scale === null
         ? 0
-        : network.cap * (1 - Math.exp(-signal.txCount / network.scale));
+        : adapter.cap * (1 - Math.exp(-signal.txCount / adapter.scale));
     return {
-      id: network.id,
-      label: network.label,
-      testnet: network.testnet,
+      id: adapter.id,
+      label: adapter.label,
+      testnet: adapter.testnet,
       txCount: signal.txCount,
       hasBalance: signal.hasBalance,
       points: round1(points),
-      maxPoints: network.cap,
+      maxPoints: adapter.cap ?? 0,
     };
   });
 
-  const mainnets = breakdown.filter((n) => !n.testnet);
+  // Breadth and balance bonuses are EVM-mainnet concepts: only live
+  // EVM mainnet adapters count toward them, so a future non-EVM
+  // adapter can never earn them by accident.
+  const evmMainnetIds = new Set(
+    adapters.filter((a) => a.family === "evm" && !a.testnet).map((a) => a.id),
+  );
+  const mainnets = breakdown.filter((n) => evmMainnetIds.has(n.id));
   const activeNetworks = mainnets.filter(
     (n) => (n.txCount ?? 0) >= ACTIVE_TX_THRESHOLD,
   ).length;
@@ -306,6 +357,17 @@ export function scoreFromSignals(
   };
 }
 
+/**
+ * Pure scoring from raw per-network signals over the live EVM
+ * adapters; exported for tests. Byte-identical in output to the
+ * pre-adapter engine.
+ */
+export function scoreFromSignals(
+  raw: Record<string, RawSignal>,
+): Omit<HumanityResult, "txCount"> & { txCount: number | null } {
+  return scoreFromAdapterSignals(EVM_ADAPTERS, raw);
+}
+
 const CACHE_TTL_MS = 60_000;
 const cache = new Map<string, { expires: number; result: HumanityResult }>();
 const inFlight = new Map<string, Promise<HumanityResult>>();
@@ -324,17 +386,17 @@ export async function humanityScore(
 
   const run = (async (): Promise<HumanityResult> => {
     const entries = await Promise.all(
-      NETWORKS.map(async (network) => {
+      EVM_ADAPTERS.map(async (adapter) => {
         const signal = fetcher
-          ? await fetcher(network.id, key).catch(() => ({
+          ? await fetcher(adapter.id, key).catch(() => ({
               txCount: null,
               hasBalance: null,
             }))
-          : await fetchSignal(network, key).catch(() => ({
+          : await adapter.fetchSignal(key).catch(() => ({
               txCount: null,
               hasBalance: null,
             }));
-        return [network.id, signal] as const;
+        return [adapter.id, signal] as const;
       }),
     );
     return scoreFromSignals(Object.fromEntries(entries));
@@ -363,7 +425,7 @@ let healthCache: { expires: number; healthy: boolean } | null = null;
 /** Healthy when at least one score network answers a block-number read. */
 export async function rpcHealthy(): Promise<boolean> {
   if (healthCache && healthCache.expires > Date.now()) return healthCache.healthy;
-  const checks = NETWORKS.filter((n) => !n.testnet).map((network) =>
+  const checks = EVM_NETWORK_CONFIGS.filter((n) => !n.testnet).map((network) =>
     clientFor(network)
       .getBlockNumber()
       .then(() => true),

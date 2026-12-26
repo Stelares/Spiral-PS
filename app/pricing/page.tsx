@@ -46,9 +46,26 @@ const PLANS = [
     cta: "Start Community",
     href:
       stripePaymentLink("community") ??
-      "mailto:suport@spiralid.com?subject=Spiral%20ID%20Community%20plan",
+      "mailto:support@spiralid.com?subject=Spiral%20ID%20Community%20plan",
     planId: "community",
     primary: true,
+  },
+  {
+    name: "Growth",
+    price: "$19",
+    period: "/ month",
+    tagline: "For growing communities that outgrew Community but don't need API scale yet.",
+    features: [
+      "Everything in Community",
+      "500,000 included API calls / month",
+      "Email support",
+    ],
+    cta: "Start Growth",
+    href:
+      stripePaymentLink("growth") ??
+      "mailto:support@spiralid.com?subject=Spiral%20ID%20Growth%20plan",
+    planId: "growth",
+    primary: false,
   },
   {
     name: "Campaign",
@@ -64,7 +81,7 @@ const PLANS = [
     cta: "Run a Campaign",
     href:
       stripePaymentLink("campaign") ??
-      "mailto:suport@spiralid.com?subject=Spiral%20ID%20Campaign%20plan",
+      "mailto:support@spiralid.com?subject=Spiral%20ID%20Campaign%20plan",
     planId: "campaign",
     primary: false,
   },
@@ -82,7 +99,7 @@ const PLANS = [
     cta: "Start Platform",
     href:
       stripePaymentLink("platform") ??
-      "mailto:suport@spiralid.com?subject=Spiral%20ID%20Platform%20plan",
+      "mailto:support@spiralid.com?subject=Spiral%20ID%20Platform%20plan",
     planId: "platform",
     primary: false,
   },
@@ -134,7 +151,7 @@ export default function PricingPage() {
       <p className="pricing-note">
         Paid plans check out securely with Stripe in USD — monthly plans
         renew through Stripe and cancel anytime. Questions? Write to{" "}
-        <a href="mailto:suport@spiralid.com">suport@spiralid.com</a>. No checkout
+        <a href="mailto:support@spiralid.com">support@spiralid.com</a>. No checkout
         theater, no invented customer logos.
       </p>
 

@@ -21,6 +21,7 @@ const ENTRIES: { url: string; priority: number }[] = [
   { url: `${SUPPORT_URL}/`, priority: 0.7 },
   { url: `${STATUS_URL}/`, priority: 0.7 },
   { url: `${SITE_URL}/about`, priority: 0.7 },
+  { url: `${SITE_URL}/transparency`, priority: 0.7 },
   { url: `${SITE_URL}/trust`, priority: 0.7 },
   { url: `${DOCS_URL}/`, priority: 0.7 },
   { url: `${SITE_URL}/privacy`, priority: 0.7 },

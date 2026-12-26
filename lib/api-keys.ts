@@ -3,6 +3,7 @@ import { ensureSchema, getDb } from "./db";
 import { secretCandidates } from "./crypto";
 import { hashesEqual } from "./auth-identity";
 import { normalizeAddress } from "./address";
+import type { PlanId } from "./plans";
 
 /**
  * Platform API keys for communities and platforms integrating the
@@ -20,6 +21,66 @@ export const MAX_ACTIVE_KEYS = 10;
 /** Authenticated limit per key (and per IP); public limit stays lower. */
 export const API_KEY_RATE_LIMIT = 600;
 export const PUBLIC_RATE_LIMIT = 60;
+
+/**
+ * Included keyed API calls & pay-as-you-go overage — DOCUMENTED
+ * STRUCTURE ONLY, NOT BILLED, NOT ENFORCED.
+ *
+ * Nothing in the app meters monthly calls, nothing charges, and
+ * nothing blocks a caller that passes its included quota. The rate
+ * limits above (60/min public, 600/min with a key) are the only
+ * enforcement that exists today. These numbers exist so the overage
+ * model is written down once, in one place, before any billing is
+ * ever wired — changing them later is a pricing decision for Dev,
+ * not a code fix.
+ *
+ * - Included calls are keyed calls per calendar month (Campaign:
+ *   per 30-day campaign window). Free has no included keyed calls
+ *   in this model: it uses the public 60 req/min lane, and API keys
+ *   are issued by hand for paid plans.
+ * - Soft cap: passing the included quota never blocks calls. Usage
+ *   past the quota is overage (see apiOverageCalls /
+ *   apiOverageCostUsd); a caller is only ever stopped by the
+ *   per-minute rate limit, never by the monthly quota.
+ * - Overage is billed per started 1,000-call block over the quota,
+ *   at API_OVERAGE_RATE_USD_PER_1K — a PLACEHOLDER rate. No charge
+ *   is made today; the rate is documented so the model is complete
+ *   on paper.
+ */
+export const API_INCLUDED_CALLS_PER_MONTH: Record<PlanId, number> = {
+  free: 0,
+  community: 100_000,
+  growth: 500_000,
+  campaign: 250_000,
+  platform: 2_000_000,
+};
+
+/** Placeholder overage rate: USD per started 1,000 calls over the included quota. Not billed. */
+export const API_OVERAGE_RATE_USD_PER_1K = 0.5;
+
+/**
+ * Pure: calls over the included quota (0 when within quota).
+ * Negative or fractional usage is treated as 0 / floored — usage
+ * can never be negative. Not wired to billing or to any limiter.
+ */
+export function apiOverageCalls(includedCalls: number, usedCalls: number): number {
+  return Math.max(0, Math.floor(usedCalls) - includedCalls);
+}
+
+/**
+ * Pure: overage cost in USD at the placeholder rate, per started
+ * 1,000-call block (1 overage call costs one block, 1,001 cost two).
+ * Returns 0 within quota. Not wired to billing — no charge is made.
+ */
+export function apiOverageCostUsd(
+  includedCalls: number,
+  usedCalls: number,
+  ratePer1k: number = API_OVERAGE_RATE_USD_PER_1K,
+): number {
+  const over = apiOverageCalls(includedCalls, usedCalls);
+  if (over === 0) return 0;
+  return Math.ceil(over / 1000) * ratePer1k;
+}
 
 export interface ApiKeyInfo {
   id: string;

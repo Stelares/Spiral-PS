@@ -306,6 +306,32 @@ ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_fresh BOOLEAN N
 -- existed stay labelled with the engine that computed them.
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS engine_version TEXT NOT NULL DEFAULT 'trust-engine-v2';
 CREATE INDEX IF NOT EXISTS v2_trust_shadow_created_idx ON v2_trust_shadow (created_at);
+-- Phase 6 (2026-12-26) — persistent webhook delivery queue
+-- (disabled by default): rows are only written when
+-- SPIRALID_WEBHOOKS_ENABLED=1 and at least one endpoint is
+-- configured (see lib/webhooks-queue-db.ts). Payloads carry only
+-- what WebhookEventPayload already carries (pass id/handle, seal,
+-- score band) — never a wallet or an exact score. Endpoint secrets
+-- are NEVER stored here: only the endpoint id (a hash prefix) is
+-- recorded, and the raw secret is re-provisioned from env at send
+-- time. UNIQUE(endpoint_id, event_id) makes enqueue idempotent
+-- across retries and restarts.
+CREATE TABLE IF NOT EXISTS v2_webhook_deliveries (
+  id TEXT PRIMARY KEY,
+  endpoint_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'pending',
+  last_status INT,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(endpoint_id, event_id)
+);
+CREATE INDEX IF NOT EXISTS v2_webhook_deliveries_due_idx ON v2_webhook_deliveries (status, next_attempt_at);
 -- Spiral Shield audit log (Front 3, 2026-12-19): one row per
 -- evaluateShield call on a real guarded action, append-only — rows
 -- are never updated or deleted by the code. Privacy: NO wallet,

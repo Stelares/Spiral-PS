@@ -56,3 +56,47 @@ export interface VerifiedCredential {
   issuer: string;
   expiresAt: Date;
 }
+
+/** Signed-webhook event types (DEVELOPER-API.md §4). */
+export type WebhookEventType =
+  | "verification.granted"
+  | "verification.revoked"
+  | "verification.changed";
+
+/** Seal state carried in a webhook payload. */
+export type WebhookSeal = "verified-human" | "basic" | "community" | "none";
+
+/** Coarse score band carried in a webhook payload — never an exact score. */
+export type WebhookScoreBand = "below-50" | "50-74" | "75-100";
+
+/**
+ * Webhook event payload. Carries the pass id/handle, the seal state
+ * and the score band only — never a wallet address, an exact score,
+ * or any private field.
+ */
+export interface WebhookEventPayload {
+  /** Stable per-event id (`evt_…`), also the idempotency key. */
+  id: string;
+  type: WebhookEventType;
+  /** ISO timestamp of the event. */
+  createdAt: string;
+  pass: {
+    id: string;
+    /** Null when the pass has no public handle. */
+    handle: string | null;
+  };
+  /** Seal state after the event. */
+  seal: WebhookSeal;
+  /** Seal state before the event, when known. */
+  previousSeal?: WebhookSeal;
+  /** Coarse band only — null when the sender did not know the score. */
+  scoreBand: WebhookScoreBand | null;
+}
+
+/** The four headers on every webhook delivery. */
+export interface WebhookHeaders {
+  signature: string;
+  timestamp: string;
+  idempotencyKey: string;
+  event: WebhookEventType;
+}

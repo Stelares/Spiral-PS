@@ -399,7 +399,7 @@ async function handleSetup(lib: typeof import("@/lib/discord"), interaction: Int
   if (minScore !== DEFAULT_MIN_SCORE && !plans.PLANS[guildPlan.plan].customMinScore) {
     minScore = DEFAULT_MIN_SCORE;
     customNote =
-      " A custom minimum score needs the Community plan ($9/month) — this server is on Free, so the bar stays at 50. Email suport@spiralid.com to upgrade.";
+      " A custom minimum score needs the Community plan ($9/month) — this server is on Free, so the bar stays at 50. Email support@spiralid.com to upgrade.";
   }
   await setGuildConfig(
     guildId,

@@ -40,7 +40,7 @@ export default function StatusPage() {
             <h2>Tell us.</h2>
             <p className="lead">
               If this page says degraded and you can&apos;t verify, write to{" "}
-              <a href="mailto:suport@spiralid.com">suport@spiralid.com</a> with
+              <a href="mailto:support@spiralid.com">support@spiralid.com</a> with
               what you tried and what you saw.
             </p>
             <div className="btn-row">

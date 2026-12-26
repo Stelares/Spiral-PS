@@ -8,7 +8,7 @@ import { pageMeta } from "@/lib/page-meta";
 export const metadata: Metadata = pageMeta({
   title: "Support",
   description:
-    "How verification and the score work, plans and checkout, the Discord bot, and who to contact — suport@, legal@ and privacy@spiralid.com.",
+    "How verification and the score work, plans and checkout, the Discord bot, and who to contact — support@, legal@ and privacy@spiralid.com.",
   canonical: `${SUPPORT_URL}/`,
   ogUrl: `${SUPPORT_URL}/`,
   twitterDescription:
@@ -52,7 +52,7 @@ const PLANS = [
 const CONTACTS = [
   {
     title: "General & billing",
-    email: "suport@spiralid.com",
+    email: "support@spiralid.com",
     text: "Questions about verification, plans, checkout, or a payment that hasn't activated a plan yet.",
   },
   {
@@ -74,7 +74,7 @@ const FAQ = [
   },
   {
     q: "I paid but my server plan didn't activate.",
-    a: "After checkout, open /pricing/success and claim the plan with your server ID and the email used at checkout — the plan is linked there. If the claim fails, email suport@spiralid.com with the server ID and the email from the receipt and we'll sort it out.",
+    a: "After checkout, open /pricing/success and claim the plan with your server ID and the email used at checkout — the plan is linked there. If the claim fails, email support@spiralid.com with the server ID and the email from the receipt and we'll sort it out.",
   },
   {
     q: "The Discord bot didn't give me the Verified Human role.",
@@ -257,7 +257,7 @@ export default function SupportPage() {
               plan — and we&apos;ll answer from a real inbox.
             </p>
             <div className="btn-row">
-              <a className="btn btn-primary" href="mailto:suport@spiralid.com">suport@spiralid.com</a>
+              <a className="btn btn-primary" href="mailto:support@spiralid.com">support@spiralid.com</a>
               <Link className="btn btn-outline" href="/verify">Get Verified</Link>
             </div>
           </div>

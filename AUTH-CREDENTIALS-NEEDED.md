@@ -15,7 +15,7 @@ Os valores já estão na Vercel (Production + Preview) desde 2026-12-18; o botã
 1. Abre **console.cloud.google.com** → cria um projeto (ou usa um
    existente).
 2. **APIs & Services → OAuth consent screen** → **External** →
-   nome do app **Spiral ID**, e-mail de apoio `suport@spiralid.com`.
+   nome do app **Spiral ID**, e-mail de apoio `support@spiralid.com`.
    Âmbito: `openid`, `email`, `profile`. Enquanto estiver em
    *Testing*, só os e-mails listados como test users entram —
    publica o app (*Publish App*) para qualquer pessoa entrar.

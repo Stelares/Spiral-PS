@@ -6,8 +6,10 @@ import {
   getLinkedWalletAddress,
   hashSubject,
 } from "./auth-identity";
-import { PASS_REVALIDATION_DAYS, passNeedsRevalidation } from "./pass";
-import { VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS } from "./score";
+import { PASS_REVALIDATION_DAYS, getPassForAddress, passNeedsRevalidation } from "./pass";
+import { VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS, scoreToPct } from "./score";
+import { scoreBandFromPoints } from "./webhooks";
+import { emitWebhookEventDb, type WebhookQueueDbLike } from "./webhooks-queue-db";
 import { normalizeAddress } from "./address";
 import { sha256Scoped } from "./crypto";
 import type { HumanCheckInput } from "./trust-engine";
@@ -980,7 +982,39 @@ export async function revokeVerification(
     )
     .catch(() => ({ rowCount: 0 }));
   await recomputeIdentityVerification(identityId).catch(() => null);
-  return (rowCount ?? 0) > 0;
+  const revoked = (rowCount ?? 0) > 0;
+  if (revoked) {
+    // Phase 5 — webhook emission (fail-open logging only; never
+    // blocks the revocation). The seal is gone, so the revocation
+    // event fires when the identity has a public pass.
+    void emitRevocationWebhook(identityId, db).catch(() => undefined);
+  }
+  return revoked;
+}
+
+/**
+ * Phase 5 — fail-open webhook emission for a verification
+ * revocation. Resolves the identity's public pass (a private pass
+ * emits nothing) and its stored score band. Any failure is
+ * swallowed: webhooks never break the revocation flow. Phase 6: the
+ * db handle is threaded through so the event is also enqueued in
+ * the persistent queue when delivery is enabled (disabled by
+ * default — with no endpoints configured this is exactly the old
+ * fail-open log call).
+ */
+async function emitRevocationWebhook(identityId: string, db: WebhookQueueDbLike | null): Promise<void> {
+  const walletAddress = await getLinkedWalletAddress(identityId).catch(() => null);
+  if (!walletAddress) return;
+  const pass = await getPassForAddress(walletAddress).catch(() => null);
+  if (!pass || !pass.isPublic) return;
+  await emitWebhookEventDb(db, {
+    type: "verification.revoked",
+    passId: pass.id,
+    handle: pass.handle,
+    seal: "none",
+    scoreBand: scoreBandFromPoints(scoreToPct(pass.score)),
+    isPublic: true,
+  });
 }
 
 /**

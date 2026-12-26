@@ -52,7 +52,7 @@ export default function ClaimForm({ sessionId }: { sessionId: string }) {
         </p>
         <p>
           Run <b>/stats</b> in your server to see the plan and usage. Questions?{" "}
-          <a href="mailto:suport@spiralid.com">suport@spiralid.com</a>
+          <a href="mailto:support@spiralid.com">support@spiralid.com</a>
         </p>
       </div>
     );

@@ -235,6 +235,12 @@ input {
 }
 input:focus { outline: none; border-color: var(--lime); box-shadow: 0 0 0 4px var(--lime-faint); }
 input::placeholder { color: var(--faint); }
+/* Checkboxes (e.g. Spiral Connect consent): the global input rule above
+   would make them full-width bars — reset to a small lime check. */
+input[type="checkbox"] {
+  width: 1.05rem; height: 1.05rem; min-height: 0; padding: 0; flex: none;
+  accent-color: var(--lime); cursor: pointer; vertical-align: -0.2rem;
+}
 /* Explorer lookup: input + button on one row, stacked on mobile. */
 .explorer-lookup-row { display: flex; gap: 0.8rem; margin-top: 0.5rem; }
 .explorer-lookup-row input { flex: 1; min-width: 0; font-family: var(--font-mono); }

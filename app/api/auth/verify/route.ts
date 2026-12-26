@@ -112,7 +112,15 @@ export async function POST(request: Request) {
     const scored = await scoreWithAge(address);
     const live = scored.live;
     const trustV2 = live.checkedNetworks > 0
-      ? await recordTrustShadow(db, live, { agePromise: scored.agePromise, humanCheck })
+      ? await recordTrustShadow(db, live, {
+          agePromise: scored.agePromise,
+          humanCheck,
+          // Shadow experimental signals (opt-in): this verify just
+          // did a fresh live score read, so the revalidation clock
+          // starts now — pass the read time, not a stored timestamp.
+          experimental: true,
+          scoreUpdatedAt: new Date(),
+        })
       : null;
     // Wallet age for the verification evidence row (option A leg).
     // The lookup already ran in parallel with the score read; wait

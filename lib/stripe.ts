@@ -7,9 +7,13 @@ import { hashesEqual } from "./auth-identity";
  *
  * Live catalog (account Spiralid, acct_1CYoFmBDLJgwjfhR, livemode):
  * - Community: prod_VozAo9pVrR4tOs / price_1UnLC2BDLJgwjfhR2rYE7rU3 — $9/mo
+ * - Growth:    prod_VspwJBIwtghEMu / price_1Ur4H7BDLJgwjfhREuFGKZd7 — $19/mo
  * - Campaign:  prod_VozAEdtcq8xouq / price_1UnLC2BDLJgwjfhRmV6DpbM5 — $29 once
  * - Platform:  prod_VozAkyuUZqgaxU / price_1UnLC2BDLJgwjfhRG6wKw3Dr — $49/mo
- * All USD. Webhook endpoint we_1UnLDiBDLJgwjfhRB4ggfeAx ->
+ * All USD. Growth got its Stripe price on 2026-12-26 (Payment Link
+ * https://buy.stripe.com/5kQbJ0fGp819aHi6P0cbC03, env
+ * STRIPE_PAYMENT_LINK_GROWTH) — its /pricing button now checks out
+ * with Stripe like the other paid plans. Webhook endpoint we_1UnLDiBDLJgwjfhRB4ggfeAx ->
  * https://www.spiralid.com/api/stripe/webhook (checkout.session.completed,
  * customer.subscription.deleted). Its secret lives only as the Vercel env
  * STRIPE_WEBHOOK_SECRET — never in code, logs, or reports.
@@ -33,8 +37,15 @@ import { hashesEqual } from "./auth-identity";
  * app: Payment Links + webhook signature verification are enough.
  */
 
-export const STRIPE_PRICE_IDS: Record<Exclude<PlanId, "free">, string> = {
+/**
+ * Stripe price id per paid plan. Every paid plan has a real price
+ * in Stripe now; a null would be a PLACEHOLDER, not a price, and
+ * PRICE_ID_TO_PLAN below skips null entries, so a null/unknown
+ * price never maps to a paid plan — planFromPriceId(null) is null.
+ */
+export const STRIPE_PRICE_IDS: Record<Exclude<PlanId, "free">, string | null> = {
   community: "price_1UnLC2BDLJgwjfhR2rYE7rU3",
+  growth: "price_1Ur4H7BDLJgwjfhREuFGKZd7",
   campaign: "price_1UnLC2BDLJgwjfhRmV6DpbM5",
   platform: "price_1UnLC2BDLJgwjfhRG6wKw3Dr",
 };
@@ -45,7 +56,10 @@ export const STRIPE_PRICE_IDS: Record<Exclude<PlanId, "free">, string> = {
  * every Checkout Session the link creates); `spiral_plan` is
  * accepted too for sessions created with that key. "free" and
  * unknown values are never a paid plan — a checkout with no known
- * plan is logged, not guessed.
+ * plan is logged, not guessed. "growth" resolves here when a
+ * session carries it in metadata, which the Growth Payment Link
+ * does. The price-id path (planFromPriceId) is the stricter guard:
+ * only a real price id maps to a plan.
  */
 export function planFromSessionMetadata(
   metadata: Record<string, string | undefined> | undefined | null,
@@ -176,7 +190,9 @@ export function guildCheckoutUrl(paymentLink: string, token: string): string | n
 }
 
 export const PRICE_ID_TO_PLAN: Record<string, PlanId> = Object.fromEntries(
-  Object.entries(STRIPE_PRICE_IDS).map(([plan, priceId]) => [priceId, plan]),
+  Object.entries(STRIPE_PRICE_IDS)
+    .filter((entry): entry is [string, string] => entry[1] !== null)
+    .map(([plan, priceId]) => [priceId, plan]),
 ) as Record<string, PlanId>;
 
 /** Campaign window, in days from payment, when claimed. */

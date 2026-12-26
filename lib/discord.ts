@@ -3,9 +3,11 @@ import { discordConfig } from "./discord-light";
 export { discordConfig, verifyDiscordSignature, DISCORD_APPLICATION_ID, DEFAULT_MIN_SCORE } from "./discord-light";
 export type { DiscordConfig } from "./discord-light";
 import { ensureSchema, getDb } from "./db";
-import { getPassForAddress, SITE_URL } from "./pass";
+import { getPass, getPassForAddress, SITE_URL } from "./pass";
 import { discordIdHash, sha256Scoped } from "./crypto";
 import { scoreToPct } from "./score";
+import { scoreBandFromPoints, type WebhookEventType } from "./webhooks";
+import { emitWebhookEventDb, type WebhookQueueDbLike } from "./webhooks-queue-db";
 import { normalizeAddress } from "./address";
 import type { SocialScore } from "./social";
 
@@ -706,6 +708,40 @@ export async function recordGrant(
      DO UPDATE SET pass_id = EXCLUDED.pass_id, granted_at = now()`,
     [guildId, discordUserId, passId],
   );
+  // Phase 5 — webhook emission (fail-open logging only; never blocks
+  // the grant). The role grant mirrors the seal being granted.
+  // Phase 6: the db handle is threaded through so the event is also
+  // enqueued in the persistent queue when delivery is enabled
+  // (disabled by default — with no endpoints configured this is
+  // exactly the old fail-open log call).
+  void emitDiscordGrantWebhook(passId, "verification.granted", db).catch(() => undefined);
+}
+
+/**
+ * Phase 5 — fail-open webhook emission for Discord grant changes.
+ * Looks up the pass (public only — a private pass emits nothing)
+ * and its stored score band, then emits via lib/webhooks.ts. Any
+ * failure is swallowed: webhooks never break the grant flow.
+ * Phase 6: the db handle is threaded through so the event is also
+ * enqueued in the persistent queue when delivery is enabled
+ * (disabled by default).
+ */
+async function emitDiscordGrantWebhook(
+  passId: string,
+  type: WebhookEventType,
+  db: WebhookQueueDbLike | null,
+): Promise<void> {
+  const pass = await getPass(passId).catch(() => null);
+  if (!pass || !pass.isPublic) return;
+  const stored = await getStoredPassScore(passId).catch(() => null);
+  await emitWebhookEventDb(db, {
+    type,
+    passId,
+    handle: pass.handle,
+    seal: type === "verification.granted" ? "verified-human" : "none",
+    scoreBand: stored ? scoreBandFromPoints(scoreToPct(stored.score)) : null,
+    isPublic: true,
+  });
 }
 
 /** Removes a grant row (role removal itself is the caller's job).
@@ -716,10 +752,23 @@ export async function removeGrant(guildId: string, discordUserId: string): Promi
   const db = getDb();
   if (!db) return;
   await ensureSchema(db);
+  // Phase 5 — read the pass id before deleting, so the revocation
+  // webhook can name the pass. A failed read just skips emission.
+  const { rows } = await db
+    .query<{ pass_id: string }>(
+      "SELECT pass_id FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id = $2",
+      [guildId, discordUserId],
+    )
+    .catch(() => ({ rows: [] as { pass_id: string }[] }));
   await db.query(
     "DELETE FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id = $2",
     [guildId, discordUserId],
   );
+  // Phase 5 — webhook emission (fail-open logging only). The grant
+  // going away mirrors the seal being revoked.
+  if (rows[0]) {
+    void emitDiscordGrantWebhook(rows[0].pass_id, "verification.revoked", db).catch(() => undefined);
+  }
 }
 
 /** Stored pass score (0-1) without a live RPC refresh — interactions
@@ -809,8 +858,17 @@ export async function getFreshPassScore(
   // V1/V2 comparison for this live Discord re-read. Never throws,
   // never changes the score, seal or grant — a shadow failure only
   // means no row. The fresh-score path above (no live read) records
-  // nothing: there is no new observation to compare.
-  await recordTrustShadow(db, live, { agePromise, ageBudgetMs: 2_000, source: "discord" });
+  // nothing: there is no new observation to compare. The
+  // experimental signals are opted in with the pre-read timestamp
+  // (rows[0].score_updated_at, the last score-read time) for the
+  // revalidation flag.
+  await recordTrustShadow(db, live, {
+    agePromise,
+    ageBudgetMs: 2_000,
+    source: "discord",
+    experimental: true,
+    scoreUpdatedAt: rows[0].score_updated_at,
+  });
   if (live.complete || live.score > stored.score) {
     const updated = await db
       .query<{ updated_at: Date }>(

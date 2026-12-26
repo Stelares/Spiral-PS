@@ -205,6 +205,11 @@
   background: var(--lime-ghost); color: var(--muted);
 }
 .pass-embed { margin-top: 1.1rem; padding-top: 1rem; }
+/* Public Pass score breakdown (Phase 1): same .dash-signals rows as the
+ * dashboard, inside the pass card — existing tokens only. */
+.pass-score-breakdown { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid var(--hairline); text-align: left; }
+.pass-score-breakdown h3 { margin: 0 0 0.6rem; font-size: 1.05rem; }
+.pass-score-breakdown .pass-facts { margin-top: 1.2rem; }
 @media (max-width: 640px) {
   /* Mobile review 2026-12-19: the 3-column row (seal + text + ring)
    * squeezed the text to ~170px — "Verified Human" broke in two,

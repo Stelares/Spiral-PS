@@ -97,8 +97,9 @@ What it does NOT prove (honest limits, also on /trust and /docs):
   curve (no workers): cold verify ~120–170ms, warm ~20ms, measured
   locally (scripts/bench-zk.ts, 2026-12-18). Offline verification
   with snarkjs is unaffected.
-- The Discord bot (phase 2) will accept a ZK proof as an alternative
-  to the signed-credential path: same role grant, no wallet revealed
+- The Discord bot will accept a ZK proof as an alternative
+  to the signed-credential path (not implemented yet — see §8
+  Phase 2): same role grant, no wallet revealed
   to the community.
 
 ## 3. Circuit
@@ -125,44 +126,149 @@ File: `circuits/spiral-human.circom` (Circom 2.2.2, bn128).
 | R1CS / witness wasm | `circuits/build/`, `public/zk/spiral-human.wasm` | yes |
 | Proving key | `public/zk/spiral-human.zkey` | yes (by design) |
 | Verification key | `lib/zk-vkey.json`, `/.well-known/zk-vkey.json` | yes |
+| Powers of Tau files | `circuits/build/pot12_0000.ptau`, `pot12_0001.ptau`, `pot12_final.ptau` | yes |
+| Pre-contribution zkey | `circuits/build/spiral-human_0000.zkey` | yes |
+| Final zkey | `circuits/build/spiral-human_0001.zkey` (copy: `public/zk/spiral-human.zkey`) | yes |
+| Chunked artifacts + manifest | `public/zk/chunks/` (`manifest.json`, SHA-256 per chunk and per file) | yes |
 | Setup script | `scripts/zk-setup.ts` | yes |
+| Reproducible-build manual | `circuits/README.md` (pinned versions, exact commands, verification) | yes |
+| Ceremony guide | `scripts/zk-ceremony-mpc.md` (multi-party procedure, checklist, decision) | yes |
+| Artifact checklist | `scripts/zk-check-artifacts.ts` (read-only: manifest hashes, vkey-vs-zkey match, pins) | yes |
+
+Full inventory with sizes: `circuits/README.md` §1. The wasm + zkey
+are stored as 64 KB chunks in `public/zk/chunks/` because the deploy
+path cannot upload files over 128 KB per CLI argument;
+`scripts/assemble-zk.ts` (the `prebuild` step) reassembles them and
+fails the build on any hash or size mismatch.
 
 Reproducibility: `CIRCOM_BIN=<path> bun scripts/zk-setup.ts`
 recompiles and re-runs the setup. The verification key in the repo
 must match the proving key served in `public/zk/` — the test script
 checks this by proving with the shipped zkey and verifying with the
-shipped vkey. **After any re-setup, bump `ZK_ARTIFACT_VERSION` in
-`lib/zk-prove.ts`**: the artifacts are served with immutable caching
-(`next.config.ts`, service worker), and the `?v=N` query is what
-busts every cache — without the bump, browsers keep proving with
-the old ceremony and verification against the new vkey fails.
+shipped vkey (`bun scripts/test-zk.ts`, 15 checks), and
+`bun scripts/zk-check-artifacts.ts` checks it directly by exporting
+the vkey from the shipped zkey and comparing it with
+`lib/zk-vkey.json`. **After any re-setup, bump
+`ZK_ARTIFACT_VERSION` in `lib/zk-prove.ts`**: the artifacts are
+served with immutable caching (`next.config.ts`, service worker),
+and the `?v=N` query is what busts every cache — without the bump,
+browsers keep proving with the old ceremony and verification
+against the new vkey fails. The full bump/rollback procedure is
+§5.3 below.
 
-## 5. Trusted setup — the honest caveat
+## 5. Trusted setup
 
-Groth16 needs a per-circuit trusted setup. What was done:
+### 5.1 Current setup — the record (single-operator, local)
 
-- Powers of Tau power 12, generated locally with snarkjs
-  (`powersoftau new` → contribute → `prepare phase2`), then a
-  phase-2 setup + one contribution for this circuit.
-- The Hermez public Powers of Tau files were unreachable at setup
-  time (S3 + Google mirror both returned AccessDenied), so no public
-  ceremony file could be reused.
-- This is a **single-operator local ceremony**: snarkjs discards the
-  toxic waste (the randomness) after each contribution, but there is
-  a single point of trust — if the operator kept it, they could forge
-  proofs. The setup is therefore labelled honestly on /trust and
-  /docs as a local ceremony, and the verification key is published
-  so anyone can see which setup a proof was verified against.
+What was actually run (`scripts/zk-setup.ts`, 2026-12-17/18):
 
-Production-grade path (before calling this "ceremony-backed"):
+- **Circuit:** `circuits/spiral-human.circom`, Circom 2.2.2, bn128.
+- **Powers of Tau, power 12**, generated locally with snarkjs:
+  `powersoftau new bn128 12` → `pot12_0000.ptau`, one contribution
+  (`powersoftau contribute --name=spiral-id-setup-1
+  -e=spiral-id-local-ceremony`) → `pot12_0001.ptau`, then
+  `powersoftau prepare phase2` → `pot12_final.ptau`.
+- **Phase 2:** `groth16 setup` on `spiral-human.r1cs` →
+  `spiral-human_0000.zkey`, one contribution (`zkey contribute
+  --name=spiral-id-setup-2 -e=spiral-id-local-ceremony`) →
+  `spiral-human_0001.zkey`, then `zkey export verificationkey` →
+  `lib/zk-vkey.json`.
+- **Why local:** the Hermez public Powers of Tau files were
+  unreachable at setup time (S3 + Google mirror both returned
+  AccessDenied), so no public ceremony file could be reused.
 
-1. Multi-party ceremony: N independent contributors run
-   `snarkjs powersoftau contribute` + `zkey contribute` in sequence;
-   security holds if any ONE contributor discards their randomness.
-2. Or migrate the circuit to PLONK (universal setup, one trusted
-   setup for all circuits) — snarkjs supports `plonk setup` with the
-   same Powers of Tau file; the circuit needs no change except the
-   proving system, and the verifier changes to `plonk.verify`.
+This is a **single-operator local ceremony**: snarkjs discards the
+toxic waste (the randomness) after each contribution, but there is
+a single point of trust — if the operator kept it, they could forge
+proofs. The setup is therefore labelled honestly on /trust and
+/docs as a local ceremony, and the verification key is published
+so anyone can see which setup a proof was verified against.
+
+### 5.2 Migration to a multi-party ceremony
+
+The full procedure is `scripts/zk-ceremony-mpc.md` — sequential
+snarkjs `powersoftau contribute` + `zkey contribute` steps, one
+contributor at a time on independent machines, with a contributor
+checklist (independent machine, pinned toolchain, own randomness,
+discard, publish hashes) and per-contribution verification
+(`powersoftau verify` / `zkey verify`) before handing on. Security
+holds if any ONE contributor discards their randomness.
+
+Summary of what changes vs §5.1: the phase-1 and phase-2 commands
+are the same, but each `contribute` step is performed by a
+different independent contributor with their own `--name` and `-e`
+entropy string, and every step's input/output hashes and `verify`
+outputs go into a published transcript. The coordinator handles
+files and verification but contributes no randomness. Nothing in
+the circuit, the verifier, or the browser proving flow changes —
+only the artifacts and `ZK_ARTIFACT_VERSION`.
+
+No ceremony has been run. Holding one needs Dev's decision on §5.4
+first, then named contributors, a coordinator, and a date.
+
+### 5.3 After any re-setup: version bump and rollback
+
+1. Bump `ZK_ARTIFACT_VERSION` in `lib/zk-prove.ts` (+1, never
+   reuse a number — a reused `?v=N` can serve the wrong ceremony
+   from cache).
+2. Replace `public/zk/spiral-human.wasm` + `.zkey`, re-split the
+   chunks, update `public/zk/chunks/manifest.json` via
+   `scripts/assemble-zk.ts`.
+3. Replace `lib/zk-vkey.json` and the `circuits/build/` outputs.
+4. Run `bun scripts/test-zk.ts` and
+   `bun scripts/zk-check-artifacts.ts`; verify in production
+   (`/.well-known/zk-vkey.json` equals the new vkey; one browser
+   proof verified offline with snarkjs).
+5. Update this section, `circuits/README.md` §1, and the /trust +
+   /docs wording.
+
+**Rollback / old artifacts:** archive the previous ceremony
+(wasm, zkey, vkey, ptau files, transcript) under a versioned
+directory, e.g. `circuits/archive/ceremony-v1/` — never delete
+them. Rollback = restore the previous artifacts, bump
+`ZK_ARTIFACT_VERSION` again, re-run the tests. A rollback is
+itself a ceremony change and gets its own transcript entry.
+Commitments live 30 days, so a bad ceremony ages out of the live
+set within a month — but never purge recorded nullifiers on
+rollback; replay protection must survive a ceremony change.
+Announce every vkey change publicly before or with the deploy:
+a silent vkey swap looks exactly like a compromise.
+
+### 5.4 Open decision: Groth16 multi-party ceremony vs PLONK migration
+
+Dev must settle this before any ceremony is held — the two paths
+need different ceremonies, different verifiers, and different
+client code. **Do not run a Groth16 ceremony and then migrate to
+PLONK** (or vice versa): the ceremony work would be thrown away.
+
+**Option A — Groth16 multi-party ceremony (recommended).** Keep
+Groth16; replace the single-operator setup with the ceremony in
+§5.2. Circuit unchanged, verifier unchanged (`lib/zk.ts`,
+`snarkjs.groth16.verify` offline), browser proving unchanged. It
+is the smallest change that removes the actual weakness (one
+operator could have kept the randomness), keeps the cheapest
+proofs (~200 bytes, ~20 ms warm server verify), and avoids
+re-opening the server verifier — which exists in its current
+single-threaded ffjavascript form precisely because snarkjs's
+verifier hung in Vercel serverless. PLONK's "universal setup"
+still needs a trusted setup for its SRS unless a public one is
+reused, and the public files were unreachable at setup time.
+
+**Option B — Migrate to PLONK (universal setup).** Same circuit
+under PLONK (`snarkjs plonk setup` with the same Powers of Tau
+file; circuit unchanged except the proving system; verifier
+changes to `plonk.verify`, and the server-side `lib/zk.ts`
+verifier must be rewritten — it is Groth16-specific). Buys one
+setup for all future circuits (e.g. the Phase 3 Merkle circuit),
+at the cost of a new ceremony anyway, a verifier rewrite, a full
+re-test of the prove/verify path including Vercel behaviour, and
+larger proofs with slower proving/verification.
+
+**Recommendation: Option A now; revisit PLONK only when a second
+circuit is actually planned.** Its advantage pays off only with
+multiple circuits sharing one setup — today there is one circuit,
+and Phase 3 is not scheduled. Full comparison:
+`scripts/zk-ceremony-mpc.md` §6.
 
 ## 6. Migration from the signed credential (selective disclosure)
 
@@ -217,7 +323,14 @@ pairwise pseudonym per audience) keeps working unchanged:
   + docs/trust honesty. Discord bot keeps the credential path.
 - **Phase 2:** Discord bot accepts ZK proofs (`/verify` offers the
   proof flow; the bot checks nullifier + registry instead of the
-  signed credential).
+  signed credential). **Not implemented yet** — the bot still
+  verifies via the signed-credential path (`lib/credential.ts`).
+  Entry points when it is built: `lib/discord.ts` and
+  `app/api/discord/interactions/route.ts`; third-party checklist in
+  `scripts/zk-ceremony-mpc.md` §7. Separately, the ceremony and
+  reproducible-build documentation for this phase (this release) is
+  `ZK-DESIGN.md` §5, `circuits/README.md`,
+  `scripts/zk-ceremony-mpc.md`, and `scripts/zk-check-artifacts.ts`.
 - **Phase 3:** Merkle-tree membership — commitments go into a public
   Merkle tree, the circuit proves membership by root instead of the
   server checking a registry, removing the issuer-linking caveat in

@@ -62,12 +62,21 @@ export async function POST(request: Request) {
     const humanCheck = identityId
       ? await getCurrentHumanCheckEvidence(identityId).catch(() => null)
       : null;
-    await recordTrustShadow(db, live, { agePromise, humanCheck });
-
+    // The stored row is read BEFORE the shadow call (behavior-neutral
+    // reorder — it was read here before, just after it): its
+    // updated_at is the last score-read time the experimental
+    // revalidation flag is measured against. Null when no row exists.
     const stored = await db.query<{ score: number; is_verified: boolean; updated_at: Date }>(
       "SELECT score, is_verified, updated_at FROM v2_users WHERE address = $1",
       [session.address],
     );
+    await recordTrustShadow(db, live, {
+      agePromise,
+      humanCheck,
+      experimental: true,
+      scoreUpdatedAt: stored.rows[0]?.updated_at ?? null,
+    });
+
     if (!stored.rows[0]) return fail("Spiral Pass not found — verify first", 404, "NOT_FOUND");
     const storedScore = Number(stored.rows[0].score) || 0;
 

@@ -16,6 +16,10 @@ import { ensureSchema, getDb } from "./db";
  * - free: bot in 1 server, 100 verified members / calendar month,
  *   minimum score fixed at 50 (the seal bar).
  * - community ($9/mo): unlimited verified members, custom min score.
+ * - growth ($19/mo): like community — the intermediate tier between
+ *   Community and Platform, for growing communities that outgrew
+ *   Community but don't need API scale yet. Checks out with Stripe
+ *   like the other paid plans (price_1Ur4H7BDLJgwjfhREuFGKZd7).
  * - campaign ($29): like community, but time-boxed — ends_at must be
  *   set; when it passes, the guild falls back to free.
  * - platform ($49/mo): like community, for API-scale use. (API keys
@@ -27,9 +31,9 @@ import { ensureSchema, getDb } from "./db";
  * is upserted per member, so a re-verify does not double-count).
  */
 
-export type PlanId = "free" | "community" | "campaign" | "platform";
+export type PlanId = "free" | "community" | "growth" | "campaign" | "platform";
 
-export const PLAN_IDS: PlanId[] = ["free", "community", "campaign", "platform"];
+export const PLAN_IDS: PlanId[] = ["free", "community", "growth", "campaign", "platform"];
 
 export function isPlanId(value: string): value is PlanId {
   return (PLAN_IDS as string[]).includes(value);
@@ -47,6 +51,7 @@ export interface PlanDef {
 export const PLANS: Record<PlanId, PlanDef> = {
   free: { id: "free", name: "Free", monthlyLimit: 100, customMinScore: false, timeBoxed: false },
   community: { id: "community", name: "Community", monthlyLimit: null, customMinScore: true, timeBoxed: false },
+  growth: { id: "growth", name: "Growth", monthlyLimit: null, customMinScore: true, timeBoxed: false },
   campaign: { id: "campaign", name: "Campaign", monthlyLimit: null, customMinScore: true, timeBoxed: true },
   platform: { id: "platform", name: "Platform", monthlyLimit: null, customMinScore: true, timeBoxed: false },
 };
@@ -237,6 +242,6 @@ export async function checkGrantAllowed(guildId: string, discordUserId: string):
 export function freeLimitMessage(used: number, limit: number): string {
   return (
     `This server is on the **Free** plan and already verified **${used}/${limit}** members this month. ` +
-    "New members can't get the Verified Human role until next month — or the server can upgrade to Community (unlimited verifications) by emailing suport@spiralid.com."
+    "New members can't get the Verified Human role until next month — or the server can upgrade to Community (unlimited verifications) by emailing support@spiralid.com."
   );
 }

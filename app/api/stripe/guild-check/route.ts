@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     const link = stripePaymentLink(plan);
     if (!link) {
       return fail(
-        "Checkout is unavailable right now — email suport@spiralid.com",
+        "Checkout is unavailable right now — email support@spiralid.com",
         503,
         "CHECKOUT_UNAVAILABLE",
       );
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     const checkoutUrl = guildCheckoutUrl(link, token);
     if (!checkoutUrl) {
       return fail(
-        "Checkout is unavailable right now — email suport@spiralid.com",
+        "Checkout is unavailable right now — email support@spiralid.com",
         503,
         "CHECKOUT_UNAVAILABLE",
       );

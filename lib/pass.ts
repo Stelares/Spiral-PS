@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
-import { humanityScore } from "./score";
+import { humanityScore, type HumanityResult } from "./score";
 import { normalizeAddress } from "./address";
 import { newShortCode } from "./short-code";
 
@@ -113,6 +113,36 @@ export const DEMO_PASS: SpiralPass = {
   isPublic: true,
   ownerAddress: null,
   demo: true,
+};
+
+/**
+ * Demo score breakdown for the @demo pass — clearly-labelled demo
+ * data, not a real wallet read (the demo pass has no wallet, so
+ * there is nothing to read on-chain). The per-network points sum
+ * consistently with the demo score of 92/100: 74.0 activity points
+ * (Ethereum 42 + Polygon 12 + Base 11 + Arbitrum 7 + Optimism 1 +
+ * Amoy 1) + 12 breadth points (4 active mainnets) + 6 balance
+ * points (native balance on 3 mainnets) = 92. Real wallet passes
+ * never use this — they always show their live breakdown.
+ */
+export const DEMO_SCORE_BREAKDOWN: HumanityResult = {
+  score: 0.92,
+  isVerified: true,
+  txCount: 71,
+  breakdown: [
+    { id: "ethereum", label: "Ethereum", testnet: false, txCount: 24, hasBalance: true, points: 42, maxPoints: 55 },
+    { id: "polygon", label: "Polygon", testnet: false, txCount: 18, hasBalance: true, points: 12, maxPoints: 22 },
+    { id: "base", label: "Base", testnet: false, txCount: 16, hasBalance: true, points: 11, maxPoints: 22 },
+    { id: "arbitrum", label: "Arbitrum", testnet: false, txCount: 9, hasBalance: false, points: 7, maxPoints: 18 },
+    { id: "optimism", label: "Optimism", testnet: false, txCount: 1, hasBalance: false, points: 1, maxPoints: 18 },
+    { id: "polygon-amoy", label: "Polygon Amoy (testnet)", testnet: true, txCount: 3, hasBalance: false, points: 1, maxPoints: 5 },
+  ],
+  activeNetworks: 4,
+  breadthPoints: 12,
+  balancePoints: 6,
+  checkedNetworks: 6,
+  totalNetworks: 6,
+  complete: true,
 };
 
 /** Canonical share path: handle first, then the short code, then the long id. */

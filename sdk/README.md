@@ -42,6 +42,40 @@ const wallet = await spiral.verifyWallet("0x742d35Cc6634C0532925a3b844Bc454e4438
 console.log(wallet.verifiedHuman, wallet.score);
 ```
 
+## Verify a signed webhook delivery
+
+```ts
+import { verifyWebhookSignature } from "@spiral-id/sdk/webhooks";
+
+const result = await verifyWebhookSignature({
+  secret: process.env.SPIRAL_WEBHOOK_SECRET, // from env, never logged
+  rawBody: await request.text(), // raw bytes, exactly as received
+  timestamp: request.headers.get("Spiral-Timestamp") ?? "",
+  signature: request.headers.get("Spiral-Signature") ?? "",
+});
+if (!result.valid) return new Response("bad signature", { status: 401 });
+// Then deduplicate by the Spiral-Idempotency-Key header (keep keys
+// ≥ 24h) before processing the event.
+```
+
+Verification rejects timestamps more than 5 minutes old (replay
+window) and compares the HMAC in constant time. During secret
+rotation pass both secrets (`secret: [current, previous]`). Event
+payloads carry the pass id/handle, the seal state and the score
+band only — never a wallet address or an exact score. See
+`sdk/webhooks.ts` and `../DEVELOPER-API.md` §4. No endpoint is
+registered yet, so no delivery arrives today.
+
+## Secrets
+
+Never hard-code an API key or webhook secret. Read them from the
+environment (`SPIRAL_API_KEY`, `SPIRAL_WEBHOOK_SECRET`). Keys are
+sent only as an `Authorization: Bearer` header to the configured
+base URL and are never logged.
+
+Full contract, rate limits and the signed-webhooks design:
+`../DEVELOPER-API.md`.
+
 ## Verify a credential offline (no API call)
 
 ```ts
@@ -69,12 +103,3 @@ learns where a credential is presented.
 | `NETWORK_ERROR` | Could not reach Spiral ID |
 | `INVALID_RESPONSE` | Non-JSON response from the server |
 | `INTERNAL_ERROR` / `ERROR` | Server-side failure — retry later |
-
-## Secrets
-
-Never hard-code an API key. Read it from the environment
-(`SPIRAL_API_KEY`). Keys are sent only as an `Authorization: Bearer`
-header to the configured base URL and are never logged.
-
-Full contract, rate limits and the signed-webhooks design:
-`../DEVELOPER-API.md`.

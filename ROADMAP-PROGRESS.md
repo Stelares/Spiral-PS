@@ -723,3 +723,356 @@ segue `dpl_9bEdwgm4vGH8Mz6CWj6Qo6GheQm9` (18/dez 22:43).
 - **Testes finais (coordenador, 2026-12-19): 1244 checks passed, 0 failed** (38 suítes, com `DATABASE_URL` local `spiral_test`; 18 skips — 15 fluxos Discord-basic-wiring precisam de servidor+bot+guild ao vivo, 3 de verification-state). `tsc` limpo, `eslint` 0 erros (4 warnings pré-existentes), `next build` exit 0, 0 warnings. Bench ZK: prove ~433 ms, verify cold ~108 ms, warm ~12–13 ms. `validate-wallet-age` 8/8 (era 3/5 quando os RPCs estavam lentos — ambiente, não bug).
 - **Preview de homologação: `dpl_4q4nwA1amH1rsaENLg6nocXbEjiw`** (https://code-8fuhhvagk-dev-res.vercel.app), READY, build 42 s, 0 warnings, 0 erros no log. Conteúdo HTTP atrás do SSO da Vercel — não legível daqui (limitação do sandbox, não do deploy); verificação de páginas precisa do navegador com sessão Vercel. O mesmo build foi verificado localmente (`next start`): home 200 com a tagline, sitemap 14 URLs (giveaway 1×, explorer 0×), `/giveaway` 200, Apple start 404 / callback POST 405, Google start 501 sem env (fail-closed), `/.well-known/zk-vkey.json` 200, `/api/verify/demo` 200 verifiedHuman.
 - **Pendências que seguem para Dev:** teste passkey em aparelho real (P0), fluxo Google → Get Verified → assinar → dashboard em aparelho real, primeira compra real (US$ 9), cerimônia multi-party do ZK (plano concreto no relatório), decisão sobre o posicionamento, revogação sem endpoint/UI, expiração automática de selo, enforcement do Shield, webhooks (design-only), SDK sem publicar.
+
+## Phases 1–6 — "Faça tudo" package (2026-12-26, local only, NOT published)
+
+Dev approved the 6-phase plan and said "Faça tudo". All six phases were
+implemented locally in sequence (one subagent per phase, coordinator
+verification at the end). **Nothing in this section was published,
+deployed to Vercel, or changed in production: no prod env vars, no prod
+DB writes, no real Stripe purchase, no real MPC ceremony, no live
+checkout for the new plan.** V1 score thresholds, seal rules and the
+public API contract are unchanged. All new UI text, docs and comments
+are in English; the design system is unchanged (black #000000, dark
+olive, lime #bef264, existing tokens only).
+
+### Phase 1 — UI trust (low risk)
+- `components/ScoreBreakdown.tsx` (new, async server component) +
+  `components/PassCard.tsx`: public Pass now shows the per-network
+  breakdown (Ethereum 55, Polygon 22, Base 22, Arbitrum 18, Optimism
+  18, Amoy testnet capped 5), breadth + balance bonuses, total, and
+  points remaining to 50. Unavailable networks show "unavailable",
+  never as zero; partial reads are labelled; demo/social passes get an
+  honest explanation instead of a breakdown.
+- `app/page.tsx`: "Where It Works" use-cases block (Discord
+  communities, airdrop allowlists, forums & votes) + CTA "Try on
+  Discord in 30 seconds" → `/discord`.
+- `app/transparency/page.tsx` (new, in sitemap, linked from
+  `components/Footer.tsx` and `app/trust/page.tsx`): legal entity,
+  jurisdiction, team, security contact / bug bounty, audit / technical
+  report. Only verified fact used: legal name UPPE STORE LTDA (Stripe
+  account legal name). Jurisdiction, address, team, security contact
+  and bug bounty are explicit "To be confirmed" placeholders;
+  independent audit is stated as not yet published.
+- Verified: `tsc` clean, `test-score.ts` 10/10, `next build` exit 0.
+
+### Phase 2 — ZK docs + organisation
+- `ZK-DESIGN.md` §5 rewritten (§5.1–§5.4): exact current single-operator
+  local setup record, MPC migration summary, `ZK_ARTIFACT_VERSION`
+  bump + rollback procedure, Groth16-MPC vs PLONK as an open decision
+  with a recommendation for Groth16 MPC (removes exactly the current
+  weakness, changes nothing else). §2.3/§8 corrected: Discord ZK-proof
+  acceptance is not implemented yet.
+- `circuits/README.md` (new): pinned versions (Circom 2.2.2, snarkjs
+  0.8.0, circomlib 2.0.5), exact rebuild command, artifact inventory
+  with sizes, serving/caching rules, vkey-vs-zkey verification.
+  Honest correction recorded: a rebuild does NOT reproduce the shipped
+  vkey (fresh randomness each run) — only the R1CS is reproducible.
+- `scripts/zk-ceremony-mpc.md` (new guide only, no executable ceremony):
+  sequential `powersoftau contribute` + `zkey contribute`, contributor
+  checklist, transcript format, shipping/rollback, verifier/bot
+  organisation note.
+- `scripts/zk-check-artifacts.ts` (new, read-only): pinned versions,
+  chunk hashes vs manifest, vkey-from-zkey vs `lib/zk-vkey.json`,
+  artifact-version URL consistency.
+- Verified: `tsc` clean, `test-zk.ts` 15/15, `zk-check-artifacts.ts`
+  18/18. No ceremony run, no keys regenerated. Circom binary not
+  installed on this machine (informational skip in the checker).
+
+### Phase 3 — Score hardening, SHADOW ONLY
+- `lib/anomaly.ts` (new, pure/deterministic): spike after long
+  inactivity (dormant ≥180d, ≥5 txs in 30d), gas-pattern change (≥3x
+  mean move, ≥5 sampled txs per period), bridge-only usage (≥5 txs,
+  ≥80% to known bridge/withdrawal contracts). Each returns named flag
+  + 0–100 sub-score + reason; unknown inputs abstain, never flag.
+- Score decay `applyScoreDecay`: 30-day grace, then −0.2%/day, floor
+  0.5, display-only. Never changes the stored/live score, never
+  auto-revokes any seal. Revalidation reuses `PASS_REVALIDATION_DAYS`
+  (90d) + existing `POST /api/pass/recheck`.
+- `lib/sybil-cluster.ts` (new, pure): groups wallets by shared first
+  funder / funding tx hash; size, SHA-256-hashed members (first 12
+  hex), risk label (≥10 high, ≥5 medium). Raw addresses never in
+  output. Flag-only, no penalty.
+- Shadow integration: `TrustEngineResult.experimental` (anomalies,
+  decayedScore, revalidation, clusterFlag) only when the caller
+  supplies `experimentalInput`; legacy score/composite identical
+  with/without it. Not persisted to `v2_trust_shadow` (no columns —
+  DDL deferred). `TRUST-ENGINE.md` Phase 3 section appended.
+- Verified: `tsc` clean, `test-anomaly.ts` 50/50,
+  `test-sybil-cluster.ts` 33/33, `test-trust-engine.ts` 86/86,
+  `test-trust-shadow.ts` 85/85, `test-score.ts` 10/10.
+- Blocked: gas/bridge/funding detectors and last-activity days have
+  no production source — `lib/score.ts` reads only nonce + balance via
+  public RPC, never a transaction list. Until an indexer exists they
+  report "unknown". All thresholds are uncalibrated heuristics.
+
+### Phase 4 — Multi-chain abstraction
+- `lib/chain-adapter.ts` (new): `ChainAdapter` interface (id, label,
+  family `evm|solana|bitcoin|other`, testnet, cap/scale, `live`,
+  `fetchSignal`, optional test-only `testStub`), `ChainAdapterRegistry`,
+  `ChainAdapterUnavailableError`.
+- `lib/score.ts` refactored behind adapters: the 6 EVM networks are
+  live adapters with identical caps/scales/RPC URLs/fallback/timeout.
+  `scoreFromSignals` delegates to `scoreFromAdapterSignals`; all
+  existing exports keep working. One real bug caught by the new test
+  and fixed: breadth/balance bonuses now count only `family === "evm"`
+  non-testnet adapters, so a future non-EVM adapter cannot earn EVM
+  bonuses by accident.
+- `lib/adapters/solana.ts` (new skeleton): `live: false`, cap/scale
+  null (TBD), `fetchSignal` always rejects unavailable, test stub
+  only, `solanaScoreContribution()` always 0. No Solana dependency,
+  no live RPC, not in the live registry.
+- Verified: `tsc` clean, `test-chain-adapter.ts` 27/27,
+  `test-score.ts` 10/10, `test-trust-engine.ts` 86/86,
+  `test-anomaly.ts` 50/50, `test-sybil-cluster.ts` 33/33.
+- Blocked: Solana live needs Dev's decision on RPC endpoint, activity
+  signal (no EVM-nonce equivalent — tx signatures must be counted
+  another way), and cap/scale calibration.
+
+### Phase 5 — Distribution + optional signals
+- `lib/webhooks.ts` (new, pure): HMAC-SHA256 `timestamp.body` signing,
+  timing-safe verification, 300 s replay window, multi-secret rotation,
+  events `verification.granted` / `verification.revoked` /
+  `verification.changed` (pass id/handle + seal + score band only —
+  never wallet or exact score). Secret via
+  `SPIRALID_WEBHOOK_SIGNING_KEY` env only, stored hashed.
+  `emitWebhookEvent` is fail-open and never blocks the live flow.
+- `lib/webhooks-delivery.ts` (new, local-only): in-memory queue,
+  retries 1m/5m/30m/2h/8h, max 5 attempts, dead-letter, 10 s timeout,
+  2xx-only, HTTPS-only endpoints from `SPIRALID_WEBHOOK_ENDPOINTS`.
+  Disabled by default (`SPIRALID_WEBHOOKS_ENABLED=1` + ≥1 endpoint).
+- Emission points (additive, fail-open): `lib/verification.ts`
+  revocation, `lib/discord.ts` grant/remove-grant.
+  `DEVELOPER-API.md` §4 updated from design-only to implemented-local
+  (same signing contract).
+- `sdk/webhooks.ts` (new) + `sdk/types.ts`: receiver-side verification
+  over WebCrypto, same algorithm; SDK stays private 0.1.0, unpublished.
+- `lib/optional-signals.ts` (new, pure): GitHub 3, ENS 2, Lens 2,
+  Farcaster 3, total cap 10, opt-in per provider (no consent = 0,
+  no record), only a scoped handle hash + coarse age band stored, no
+  provider API calls, no OAuth. Light total (10) is below the V1 bar
+  (50) by construction — never sufficient alone for Verified Human.
+- Verified: `tsc` clean, `test-webhooks.ts` 47/47,
+  `test-optional-signals.ts` 41/41, `test-sdk.ts` 15/15,
+  `test-discord.ts` 92/92, `test-social.ts` 76/76.
+- Blocked: no real receiver URLs/secrets exist; delivery queue is
+  in-memory (needs persistent storage, secrets hashed only, before
+  production); no endpoint management UI; provider OAuth for light
+  signals not built.
+
+### Phase 6 — Pricing, code only
+- `lib/plans.ts`: `PlanId` gains `"growth"`; Growth $19/mo,
+  `monthlyLimit: null`, `customMinScore: true`, `timeBoxed: false`.
+  Free/Community/Campaign/Platform untouched.
+- `app/pricing/page.tsx` + `app/pricing.css`: Growth card between
+  Community and Platform ($0 / $9 / $19 / $29 / $49); grid 4 → 5
+  columns on desktop. CTA is `mailto:support@spiralid.com` (same
+  pattern as the other paid plans) — no live checkout, no
+  `stripePaymentLink("growth")` call.
+- `lib/stripe.ts`: `STRIPE_PRICE_IDS.growth = null`, explicit
+  documented placeholder; `PRICE_ID_TO_PLAN` filters nulls, so a
+  placeholder never maps to a paid plan. One real bug caught by the
+  new test and fixed: the first `PRICE_ID_TO_PLAN` edit dropped the
+  key/value swap (plan→price instead of price→plan).
+- PAYG overage (documented only, not billed): `lib/api-keys.ts`
+  `API_INCLUDED_CALLS_PER_MONTH` (Free 0, Community 100k, Growth
+  500k, Campaign 250k/window, Platform 2M),
+  `API_OVERAGE_RATE_USD_PER_1K = 0.5` (placeholder), pure helpers
+  `apiOverageCalls` / `apiOverageCostUsd` (per started 1k block).
+  No metering, no charges, no blocking — only the existing 60/min
+  public and 600/min keyed limits are enforced. Documented in
+  `DEVELOPER-API.md`.
+- Verified: `tsc` clean, `test-plans.ts` 40/40, `test-stripe.ts`
+  71/71, `test-score.ts` 10/10.
+- Blocked: Dev must create the Growth product + $19/mo price in the
+  Stripe dashboard, then replace the `null` and add
+  `STRIPE_PAYMENT_LINK_GROWTH`. First real $9 purchase still unproven
+  — this is preparation only.
+
+### Coordinator final verification (2026-12-26)
+- `bun run typecheck`: clean, exit 0.
+- `bun run build`: exit 0; route table includes `ƒ /transparency`.
+- Combined re-run: test-score 10/10, test-zk 15/15,
+  test-trust-engine 86/86, test-trust-shadow 85/85, test-anomaly
+  50/50, test-sybil-cluster 33/33, test-chain-adapter 27/27,
+  test-webhooks 47/47, test-optional-signals 41/41, test-plans 40/40,
+  test-sdk 15/15 — **449 checks, 0 failures**.
+- Still needs Dev / a real browser: eyeball `/transparency`,
+  `/pricing` (5-card grid) and the Pass breakdown on his iPhone;
+  legal data for Transparency; Stripe Price ID for Growth; indexer
+  source for funding clusters / gas history; real MPC contributors
+  and the Groth16-MPC vs PLONK decision; webhook receiver URLs +
+  secrets; first real $9 purchase.
+
+## Preview defect fixes (2026-12-26, local + preview only)
+
+Three defects found in the cloud-browser check of preview
+`code-gk4z3b3mk-dev-res.vercel.app`, fixed and redeployed as preview
+`dpl_DDSJrJUuSzvzitDzBMAJBS46VsP4` (https://code-44bt8yjpu-dev-res.vercel.app, READY).
+
+- **Email typo:** `suport@spiralid.com` → `support@spiralid.com` in
+  every occurrence repo-wide (13 files: `app/pricing/*`,
+  `app/docs`, `app/status`, `app/support`, Stripe claim/guild-check
+  routes, Discord interactions route, `lib/plans.ts`,
+  `AUTH-CREDENTIALS-NEEDED.md`, `ROADMAP-PROGRESS.md`). Zero
+  `suport` occurrences remain.
+- **Growth card:** removed the duplicated "Custom minimum score for
+  your server" line from the Growth $19 card only. Growth now lists
+  Everything in Community, 500,000 included API calls / month, Email
+  support. Verified in rendered HTML: the line appears once, on the
+  Community card.
+- **@demo breakdown:** new `DEMO_SCORE_BREAKDOWN` in `lib/pass.ts`
+  (labelled demo data, sums to the demo score of 92: 74 activity +
+  12 breadth + 6 balance) and `components/ScoreBreakdown.tsx` now
+  renders it for the demo pass instead of "no wallet to read".
+  Real wallet passes are untouched — they still show the live read.
+  New `scripts/test-demo-breakdown.ts` (10 checks).
+
+Verification: `bun run typecheck` clean; test-score 10/10,
+test-plans 40/40, test-demo-breakdown 10/10, test-pass-qr 32/32
+(2 skipped, no DB), test-pricing-modal 8/8 against a local dev
+server; eslint clean on all changed files. Rendered-HTML checks on
+the dev server confirmed 0 `suport@` on /pricing, Growth's three
+items, and the @demo breakdown (42/55 Ethereum, total 92/100,
+"0 — score bar met"). Preview content itself was not curl-checked
+(Vercel SSO blocks anonymous reads) — needs the cloud-browser check.
+
+## "Faça então tudo" — production deploy + shadow wiring + webhook queue (2026-12-26)
+
+Dev authorised putting the finished work live where safe. Two
+production deploys, both verified live on spiralid.com (curl, not
+just build logs). Rollback point preserved, never deleted:
+`dpl_GGuoCr1VMJTzcdwavyobUaCWKU1n` (previous production).
+
+### Pre-flight (before any deploy)
+- `SPIRALID_CREDENTIAL_SIGNING_KEY` confirmed set for
+  production+preview via Vercel `filter_project_envs`.
+- DB TLS: `SPIRALID_DB_TLS_VERIFY=1` for production+preview;
+  `SPIRALID_DB_CA_CERT` is NOT set — and is NOT needed: the live
+  production health check before the deploy already showed
+  `database: up` running this exact TLS code (P1-3, shipped
+  2026-12-18, `rejectUnauthorized: true`, no CA), so the Neon
+  provider cert is system-trusted. Pre-flight passed on live
+  evidence, not on the CA cert's presence.
+
+### Deploy 1 — Phases 1–6 live
+- Deployment `dpl_Cnq7szNJ2sXjvfY36vQ8Kcidmrqg`, target production,
+  READY, aliases include spiralid.com. 1 file changed uploaded
+  (326 total, manifest).
+- Live verification: `/api/health` 200 healthy (database up, rpc
+  up, rateLimit up); `/` 200 with "Where It Works" + "Try on
+  Discord in 30 seconds"; `/transparency` 200; `/pricing` 200 with
+  Growth $19; `/@demo` 200 with the per-network breakdown
+  (Ethereum 42/55, Polygon 12/22, Base 11/22, Arbitrum 7/18,
+  Optimism 1/18, Amoy 1/5; bonuses +18; total 92/100;
+  "0 — score bar met"; "Demo data").
+
+### Deploy 2 — shadow wiring + webhook queue live
+- Deployment `dpl_2zqHVFbsXyYzvdmnFHj54QvzBXBq`, target production,
+  READY. 329 files in manifest.
+- Live verification after READY: `/api/health` 200 healthy
+  (database up, rpc up, rateLimit up); `/`, `/transparency`,
+  `/pricing`, `/@demo` all 200 with the same content as deploy 1.
+  First health check after the deploy showed database latency
+  ~1.2 s (cold start + first `ensureSchema` run creating the new
+  table); the service stayed healthy throughout.
+
+### Shadow wiring (logging-only, decides nothing)
+- `recordTrustShadow` gained `experimental?: boolean` (default
+  false) + `scoreUpdatedAt`. When true it auto-builds the Phase 3
+  experimental input from only what is known: activity-spike with
+  `walletAgeDays` and dormant/recent unknown (detector abstains),
+  `daysSinceLastActivity: null`, revalidation from the caller's
+  timestamp; gas/bridge/cluster omitted (no source). One aggregate
+  log line per observation, no address/pass/Discord/wallet/score
+  in it. Shadow DB row unchanged, no DDL.
+- Solana: pure `solanaShadowObservation()` (`live: false`,
+  points 0) in the log line; the live `chainAdapterRegistry`
+  stays EVM-only (comment in `lib/score.ts`).
+- Call sites: `/api/auth/verify` (`scoreUpdatedAt: new Date()`,
+  fresh read), `/api/pass/recheck` (stored `updated_at` read
+  before the shadow call, behavior-neutral reorder),
+  Discord `getFreshPassScore` live re-read (pre-read timestamp).
+  Fresh-stored Discord path still records nothing.
+- Tests: `scripts/test-shadow-experimental.ts` 28/28 (V1
+  composite identical with/without experimental, 88.8 = 88.8).
+  Regressions: trust-engine 86/86, trust-shadow 85/85, score
+  10/10, discord 92/92, anomaly 50/50, sybil-cluster 33/33,
+  webhooks 47/47. `bun run typecheck` clean (re-verified by the
+  coordinator before deploy 2).
+
+### Persistent webhook queue (disabled by default)
+- Additive table `v2_webhook_deliveries` in `ensureSchema`
+  (`UNIQUE(endpoint_id, event_id)` idempotency, index on
+  `(status, next_attempt_at)`).
+- `lib/webhooks-queue-db.ts`: `enqueueDeliveryDb` (idempotent),
+  `processDueDeliveriesDb` (FOR UPDATE SKIP LOCKED, same signing
+  + retry schedule as the in-memory queue, 5 attempts then
+  dead-letter), `listDeadLetteredDb`, `emitWebhookEventDb`
+  (enqueues only when delivery is enabled + db present).
+  Only endpoint ids stored — no raw secret ever reaches the DB.
+- Wired at both emission sites: `lib/verification.ts`
+  (revocation) and `lib/discord.ts` (grant/remove-grant).
+  Delivery stays disabled: no endpoints configured, so enqueue
+  never runs and no HTTP ever leaves.
+- Tests: `scripts/test-webhook-queue-db.ts` 44/44.
+
+### Still interface-only (no data source exists)
+Gas-pattern change, bridge-only usage, funding-cluster detection
+and last-activity decay: the detectors abstain (`dataKnown=false`,
+decay factor 1) because `lib/score.ts` reads only txCount/balance
+— no tx-history/indexer exists. Solana stays a skeleton
+(`live: false`, no RPC, no calibrated cap/scale).
+
+### NOT done (unchanged, needs Dev only)
+- Transparency legal data: jurisdiction, registered address,
+  team, security contact, bug bounty decision — still
+  "To be confirmed" on the live page. Nothing invented.
+- Stripe: no Growth product/price created, no
+  `STRIPE_PAYMENT_LINK_GROWTH`; `STRIPE_PRICE_IDS.growth`
+  stays `null`. First real $9 purchase still unproven.
+- No real MPC ceremony; Groth16-MPC vs PLONK still an open
+  decision; no MPC contributors yet.
+- No indexer/tx-history source chosen (blocks gas/bridge/
+  cluster/last-activity signals).
+- No webhook receiver URLs or secrets configured (delivery
+  disabled by default).
+- V1 thresholds, seal rules, API contract, Trust Engine V2
+  activation: all unchanged — V1 remains the only decision.
+
+## Growth Stripe checkout — live (2026-12-26)
+
+- Stripe (live, account Spiralid acct_1CYoFmBDLJgwjfhR): the Growth
+  product, $19/mo price and Payment Link already existed when the
+  work started (found by idempotency check, nothing duplicated):
+  product prod_VspwJBIwtghEMu "Spiral ID Growth"
+  (metadata plan=growth), price price_1Ur4H7BDLJgwjfhREuFGKZd7
+  ($19.00/month USD, recurring, active), Payment Link
+  plink_1Ur4HLBDLJgwjfhRg0sRpuXO (metadata plan=growth,
+  after_completion redirect to /pricing/success?session_id=
+  {CHECKOUT_SESSION_ID}, same as the other plans). No product,
+  price or link was created; no existing price was changed.
+- Code (already wired in the tree when the task started; verified,
+  not re-done): lib/stripe.ts STRIPE_PRICE_IDS.growth = real price
+  id + header comment; Vercel env STRIPE_PAYMENT_LINK_GROWTH set
+  for production + preview; app/pricing/page.tsx Growth href =
+  stripePaymentLink("growth") ?? mailto fallback; pricing-grid
+  cast is Exclude<PlanId, "free"> (accepts growth);
+  GuildStepDialog + /api/stripe/guild-check accept growth
+  (plan-generic). Pricing note no longer says Growth starts by
+  email. Webhook maps the Growth price to the growth plan via
+  planFromPriceId and metadata plan=growth, so a paid Growth
+  order fulfills and claims like the other plans.
+- Verification: bun run typecheck clean; test-stripe 71/71,
+  test-plans 40/40, test-score 10/10. Local dev render of
+  /pricing: 200, Growth Payment Link URL present in the HTML, no
+  Growth mailto fallback present. Preview dpl_7NSupcfXnXkS8BaKU3HPPKtEd8TB
+  (https://code-7rbllo5s0-dev-res.vercel.app) READY — content not
+  checkable by anonymous fetch (Vercel SSO). Production
+  dpl_3yuCpADuuALrArUeo2TZLpkTuYZw READY; live /api/health
+  healthy (database up, rpc up, rateLimit up); live /pricing
+  shows the Growth $19 card. Rollback deployment preserved.
+- Still to confirm in a live browser (click-through): Start
+  Growth -> guild dialog -> Skip -> Stripe checkout shows
+  "Subscribe to Spiral ID Growth" $19/month. No payment was
+  made; first real purchase (any plan) is still unproven.

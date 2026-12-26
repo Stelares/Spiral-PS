@@ -25,7 +25,7 @@ const SCORE_POINTS = [
   },
   {
     title: "A clear threshold, shown in full",
-    text: "The Verified Human seal needs three things together: a score of 50 or above, a fresh human check (a browser check, valid 30 days), and a wallet whose first activity is 90+ days old. Below any of them, the seal stays dark. Your dashboard shows the exact per-network breakdown behind your score and what is still missing, and communities can require the seal, the score, or both. A wallet first verified before this bar existed keeps its seal while its score is fresh — at the next 90-day revalidation, the human check is required.",
+    text: "The Verified Human seal needs three things together: a score of 50 or above, a fresh human check (a browser check, valid 30 days), and a wallet whose first activity is 90+ days old. Below any of them, the seal stays dark. Your dashboard shows the exact per-network breakdown behind your score and what is still missing, and your public Spiral Pass shows the same breakdown — and communities can require the seal, the score, or both. A wallet first verified before this bar existed keeps its seal while its score is fresh — at the next 90-day revalidation, the human check is required.",
   },
   {
     title: "Basic Verified, without a wallet",
@@ -191,6 +191,7 @@ export default function TrustPage() {
             <div className="btn-row">
               <Link className="btn btn-primary" href="/verify">Get Verified</Link>
               <Link className="btn btn-outline" href="/about">About Spiral ID</Link>
+              <Link className="btn btn-outline" href="/transparency">Transparency</Link>
             </div>
           </div>
         </Reveal>

@@ -134,6 +134,46 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* Where it works */}
+      <section className="section section-compact">
+        <div className="wrap">
+          <div className="section-head compact-head">
+            <span className="eyebrow">Where It Works</span>
+            <h2>One seal, wherever bots show up.</h2>
+          </div>
+          <div className="grid home-steps">
+            <section className="card feature-card">
+              <span className="step-num">01</span>
+              <h3>Discord communities</h3>
+              <p>
+                Gate a channel, a role, or a whole server on the Verified
+                Human seal — real members in, bot farms out.
+              </p>
+            </section>
+            <section className="card feature-card">
+              <span className="step-num">02</span>
+              <h3>Airdrop allowlists</h3>
+              <p>
+                Let only verified humans claim. One wallet, one human check,
+                90 days of history — Sybil gets expensive fast.
+              </p>
+            </section>
+            <section className="card feature-card">
+              <span className="step-num">03</span>
+              <h3>Forums &amp; votes</h3>
+              <p>
+                Keep sign-ups, polls, and giveaways to people who can prove
+                they are one — without collecting their documents.
+              </p>
+            </section>
+          </div>
+          <div className="btn-row">
+            <Link className="btn btn-primary" href="/discord">Try on Discord in 30 seconds</Link>
+            <Link className="btn btn-outline" href={DOCS_URL}>Read the Docs</Link>
+          </div>
+        </div>
+      </section>
+
       {/* Interactive demo, compact */}
       <section className="section section-compact home-demo">
         <div className="wrap">

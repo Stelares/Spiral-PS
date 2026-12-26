@@ -1,8 +1,10 @@
 # Spiral ID — Developer API & Explorer
 
 Status: **local draft for review. The verify API below is live; the
-SDK is a local skeleton (not published); signed webhooks are a DESIGN
-only — no webhook endpoint exists yet.**
+SDK is a local skeleton (not published); signed webhooks are
+implemented locally (signing, verification, delivery queue and
+receiver docs in the repo) but no endpoint is registered and no
+delivery leaves the machine — see §4.**
 
 Public docs: https://docs.spiralid.com/ — this file is the
 implementation-side companion (error codes, SDK, webhooks design).
@@ -93,6 +95,31 @@ from one IP escalate 401 → 429 via abuse strikes.) Keys are issued by
 hand (dashboard → API keys, max 10 active); only an HMAC hash is
 stored server-side, so a database leak does not leak usable keys.
 
+### Included calls & pay-as-you-go overage (documented only, not billed)
+
+Monthly keyed-call quotas are a documented model, not enforcement:
+nothing meters monthly calls, nothing charges, and nothing blocks a
+caller that passes its included quota. The per-minute rate limits
+above are the only enforcement that exists today. Constants and the
+pure overage helpers live in `lib/api-keys.ts`
+(`API_INCLUDED_CALLS_PER_MONTH`, `API_OVERAGE_RATE_USD_PER_1K`,
+`apiOverageCalls`, `apiOverageCostUsd`).
+
+| Plan | Included keyed calls / month |
+| --- | --- |
+| Free | 0 — uses the public 60 req/min lane; keys are issued for paid plans |
+| Community ($9/mo) | 100,000 |
+| Growth ($19/mo) | 500,000 |
+| Campaign ($29) | 250,000 per 30-day campaign window |
+| Platform ($49/mo) | 2,000,000 |
+
+Overage is US$0.50 per started 1,000 calls over the included quota
+(a placeholder rate — no charge is made today). The cap is soft:
+passing the included quota never blocks calls; a caller is only ever
+stopped by the per-minute rate limit. Overage past the quota is
+recorded for a future billing conversation, never charged and never
+blocking.
+
 ### Error codes
 
 | HTTP | Code | Meaning |
@@ -157,23 +184,48 @@ it where the seal is required, and never treat it as proof of a
 unique identity. Owners issue one in the dashboard (no pass needed),
 naming your community as the audience.
 
-## 4. Signed webhooks — DESIGN (not implemented)
+## 4. Signed webhooks — implemented locally, no endpoints yet
 
-No webhook endpoint, event, or secret exists yet. This section is
-the design to implement against when webhooks ship, so integrators
-can plan — do not build a receiver that assumes delivery today.
+Signing, verification, the delivery queue and the receiver SDK
+helper are implemented in the repo (`lib/webhooks.ts`,
+`lib/webhooks-delivery.ts`, `sdk/webhooks.ts`; tests
+`bun scripts/test-webhooks.ts`). **No endpoint is registered and no
+delivery leaves the machine**: delivery stays disabled until Dev
+sets `SPIRALID_WEBHOOKS_ENABLED=1` and registers receiver URLs +
+secrets via `SPIRALID_WEBHOOK_ENDPOINTS`. Emission points exist in
+the verification/seal paths (`revokeVerification` in
+`lib/verification.ts`, `recordGrant` / `removeGrant` in
+`lib/discord.ts`) and are fail-open logging only — they never block
+the live flow. Do not build a receiver that assumes delivery today.
 
-### Events (planned)
+### Events
 
 | Event | When |
 | --- | --- |
-| `pass.verified` | A pass earns the Verified Human seal (score 50+, fresh human check, wallet active 90+ days — or the grandfathered legacy seal) |
-| `pass.revoked` | A seal is lost (score fell below 50, human check expired, or verification revoked; pass made private) |
-| `pass.score_changed` | Score band changed (band only, never the exact score) |
+| `verification.granted` | A pass earns the Verified Human seal (score 50+, fresh human check, wallet active 90+ days — or the grandfathered legacy seal) |
+| `verification.revoked` | A seal is lost (score fell below 50, human check expired, or verification revoked; pass made private) |
+| `verification.changed` | Score band changed (band only, never the exact score) |
+
+(These are the implemented names for the design section's planned
+events: `pass.verified` → `verification.granted`, `pass.revoked` →
+`verification.revoked`, `pass.score_changed` →
+`verification.changed`. The signing contract below is unchanged
+from the design.)
 
 Payloads carry the pass id or handle, the seal state, the score
 band, and the event timestamp — never a wallet address, exact
-score, or private field.
+score, or private field. Example:
+
+```json
+{
+  "id": "evt_…",
+  "type": "verification.granted",
+  "createdAt": "2026-12-26T00:00:00.000Z",
+  "pass": { "id": "spiral_…", "handle": "yourhandle" },
+  "seal": "verified-human",
+  "scoreBand": "75-100"
+}
+```
 
 ### Signing
 
@@ -212,6 +264,37 @@ Two secrets may be active during rotation (current + previous);
 both signatures are accepted until the previous secret expires
 (7 days). Rotation never requires downtime and never invalidates
 in-flight deliveries.
+
+### Verifying in the SDK
+
+The SDK ships the same algorithm over WebCrypto
+(`sdk/webhooks.ts`), so receivers in browsers and edge workers
+verify identically to the server (`lib/webhooks.ts`):
+
+```ts
+import { verifyWebhookSignature } from "@spiral-id/sdk/webhooks";
+
+const result = await verifyWebhookSignature({
+  secret: process.env.SPIRAL_WEBHOOK_SECRET, // never log it
+  rawBody: await request.text(), // raw bytes, exactly as received
+  timestamp: request.headers.get("Spiral-Timestamp") ?? "",
+  signature: request.headers.get("Spiral-Signature") ?? "",
+});
+if (!result.valid) return new Response("bad signature", { status: 401 });
+// Then deduplicate by Spiral-Idempotency-Key before processing.
+```
+
+### Registering an endpoint (local config only, for now)
+
+Endpoints are configured server-side via environment, never in
+code: `SPIRALID_WEBHOOKS_ENABLED=1` plus
+`SPIRALID_WEBHOOK_ENDPOINTS` as a JSON array of
+`{"url": "https://…", "secret": "whsec_…"}` (HTTPS only; secrets
+are kept in memory and stored hashed, like API keys). No endpoint
+is registered today, and there is no management UI yet — that is
+the remaining step before the first real delivery, along with
+persistent storage for endpoints and delivery records (the queue
+is in-memory in this phase).
 
 ### What webhooks will NOT do
 

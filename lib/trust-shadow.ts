@@ -5,9 +5,11 @@ import {
   trustEngineFromSocial,
   trustEngineFromWallet,
   type HumanCheckInput,
+  type TrustEngineExperimentalInput,
   type TrustEngineResult,
 } from "./trust-engine";
 import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain } from "./wallet-age";
+import { solanaShadowObservation } from "./adapters/solana";
 
 /**
  * Trust Engine V2 — SHADOW MODE (live in production, decides NOTHING).
@@ -159,6 +161,48 @@ export async function recordTrustShadow(
     humanCheck?: HumanCheckInput;
     /** Evaluation time for human-check expiry; defaults to now. */
     now?: Date | string;
+    /**
+     * Phase 3 experimental inputs (SHADOW ONLY, optional): anomaly
+     * heuristics, last-activity days for score decay, last
+     * score-read time for the revalidation flag, and the
+     * funding-cluster batch. Forwarded to `trustEngineFromWallet`;
+     * the computed signals ride on the returned V2 result's
+     * `experimental` field. They are NOT persisted to
+     * `v2_trust_shadow` — that table has no columns for them, and
+     * adding columns is a DDL change for a later step (the row
+     * stays aggregate-only; the cluster flag carries hashes only).
+     * No caller supplies this yet: the gas/bridge/cluster inputs
+     * have no live source (no tx-history/indexer), and last
+     * activity is unread from lib/score.ts — see lib/anomaly.ts.
+     * An explicit input here wins over the `experimental`
+     * auto-build below.
+     */
+    experimentalInput?: TrustEngineExperimentalInput;
+    /**
+     * Phase 6 — opt in to the experimental auto-build (default
+     * false; call sites pass true explicitly). When true and no
+     * explicit `experimentalInput` was given, the experimental
+     * input is built from ONLY what is actually known at this call
+     * site: the resolved wallet age feeds the activity-spike
+     * context, `scoreUpdatedAt` feeds the revalidation flag, and
+     * everything else is unknown — dormant/recent activity have NO
+     * live source (the spike detector abstains, never flags),
+     * gasPattern and bridgeUsage are OMITTED (no tx-history /
+     * indexer source), daysSinceLastActivity is null (no source,
+     * so no decay), and cluster is OMITTED (no batch/funding
+     * source). The computed signals ride on the returned V2
+     * result's `experimental` field and are logged as ONE aggregate
+     * console line (see below) — never an address, pass id,
+     * Discord id, wallet, exact score, or payload.
+     */
+    experimental?: boolean;
+    /**
+     * Last score-read time for the experimental revalidation flag
+     * (pass `score_updated_at` / `v2_users.updated_at`). Only read
+     * when `experimental` is true. Null/unknown → revalidation due
+     * (fail closed on the nudge only — the seal still stands).
+     */
+    scoreUpdatedAt?: Date | string | null;
   } = {},
 ): Promise<TrustEngineResult | null> {
   try {
@@ -174,11 +218,48 @@ export async function recordTrustShadow(
         new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
     }
+    // Phase 6 experimental auto-build (see the `experimental` opt
+    // above): only what is actually known. An explicit
+    // `experimentalInput` wins — the auto-build only fills the gap
+    // when the caller opted in without supplying one.
+    const experimentalInput =
+      opts.experimentalInput ??
+      (opts.experimental === true
+        ? {
+            anomaly: {
+              activitySpike: {
+                dormantDaysBeforeWindow: null,
+                recentTxCount: null,
+                walletAgeDays,
+              },
+            },
+            daysSinceLastActivity: null,
+            scoreUpdatedAt: opts.scoreUpdatedAt ?? null,
+          }
+        : undefined);
     const v2 = trustEngineFromWallet(live, {
       walletAgeDays,
       humanCheck: opts.humanCheck ?? null,
       now: opts.now,
+      experimentalInput,
     });
+    // Exactly ONE aggregate log line per observation that computed
+    // experimental signals — counts and booleans only, never an
+    // address, pass id, Discord id, wallet, exact score, or
+    // payload. The Solana observation is always "not live, 0
+    // points" until the adapter goes live (Phase 4, Dev decision).
+    if (v2.experimental !== undefined) {
+      const exp = v2.experimental;
+      const solana = solanaShadowObservation();
+      console.info(
+        `[trust-shadow] experimental source=${opts.source ?? "web"} ` +
+          `anomaliesRaised=${exp.anomalies.anyRaised} anomalyScore=${exp.anomalies.anomalyScore} ` +
+          `decayed=${exp.decayedScore.decayed} decayFactor=${exp.decayedScore.decayFactor} ` +
+          `revalidationDue=${exp.revalidation.needsRevalidation} ` +
+          `cluster=${exp.clusterFlag === null ? "null" : "risk"} ` +
+          `solanaLive=${solana.live} solanaPoints=${solana.points}`,
+      );
+    }
     if (db) {
       await insertShadowRow(db, shadowRowFromTrustEngine(v2, opts.source ?? "web"));
     }

@@ -102,14 +102,14 @@ export async function POST(request: Request) {
     if (order.guild_id && order.guild_id !== body.guild_id) {
       console.error("[stripe] claim guild mismatch", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
       return fail(
-        "This payment was made for a different server. Email suport@spiralid.com to move it.",
+        "This payment was made for a different server. Email support@spiralid.com to move it.",
         409,
         "GUILD_MISMATCH",
       );
     }
     if (order.claimed_at && order.guild_id && order.guild_id !== body.guild_id) {
       return fail(
-        "This payment is already active on another server. Email suport@spiralid.com to move it.",
+        "This payment is already active on another server. Email support@spiralid.com to move it.",
         409,
         "ALREADY_CLAIMED",
       );
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
         if (status && ((!status.ok && status.reason === "not-a-member") || (status.ok && !status.isAdmin))) {
           console.error("[stripe] claim by non-admin", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
           return fail(
-            "That Discord account isn't an admin of this server. Sign in with the admin account, or email suport@spiralid.com.",
+            "That Discord account isn't an admin of this server. Sign in with the admin account, or email support@spiralid.com.",
             403,
             "NOT_AN_ADMIN",
           );
@@ -178,7 +178,7 @@ export async function POST(request: Request) {
     const outcome = await tryClaimOrder(db, body.session_id, body.guild_id);
     if (outcome === "already-claimed") {
       return fail(
-        "This payment is already active on another server. Email suport@spiralid.com to move it.",
+        "This payment is already active on another server. Email support@spiralid.com to move it.",
         409,
         "ALREADY_CLAIMED",
       );

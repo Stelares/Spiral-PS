@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { PlanId } from "@/lib/plans";
 import { GuildStepDialog } from "./checkout-step";
 
 export type PricingPlanView = {
@@ -68,7 +69,7 @@ export default function PricingGrid({ plans }: { plans: readonly PricingPlanView
       </div>
       {activePlan?.planId ? (
         <GuildStepDialog
-          plan={activePlan.planId as "community" | "campaign" | "platform"}
+          plan={activePlan.planId as Exclude<PlanId, "free">}
           planName={activePlan.name}
           planPrice={activePlan.price}
           planPeriod={activePlan.period}

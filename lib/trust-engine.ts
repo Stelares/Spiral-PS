@@ -5,6 +5,21 @@ import {
   type HumanityResult,
 } from "./score";
 import type { SocialScore } from "./social";
+import {
+  applyScoreDecay,
+  detectAnomalies,
+  revalidationStatus,
+  type AnomalyInput,
+  type AnomalyReport,
+  type DecayedScore,
+  type RevalidationStatus,
+} from "./anomaly";
+import {
+  clusterFlagForWallet,
+  detectFundingClusters,
+  type ClusterWalletInput,
+  type SybilCluster,
+} from "./sybil-cluster";
 
 /**
  * Re-exports of the canonical Verified Human thresholds (DUP-A2):
@@ -101,6 +116,18 @@ export interface TrustEngineResult {
   /** True when any input was partial/unavailable. */
   partial: boolean;
   /**
+   * Phase 3 experimental signals (SHADOW ONLY, additive, optional):
+   * anomaly flags, decayed score, revalidation status, and the
+   * funding-cluster flag for this wallet. Present only when the
+   * caller supplied `experimentalInput` to `trustEngineFromWallet`.
+   * These are OBSERVATIONS — they never change a dimension, the
+   * composite, the V2 decision, a seal, or any live response. V1
+   * remains the only decision. Absent (undefined) when no
+   * experimental input was given, and always absent on social
+   * results (no wallet, so no wallet anomalies/decay/cluster apply).
+   */
+  experimental?: TrustEngineExperimental;
+  /**
    * V2 verification decision (bar A) for the evidence supplied with
    * this evaluation — wallet link implied by the method, wallet age
    * and human check from the options. Pure, advisory, and OFF as a
@@ -109,6 +136,88 @@ export interface TrustEngineResult {
    * without re-deriving it.
    */
   verification: VerificationDecisionV2;
+}
+
+/**
+ * Phase 3 experimental signals — SHADOW ONLY. Every field here is
+ * an observation computed alongside V1/V2, never an input to any
+ * dimension, composite, decision, seal, or live response. See
+ * `lib/anomaly.ts` (detectors + decay + revalidation) and
+ * `lib/sybil-cluster.ts` (funding clusters) for the sources, the
+ * constants, and the honest limits — most importantly that the
+ * gas-pattern and bridge detectors and the funding-cluster detector
+ * have NO live data source yet (no tx-history/indexer in this
+ * codebase), so in production today their inputs are absent and
+ * they report "unknown", never a flag.
+ */
+export interface TrustEngineExperimental {
+  /** The three anomaly heuristics (spike / gas / bridge). */
+  anomalies: AnomalyReport;
+  /** Decayed score — DISPLAY ONLY. The stored/live score never changes. */
+  decayedScore: DecayedScore;
+  /** 90-day revalidation flag, reusing lib/pass.ts (existing). */
+  revalidation: RevalidationStatus;
+  /** The funding-source cluster this wallet belongs to, if any (hashes only). */
+  clusterFlag: SybilCluster | null;
+  /** True when any anomaly raised or the wallet is in a flagged cluster. */
+  anySignal: boolean;
+}
+
+/** Optional inputs for the experimental signals. Every field is
+ *  optional; anything omitted abstains (unknown, no flag, no decay)
+ *  instead of guessing. Callers pass what they actually have. */
+export interface TrustEngineExperimentalInput {
+  /** Anomaly heuristic inputs (each heuristic optional). */
+  anomaly?: AnomalyInput;
+  /** Days since the wallet's last activity; null = unknown (no
+   *  decay). NO live source today — lib/score.ts reads txCount /
+   *  balance only, never a transaction list. */
+  daysSinceLastActivity?: number | null;
+  /** Last score-read time (pass `score_updated_at`), for the
+   *  revalidation flag. Null/unknown → revalidation due. */
+  scoreUpdatedAt?: Date | string | null;
+  /** Funding-cluster batch: the wallets to cluster + the wallet
+   *  this evaluation is about. No live source today (needs a
+   *  tx-history/indexer); omit until one exists. */
+  cluster?: {
+    wallets: ClusterWalletInput[];
+    walletId: string;
+    minClusterSize?: number;
+  };
+  /** Evaluation time for the revalidation flag; defaults to now. */
+  nowMs?: number;
+}
+
+/**
+ * Pure: build the experimental signals from the optional inputs.
+ * Deterministic for fixed inputs. No network, no DB. This is the
+ * single wiring point: `trustEngineFromWallet` calls it when the
+ * caller supplied `experimentalInput`, and `recordTrustShadow`
+ * forwards the caller's input through. Nothing else reads it.
+ */
+export function computeExperimentalSignals(
+  legacyScorePct: number,
+  input: TrustEngineExperimentalInput = {},
+): TrustEngineExperimental {
+  const anomalies = detectAnomalies(input.anomaly ?? {});
+  const decayedScore = applyScoreDecay(legacyScorePct, input.daysSinceLastActivity ?? null);
+  const revalidation = revalidationStatus(input.scoreUpdatedAt ?? null, input.nowMs ?? Date.now());
+  const clusterFlag =
+    input.cluster !== undefined
+      ? clusterFlagForWallet(
+          detectFundingClusters(input.cluster.wallets, {
+            minClusterSize: input.cluster.minClusterSize,
+          }),
+          input.cluster.walletId,
+        )
+      : null;
+  return {
+    anomalies,
+    decayedScore,
+    revalidation,
+    clusterFlag,
+    anySignal: anomalies.anyRaised || clusterFlag !== null,
+  };
 }
 
 /** Engine version — bump on ANY weight/formula change, never silently.
@@ -412,6 +521,15 @@ export interface TrustEngineWalletOptions {
   humanCheck?: HumanCheckInput;
   /** Evaluation time for human-check expiry; defaults to now. */
   now?: Date | string;
+  /**
+   * Phase 3 experimental inputs (SHADOW ONLY, optional): anomaly
+   * heuristics, last-activity days for score decay, last score-read
+   * time for the revalidation flag, and the funding-cluster batch.
+   * When given, the result carries `experimental`; when omitted,
+   * `experimental` is undefined. Never affects any dimension, the
+   * composite, the decision, or any live path.
+   */
+  experimentalInput?: TrustEngineExperimentalInput;
 }
 
 export function trustEngineFromWallet(
@@ -455,6 +573,13 @@ export function trustEngineFromWallet(
     ],
     version: TRUST_ENGINE_VERSION,
     partial: d.partial,
+    // Phase 3 experimental signals (shadow only): present only when
+    // the caller supplied experimentalInput. Never affects the
+    // dimensions, composite, decision, or any live path above.
+    experimental:
+      opts.experimentalInput !== undefined
+        ? computeExperimentalSignals(scoreToPct(h.score), opts.experimentalInput)
+        : undefined,
     verification: evaluateVerificationV2({
       walletLinked: true,
       legacyScore: h.score,

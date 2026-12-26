@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import PassActions from "./PassActions";
+import ScoreBreakdown from "./ScoreBreakdown";
 import ScoreRing from "./ScoreRing";
 import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
 import { formatDateShort } from "@/lib/date";
@@ -99,6 +100,13 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
         <div><dt>Visibility</dt><dd>{isPublic ? "Public" : "Private"}</dd></div>
         <div><dt>Score</dt><dd>{scorePct} / 100</dd></div>
       </dl>
+
+      <ScoreBreakdown
+        ownerAddress={pass.ownerAddress}
+        scorePct={scorePct}
+        method={pass.method}
+        demo={pass.demo}
+      />
 
       {privatePreview ? (
         <p className="pass-private-note">

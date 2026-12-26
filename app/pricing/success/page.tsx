@@ -44,7 +44,7 @@ export default async function PricingSuccessPage({
           <p>
             This page needs the checkout session from Stripe. Open the payment
             confirmation link from your receipt email, or write to{" "}
-            <a href="mailto:suport@spiralid.com">suport@spiralid.com</a> with the
+            <a href="mailto:support@spiralid.com">support@spiralid.com</a> with the
             email you paid with and your server name — we activate it by hand.
           </p>
         </div>
@@ -54,7 +54,7 @@ export default async function PricingSuccessPage({
         Nothing is charged again automatically beyond your plan: monthly plans
         renew through Stripe, and you can cancel anytime from the Stripe
         receipt or by emailing{" "}
-        <a href="mailto:suport@spiralid.com">suport@spiralid.com</a>.
+        <a href="mailto:support@spiralid.com">support@spiralid.com</a>.
       </p>
       <div className="btn-row home-strip-ctas">
         <Link className="btn btn-outline" href="/pricing">

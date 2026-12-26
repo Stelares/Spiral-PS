@@ -59,7 +59,7 @@ export default function StatusClient() {
         <h3>{overall}</h3>
         <p>
           {error
-            ? "The health endpoint did not answer. The site may be down — try reloading, or write to suport@spiralid.com."
+            ? "The health endpoint did not answer. The site may be down — try reloading, or write to support@spiralid.com."
             : health
               ? `Checked ${checkedAt ?? ""} · server time ${new Date(health.timestamp).toLocaleTimeString("en-US", { hour12: false })} · responded in ${health.responseTime}. Refreshes every 30 seconds.`
               : "Asking /api/health…"}

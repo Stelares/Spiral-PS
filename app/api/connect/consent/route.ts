@@ -83,7 +83,10 @@ export async function POST(request: Request) {
   const redirectWith = (extra: Record<string, string>): NextResponse => {
     const dest = new URL(authRequest.redirectUri);
     for (const [key, value] of Object.entries(extra)) dest.searchParams.set(key, value);
-    return NextResponse.redirect(dest);
+    // 303: POST/Redirect/GET — the browser must load the callback as a
+    // clean GET. A bare redirect() defaults to 307, which re-POSTs the
+    // whole consent form body to the callback URL.
+    return NextResponse.redirect(dest, 303);
   };
   if (decision !== "approve") {
     return redirectWith({ error: "access_denied", state: authRequest.state });
