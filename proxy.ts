@@ -14,6 +14,33 @@ import { NextResponse, type NextRequest } from "next/server";
  * permissions policies) stay in next.config.ts so static assets get
  * them too.
  */
+/** Countries whose visitors get pt-BR / es by IP. Everyone else stays on English. */
+const PT_COUNTRIES = new Set(["BR", "PT", "AO", "MZ", "CV", "ST", "GW", "TL"]);
+const ES_COUNTRIES = new Set([
+  "ES", "MX", "AR", "CL", "CO", "PE", "VE", "UY", "PY", "BO", "EC",
+  "GT", "CU", "DO", "HN", "SV", "NI", "CR", "PA", "PR", "GQ",
+]);
+
+/**
+ * Guess the visitor's language from the IP country (Vercel's
+ * x-vercel-ip-country header), falling back to the browser's
+ * Accept-Language when that header is absent. Returns null for
+ * English / unknown — English is the default, no redirect.
+ */
+function detectLocale(request: NextRequest): "pt-BR" | "es" | null {
+  const country = request.headers.get("x-vercel-ip-country")?.toUpperCase();
+  if (country) {
+    if (PT_COUNTRIES.has(country)) return "pt-BR";
+    if (ES_COUNTRIES.has(country)) return "es";
+    return null;
+  }
+  const accept = request.headers.get("accept-language") ?? "";
+  const first = accept.split(",")[0]?.trim().toLowerCase() ?? "";
+  if (first.startsWith("pt")) return "pt-BR";
+  if (first.startsWith("es")) return "es";
+  return null;
+}
+
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
@@ -94,6 +121,22 @@ export function proxy(request: NextRequest) {
       const target = new URL(request.url);
       target.pathname = `/${saved}${pathname === "/" ? "" : pathname}`;
       return NextResponse.redirect(target, 302);
+    }
+    // No saved choice: detect by IP so the visitor never has to
+    // pick a language (Dev, 2026-12-27). Vercel sets
+    // x-vercel-ip-country from the connecting IP on every request;
+    // Accept-Language is only the fallback when that header is
+    // absent (local dev, non-Vercel). A saved cookie of any value
+    // (including "en") skips detection entirely, so a visitor who
+    // picked English is never bounced back. 302: a guess is not a
+    // permanent move.
+    if (!saved) {
+      const detected = detectLocale(request);
+      if (detected) {
+        const target = new URL(request.url);
+        target.pathname = `/${detected}${pathname === "/" ? "" : pathname}`;
+        return NextResponse.redirect(target, 302);
+      }
     }
   }
   // The dashboard lives on app.spiralid.com — www.spiralid.com/dashboard
@@ -182,6 +225,17 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    /*
+     * Locale-prefixed paths run the proxy even for prefetch
+     * requests: the main matcher below skips prefetch, so a
+     * prefetch of /pt-BR/* used to hit the App Router directly
+     * and 404 (no [locale] segment exists) — every language
+     * switch was a cold server render (~0.9s). With this entry
+     * the prefetch gets the rewrite and returns the real RSC
+     * payload, so the switch is instant when the menu prefetches it.
+     */
+    { source: "/pt-BR/:path*" },
+    { source: "/es/:path*" },
     /*
      * All routes except static assets and image optimization, which do
      * not execute script and keep the headers from next.config.ts.

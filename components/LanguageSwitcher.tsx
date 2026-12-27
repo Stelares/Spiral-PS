@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   LOCALES,
@@ -26,12 +26,13 @@ import {
  */
 const COOKIE = "spiral-locale";
 
+/**
+ * Remember the choice for a year — including English. Deleting the
+ * cookie on "en" used to let the IP detection bounce an explicit
+ * English choice back to pt-BR/es on the next fresh visit.
+ */
 function rememberLocale(locale: Locale) {
-  const value =
-    locale === "en"
-      ? `${COOKIE}=; path=/; max-age=0; SameSite=Lax`
-      : `${COOKIE}=${locale}; path=/; max-age=31536000; SameSite=Lax`;
-  document.cookie = value;
+  document.cookie = `${COOKIE}=${locale}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
 function GlobeIcon() {
@@ -62,6 +63,17 @@ export default function LanguageSwitcher({
   const base = stripLocalePrefix(pathname);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
+  const router = useRouter();
+
+  // Warm the switch: prefetch this page in the other languages on
+  // mount, so tapping one is instant instead of a cold server
+  // render (~0.9s). The proxy's locale matcher entries let these
+  // prefetches through (they used to 404).
+  useEffect(() => {
+    for (const loc of LOCALES) {
+      if (loc !== locale) router.prefetch(localizePath(base, loc));
+    }
+  }, [base, locale, router]);
 
   useEffect(() => {
     if (!open) return;
