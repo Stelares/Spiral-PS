@@ -9,7 +9,13 @@ import {
   type TrustEngineResult,
 } from "./trust-engine";
 import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain } from "./wallet-age";
-import { solanaShadowObservation } from "./adapters/solana";
+import {
+  fetchSolanaShadowSignal,
+  isSolanaAddress,
+  solanaShadowObservation,
+  type SolanaShadowObservation,
+  type SolanaShadowSignal,
+} from "./adapters/solana";
 import { createAlchemyHistoryProvider } from "./history/alchemy";
 import {
   fetchHistoryFeatures,
@@ -95,6 +101,17 @@ export interface TrustShadowRow {
    *  Rows from before a weight change stay labelled with their own
    *  version, so calibration never silently mixes two engines. */
   engineVersion: string;
+  /**
+   * Phase 8 — Solana shadow observation (aggregate numbers only,
+   * never the address). All null/false when no Solana address was
+   * supplied for this observation. `solanaShadowPoints` is the
+   * what-if at the memo's suggested cap 18 — a calibration number,
+   * never a live contribution.
+   */
+  solanaObserved: boolean;
+  solanaTxCount: number | null;
+  solanaAgeDays: number | null;
+  solanaShadowPoints: number | null;
 }
 
 /** Observation source. "web" = /api/auth/verify + /api/pass/recheck; "discord" = the bot's /verify live re-read. */
@@ -135,6 +152,13 @@ export function shadowRowFromTrustEngine(
     humanCheckKnown: v2.verification.humanCheckStatus !== "missing",
     humanCheckFresh: v2.verification.humanCheckStatus === "fresh",
     engineVersion: v2.version,
+    // Phase 8 — Solana shadow observation rides on the V2 result
+    // (attached by recordTrustShadow, never computed by the
+    // engine). Defaults: nothing observed for this row.
+    solanaObserved: v2.solanaShadow?.observed ?? false,
+    solanaTxCount: v2.solanaShadow?.txCount ?? null,
+    solanaAgeDays: v2.solanaShadow?.walletAgeDays ?? null,
+    solanaShadowPoints: v2.solanaShadow?.shadowPoints ?? null,
   };
 }
 
@@ -233,6 +257,25 @@ export async function recordTrustShadow(
     historyProvider?: HistoryProvider;
     /** Budget for the history fetch (default 5 s). */
     historyBudgetMs?: number;
+    /**
+     * Phase 8 — Solana address for the shadow-only read. Only
+     * read when supplied: the address is used once for the
+     * Alchemy Solana shadow fetch and is NEVER stored, logged,
+     * or returned — only the aggregate observation (counts / age
+     * / what-if points) lands in the row, the log line, and the
+     * attached `v2.solanaShadow`. When the key is absent, the
+     * address is invalid, or the fetch fails/times out, the
+     * observation is "not observed" and nothing changes. The
+     * read never changes the V1 score, the V2 composite, a seal,
+     * or the shadow row's legacy fields — it only fills in the
+     * Solana columns.
+     */
+    solanaAddress?: string;
+    /** Shadow reader override (tests inject a stub reader here;
+     *  production uses the Alchemy reader). */
+    solanaReader?: (address: string) => Promise<SolanaShadowSignal>;
+    /** Budget for the Solana shadow fetch (default 5 s). */
+    solanaBudgetMs?: number;
   } = {},
 ): Promise<TrustEngineResult | null> {
   try {
@@ -248,6 +291,26 @@ export async function recordTrustShadow(
       const historyProvider = opts.historyProvider ?? createAlchemyHistoryProvider();
       if (historyProvider.available()) {
         historyPromise = fetchHistoryFeatures(historyProvider, opts.historyAddress).catch(() => null);
+      }
+    }
+    // Phase 8 Solana shadow read (shadow only): start it BEFORE
+    // the age wait so it runs in parallel with the age/history
+    // lookups instead of adding to the latency. It only starts
+    // when the caller supplied a Solana address; an invalid
+    // address records an unobserved observation immediately and
+    // fetches nothing. Without a key the reader throws at once
+    // and the observation degrades to unobserved below.
+    let solanaPromise: Promise<SolanaShadowSignal> | null = null;
+    let solanaObservation: SolanaShadowObservation | null = null;
+    if (opts.solanaAddress !== undefined) {
+      if (!isSolanaAddress(opts.solanaAddress)) {
+        solanaObservation = solanaShadowObservation(
+          undefined,
+          "Solana shadow skipped — invalid Solana address supplied",
+        );
+      } else {
+        const reader = opts.solanaReader ?? fetchSolanaShadowSignal;
+        solanaPromise = reader(opts.solanaAddress);
       }
     }
     let walletAgeDays: number | null = null;
@@ -273,6 +336,34 @@ export async function recordTrustShadow(
         historyPromise,
         new Promise<null>((resolve) => setTimeout(() => resolve(null), historyBudgetMs)),
       ]);
+    }
+    // Phase 8 Solana shadow result (shadow only): the fetch ran
+    // in parallel above; wait for it only up to the budget. A
+    // timeout, a failed fetch, or an unavailable reader degrades
+    // to the unobserved observation — the attempt can only fill
+    // in the Solana columns, never block or change anything.
+    if (solanaPromise !== null) {
+      const solanaBudgetMs = opts.solanaBudgetMs ?? 5_000;
+      let failureReason: string | null = null;
+      const signal = await Promise.race([
+        solanaPromise.catch((error: unknown) => {
+          failureReason = error instanceof Error ? error.message : String(error);
+          return null;
+        }),
+        new Promise<null>((resolve) =>
+          setTimeout(() => {
+            failureReason = "Solana shadow read timed out (not observed)";
+            resolve(null);
+          }, solanaBudgetMs),
+        ),
+      ]);
+      solanaObservation =
+        signal === null
+          ? solanaShadowObservation(
+              undefined,
+              failureReason ?? "Solana shadow read failed (not observed)",
+            )
+          : solanaShadowObservation(signal);
     }
     // Phase 6 experimental auto-build (see the `experimental` opt
     // above): only what is actually known. An explicit
@@ -312,21 +403,37 @@ export async function recordTrustShadow(
       now: opts.now,
       experimentalInput,
     });
+    // Phase 8: attach the Solana shadow observation to the returned
+    // result when one was attempted — the engine never computes it,
+    // and the row builder (`shadowRowFromTrustEngine`) and the
+    // experimental response field read it from here. Attached only
+    // when the caller supplied a Solana address, so existing
+    // callers see a byte-identical V2 result.
+    if (solanaObservation !== null) {
+      v2.solanaShadow = solanaObservation;
+    }
     // Exactly ONE aggregate log line per observation that computed
     // experimental signals — counts and booleans only, never an
     // address, pass id, Discord id, wallet, exact score, or
-    // payload. The Solana observation is always "not live, 0
-    // points" until the adapter goes live (Phase 4, Dev decision).
+    // payload. The Solana observation is "not live, 0 points"
+    // until the adapter goes live (Phase 4, Dev decision); when a
+    // Solana address was supplied the line also carries the
+    // observed shadow numbers (counts/age/what-if only). The base
+    // line is byte-identical when no Solana address was supplied.
     if (v2.experimental !== undefined) {
       const exp = v2.experimental;
-      const solana = solanaShadowObservation();
+      const solana = v2.solanaShadow ?? solanaShadowObservation();
+      const solanaExtra =
+        opts.solanaAddress === undefined
+          ? ""
+          : ` solanaObserved=${solana.observed} solanaTxCount=${solana.txCount ?? "null"} solanaAgeDays=${solana.walletAgeDays ?? "null"} solanaShadowPoints=${solana.shadowPoints ?? "null"}`;
       console.info(
         `[trust-shadow] experimental source=${opts.source ?? "web"} ` +
           `anomaliesRaised=${exp.anomalies.anyRaised} anomalyScore=${exp.anomalies.anomalyScore} ` +
           `decayed=${exp.decayedScore.decayed} decayFactor=${exp.decayedScore.decayFactor} ` +
           `revalidationDue=${exp.revalidation.needsRevalidation} ` +
           `cluster=${exp.clusterFlag === null ? "null" : "risk"} ` +
-          `solanaLive=${solana.live} solanaPoints=${solana.points}`,
+          `solanaLive=${solana.live} solanaPoints=${solana.points}${solanaExtra}`,
       );
     }
     if (db) {
@@ -343,15 +450,18 @@ export async function recordTrustShadow(
  *  a failed insert only warns — the caller's V1 decision never
  *  depends on the shadow table. `engine_version` is the LAST
  *  parameter on purpose: the existing positional checks on the
- *  human-check columns (params 13/14) stay valid. */
+ *  human-check columns (params 13/14) stay valid, and the Solana
+ *  shadow columns sit at params 16–19 (before it). */
 async function insertShadowRow(db: Pool, row: TrustShadowRow): Promise<void> {
   await db
     .query(
       `INSERT INTO v2_trust_shadow
          (source, method, legacy_score, legacy_verified, v2_composite, v2_reputation,
           v2_trust, v2_sybil, delta_vs_legacy, wallet_age_tier, wallet_age_known,
-          partial, labels, human_check_known, human_check_fresh, engine_version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          partial, labels, human_check_known, human_check_fresh,
+          solana_observed, solana_tx_count, solana_age_days, solana_shadow_points,
+          engine_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
       [
         row.source,
         row.method,
@@ -368,6 +478,10 @@ async function insertShadowRow(db: Pool, row: TrustShadowRow): Promise<void> {
         row.labels,
         row.humanCheckKnown,
         row.humanCheckFresh,
+        row.solanaObserved,
+        row.solanaTxCount,
+        row.solanaAgeDays,
+        row.solanaShadowPoints,
         row.engineVersion,
       ],
     )
@@ -432,6 +546,10 @@ export function startWalletAgeLookup(
  * The experimental opt-in response field. Additive only, clearly
  * labelled: it NEVER changes `score`, `isVerified`, or any seal.
  * The caller includes it only when the user explicitly opted in.
+ * When the shadow recorded a Solana observation (the caller
+ * supplied a Solana address), it rides along as `solanaShadow`
+ * — the same aggregate observation as the row, still `live:
+ * false`, `points: 0`, never a decision input.
  */
 export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, unknown> {
   return {
@@ -446,6 +564,7 @@ export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, 
     labels: v2.labels,
     walletAgeTier: v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown",
     partial: v2.partial,
+    ...(v2.solanaShadow !== undefined ? { solanaShadow: v2.solanaShadow } : {}),
     note: "Experimental Trust Engine v2 preview — does not affect your score, seal, or eligibility. V1 remains the only decision.",
   };
 }

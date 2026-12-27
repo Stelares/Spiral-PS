@@ -14,3 +14,22 @@ export function formatDateShort(value: Date | string | number): string {
     timeZone: "UTC",
   });
 }
+
+/**
+ * Same short date, in the visitor's locale ("pt-BR" / "es" get their
+ * own short month names; anything else falls back to en-US). Used by
+ * the translated pass/explorer surfaces; the English-only callers
+ * keep formatDateShort above.
+ */
+export function formatDateShortForLocale(
+  value: Date | string | number,
+  locale: string,
+): string {
+  const tag = locale === "pt-BR" || locale === "es" ? locale : "en-US";
+  return new Date(value).toLocaleDateString(tag, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}

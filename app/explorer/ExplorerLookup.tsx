@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { formatDateShort } from "@/lib/date";
+import { formatDateShortForLocale } from "@/lib/date";
+import type { Dictionary, Locale } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 /**
  * Explorer lookup — client-side, read-only. Queries the existing
@@ -41,18 +43,28 @@ interface PublicPassResult {
  * (same P1 rule as components/PassCard.tsx). A social pass shows
  * Community Verified only when sealed.
  */
-export function explorerSealLabel(pass: {
-  method: "wallet" | "social";
-  verifiedHuman: boolean;
-  communityVerified: boolean;
-}): string {
+export function explorerSealLabel(
+  pass: {
+    method: "wallet" | "social";
+    verifiedHuman: boolean;
+    communityVerified: boolean;
+  },
+  d: Dictionary["explorer"] = en.explorer,
+): string {
   if (pass.method === "social") {
-    return pass.communityVerified ? "Community Verified" : "In Progress";
+    return pass.communityVerified ? d.statCommunityVerified : d.inProgress;
   }
-  return pass.verifiedHuman ? "Verified Human" : "In Progress";
+  return pass.verifiedHuman ? d.statVerifiedHuman : d.inProgress;
 }
 
-export default function ExplorerLookup() {
+export default function ExplorerLookup({
+  dict = en,
+  locale = "en",
+}: {
+  dict?: Dictionary;
+  locale?: Locale;
+}) {
+  const d = dict.explorer;
   const [query, setQuery] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "found" | "not-found" | "error">("idle");
   const [pass, setPass] = useState<PublicPassResult | null>(null);
@@ -80,12 +92,12 @@ export default function ExplorerLookup() {
         setState("error");
         return;
       }
-      const d = body.data;
+      const data = body.data;
       setPass({
-        ...d,
-        method: d.method ?? "wallet",
-        communityVerified: d.communityVerified ?? false,
-        socialSealed: d.communityVerified ?? d.socialSealed ?? false,
+        ...data,
+        method: data.method ?? "wallet",
+        communityVerified: data.communityVerified ?? false,
+        socialSealed: data.communityVerified ?? data.socialSealed ?? false,
       });
       setState("found");
     } catch {
@@ -93,11 +105,14 @@ export default function ExplorerLookup() {
     }
   }
 
-  const sealLabel = explorerSealLabel({
-    method: pass?.method ?? "wallet",
-    verifiedHuman: pass?.verifiedHuman ?? false,
-    communityVerified: pass?.communityVerified ?? false,
-  });
+  const sealLabel = explorerSealLabel(
+    {
+      method: pass?.method ?? "wallet",
+      verifiedHuman: pass?.verifiedHuman ?? false,
+      communityVerified: pass?.communityVerified ?? false,
+    },
+    d,
+  );
 
   return (
     <div className="rise rise-1">
@@ -109,7 +124,7 @@ export default function ExplorerLookup() {
         }}
       >
         <label className="small" htmlFor="explorer-query">
-          Pass id, @handle, or short code
+          {d.lookupLabel}
         </label>
         <div className="explorer-lookup-row">
           <input
@@ -117,24 +132,20 @@ export default function ExplorerLookup() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="demo"
+            placeholder={d.lookupPlaceholder}
             autoComplete="off"
             spellCheck={false}
           />
           <button className="btn btn-primary" type="submit" disabled={state === "loading" || !query.trim()}>
-            {state === "loading" ? "Looking up…" : "Look up"}
+            {state === "loading" ? d.lookupLoading : d.lookupButton}
           </button>
         </div>
       </form>
 
-      {state === "not-found" ? (
-        <p className="notice">No public pass found for that id, handle, or short code. Private passes are not listed.</p>
-      ) : null}
-      {state === "error" ? (
-        <p className="notice">The lookup failed — try again in a moment.</p>
-      ) : null}
+      {state === "not-found" ? <p className="notice">{d.lookupNotFound}</p> : null}
+      {state === "error" ? <p className="notice">{d.lookupError}</p> : null}
       {state === "found" && pass ? (
-        <section className="card pass-card" aria-label="Spiral Pass result">
+        <section className="card pass-card" aria-label={d.resultAria}>
           <div className="pass-card-top">
             <span className="pass-card-brand">Spiral Pass</span>
             <span className="badge">{sealLabel}</span>
@@ -145,11 +156,12 @@ export default function ExplorerLookup() {
                 <span className="check" aria-hidden="true">✓</span> {sealLabel}
               </>
             ) : (
-              "Not Verified Yet"
+              d.notVerifiedYet
             )}
           </p>
           <p>
-            Score <strong>{Math.round(pass.score)}</strong>
+            {d.scoreLabel}
+            <strong>{Math.round(pass.score)}</strong>
             {/* The API exposes every score 0–100 (whole points) —
                 wallet, pass, social (0–40) and demo (92) alike, so
                 the value renders as-is. Local Math.round on purpose:
@@ -158,14 +170,22 @@ export default function ExplorerLookup() {
                 browser bundle (~144 KB dead code — proven by the
                 2026-12-20 build). Documented mirror; server
                 components use scoreToPct directly. */}
-            {pass.method === "social" ? " / 40 (social scale)" : " / 100"}
-            {pass.wallet ? <> · Wallet <span>{pass.wallet}</span></> : null}
+            {pass.method === "social" ? d.scoreSuffixSocial : d.scoreSuffixWallet}
+            {pass.wallet ? (
+              <>
+                {d.walletPrefix}
+                <span>{pass.wallet}</span>
+              </>
+            ) : null}
             {pass.memberSince ? (
-              <> · Member since {formatDateShort(pass.memberSince)}</>
+              <>
+                {d.memberSincePrefix}
+                {formatDateShortForLocale(pass.memberSince, locale)}
+              </>
             ) : null}
           </p>
           <p className="small">
-            <Link href={pass.passUrl}>Open the public pass ↗</Link>
+            <Link href={pass.passUrl}>{d.openPass}</Link>
           </p>
         </section>
       ) : null}

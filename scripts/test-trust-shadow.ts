@@ -336,8 +336,17 @@ check(
 );
 check(
   "recordTrustShadow inserts the engine version as the last param",
-  insertedWithCheck.length === 1 && insertedWithCheck[0]?.[15] === TRUST_ENGINE_VERSION,
-  `params[15]=${String(insertedWithCheck[0]?.[15])}`,
+  insertedWithCheck.length === 1 && insertedWithCheck[0]?.[19] === TRUST_ENGINE_VERSION,
+  `params[19]=${String(insertedWithCheck[0]?.[19])}`,
+);
+check(
+  "recordTrustShadow without a Solana address inserts Solana defaults (observed=false, nulls)",
+  insertedWithCheck.length === 1 &&
+    insertedWithCheck[0]?.[15] === false &&
+    insertedWithCheck[0]?.[16] === null &&
+    insertedWithCheck[0]?.[17] === null &&
+    insertedWithCheck[0]?.[18] === null,
+  `params15-18=${[15, 16, 17, 18].map((i) => String(insertedWithCheck[0]?.[i])).join(",")}`,
 );
 const insertedNoCheck: unknown[][] = [];
 const noCheckDb = {
@@ -578,9 +587,18 @@ check(
   `params[1]=${String(insertedSocial[0]?.[1])} params[3]=${String(insertedSocial[0]?.[3])}`,
 );
 check(
-  "recordTrustShadowSocial inserts the engine version",
-  insertedSocial.length === 1 && insertedSocial[0]?.[15] === TRUST_ENGINE_VERSION,
-  `params[15]=${String(insertedSocial[0]?.[15])}`,
+  "recordTrustShadowSocial inserts the engine version as the last param",
+  insertedSocial.length === 1 && insertedSocial[0]?.[19] === TRUST_ENGINE_VERSION,
+  `params[19]=${String(insertedSocial[0]?.[19])}`,
+);
+check(
+  "recordTrustShadowSocial inserts Solana defaults (observed=false, nulls)",
+  insertedSocial.length === 1 &&
+    insertedSocial[0]?.[15] === false &&
+    insertedSocial[0]?.[16] === null &&
+    insertedSocial[0]?.[17] === null &&
+    insertedSocial[0]?.[18] === null,
+  `params15-18=${[15, 16, 17, 18].map((i) => String(insertedSocial[0]?.[i])).join(",")}`,
 );
 process.env.SPIRALID_TRUST_SHADOW = "0";
 check("recordTrustShadowSocial flag off records nothing", (await recordTrustShadowSocial(socialDb, socialForGap)) === null && insertedSocial.length === 1);

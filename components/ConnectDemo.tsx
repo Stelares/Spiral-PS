@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { randomB64url, sha256Base64Url } from "@/lib/b64url";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 /**
  * Spiral Connect demo. Exactly two buttons.
@@ -23,7 +25,8 @@ import { randomB64url, sha256Base64Url } from "@/lib/b64url";
 const DEMO_CLIENT_ID = "spiral-demo";
 const DEMO_SCOPE = "openid verified_human score_band";
 
-export default function ConnectDemo() {
+export default function ConnectDemo({ dict = en }: { dict?: Dictionary }) {
+  const d = dict.connectDemo;
   const [note, setNote] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
 
@@ -64,13 +67,9 @@ export default function ConnectDemo() {
         <button
           type="button"
           className="btn btn-outline"
-          onClick={() =>
-            setNote(
-              "Google sign-in is an integrator option: Spiral ID does not provide a Google provider. The app integrating Spiral Connect configures its own Google OAuth client and redirect URI; Spiral ID never sees Google credentials.",
-            )
-          }
+          onClick={() => setNote(d.googleNote)}
         >
-          Continue with Google
+          {d.googleBtn}
         </button>
         <button
           type="button"
@@ -78,20 +77,16 @@ export default function ConnectDemo() {
           disabled={running}
           onClick={() => void runSpiralDemo()}
         >
-          {running ? "Starting sign-in…" : "Continue with Spiral ID"}
+          {running ? d.starting : d.spiralBtn}
         </button>
       </div>
 
       {note ? <p className="connect-demo-note">{note}</p> : null}
 
       <p className="connect-demo-note">
-        Continue with Spiral ID runs the real flow for the public demo
-        client <code>spiral-demo</code>: your browser generates the PKCE
-        verifier and challenge, you sign in with your wallet and approve
-        the requested scopes, and the callback page shows the verified
-        ID-token claims (your private ID for this app, Verified Human,
-        score band). Scopes here: openid + verified_human + score_band —
-        no wallet address, no exact score.
+        {d.demoNoteA}
+        <code>{d.leadClient}</code>
+        {d.demoNoteB}
       </p>
     </div>
   );

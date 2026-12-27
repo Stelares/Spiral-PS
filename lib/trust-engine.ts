@@ -21,6 +21,7 @@ import {
   type SybilCluster,
 } from "./sybil-cluster";
 import type { DerivedHistoryFeatures } from "./history-provider";
+import type { SolanaShadowObservation } from "./adapters/solana";
 
 /**
  * Re-exports of the canonical Verified Human thresholds (DUP-A2):
@@ -128,6 +129,17 @@ export interface TrustEngineResult {
    * results (no wallet, so no wallet anomalies/decay/cluster apply).
    */
   experimental?: TrustEngineExperimental;
+  /**
+   * Solana shadow observation (SHADOW ONLY, Phase 8). The engine
+   * NEVER computes this: `recordTrustShadow` (lib/trust-shadow.ts)
+   * attaches it when the caller supplied a Solana address, so the
+   * observation rides on the same return the caller already gets.
+   * It is an observation — the adapter is not live, `live` is
+   * false and `points` is 0 — and it never changes a dimension,
+   * the composite, a decision, a seal, or any live score. Absent
+   * (undefined) when no Solana address was supplied.
+   */
+  solanaShadow?: SolanaShadowObservation;
   /**
    * V2 verification decision (bar A) for the evidence supplied with
    * this evaluation — wallet link implied by the method, wallet age

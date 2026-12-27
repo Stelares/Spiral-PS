@@ -232,3 +232,26 @@ code was changed, no deployment was made. `lib/adapters/solana.ts`
 remains `live: false` and Solana still contributes 0 points. The next
 step is Dev's decision on §Recommendation items 1–2, then implementation
 in shadow mode.
+
+### Shadow implementation (2026-12-27, Phase 8 — this memo's item 3)
+
+Shadow mode is now implemented, still with NO live points and NO
+new key/vendor: `lib/adapters/solana.ts` reads Alchemy Solana
+(`solana-mainnet.g.alchemy.com/v2/<key>`, same
+`SPIRALID_ALCHEMY_API_KEY` as EVM) via `fetchSolanaShadowSignal`
+— `getBalance` + `getSignaturesForAddress` (limit 1000), plus
+`getTransaction` on the oldest signature only when its `blockTime`
+is missing. The adapter stays `live: false`, `cap`/`scale: null`,
+is NOT in `chainAdapterRegistry`, and `solanaScoreContribution`
+is still 0. `POST /api/auth/verify` accepts an optional
+`solanaAddress`; `recordTrustShadow` reads it once (5 s budget,
+best-effort) and records ONLY aggregate numbers in
+`v2_trust_shadow` (`solana_observed`, `solana_tx_count`,
+`solana_age_days`, `solana_shadow_points`) — the address itself is
+never stored or logged. `solana_shadow_points` is the what-if at
+the suggested cap 18. What is still NOT done: the cap (item 1) is
+still Dev's call, the wallet-age rule (item 2) is still
+unspecified, `/trust` and `/privacy` do not yet disclose the
+Solana indexer (item 4), and the Alchemy Solana path has NOT been
+verified against the live Alchemy endpoint (no key locally) —
+that check is the deploy-time step in `scripts/test-solana-shadow.ts`.

@@ -1,5 +1,7 @@
+import { getDictionary } from "@/lib/i18n-server";
 import { DEMO_SCORE_BREAKDOWN } from "@/lib/pass";
 import { humanityScore, scoreToPct, type HumanityResult } from "@/lib/score";
+import type { Dictionary } from "@/lib/i18n";
 
 /**
  * Public score breakdown for a wallet Spiral Pass, rendered inside
@@ -33,15 +35,13 @@ export default async function ScoreBreakdown({
   method?: "wallet" | "social";
   demo?: boolean;
 }) {
+  const dict = await getDictionary();
+  const d = dict.passCard;
   if (method === "social") {
     return (
       <section className="pass-score-breakdown" aria-labelledby="score-breakdown-title">
-        <h3 id="score-breakdown-title">Score breakdown</h3>
-        <p className="dash-row-note">
-          Community Verified passes are scored from Discord signals, not
-          on-chain networks, so there is no per-network breakdown for this
-          pass. Wallet passes show theirs below the score.
-        </p>
+        <h3 id="score-breakdown-title">{d.breakdownTitle}</h3>
+        <p className="dash-row-note">{d.breakdownSocial}</p>
       </section>
     );
   }
@@ -51,16 +51,14 @@ export default async function ScoreBreakdown({
   // passes always show their live breakdown below.
   if (demo) {
     return (
-      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo />
+      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} />
     );
   }
   if (!ownerAddress) {
     return (
       <section className="pass-score-breakdown" aria-labelledby="score-breakdown-title">
-        <h3 id="score-breakdown-title">Score breakdown</h3>
-        <p className="dash-row-note">
-          No wallet is linked to this pass, so there is no per-network breakdown to show.
-        </p>
+        <h3 id="score-breakdown-title">{d.breakdownTitle}</h3>
+        <p className="dash-row-note">{d.breakdownNoWallet}</p>
       </section>
     );
   }
@@ -69,16 +67,13 @@ export default async function ScoreBreakdown({
   if (!result || result.checkedNetworks === 0) {
     return (
       <section className="pass-score-breakdown" aria-labelledby="score-breakdown-title">
-        <h3 id="score-breakdown-title">Score breakdown</h3>
-        <p className="dash-row-note">
-          Network signals are unavailable right now — the stored score above
-          is shown. Recheck in a moment.
-        </p>
+        <h3 id="score-breakdown-title">{d.breakdownTitle}</h3>
+        <p className="dash-row-note">{d.breakdownUnavailable}</p>
       </section>
     );
   }
 
-  return <BreakdownView scorePct={scorePct} result={result} demo={false} />;
+  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} />;
 }
 
 /** Shared breakdown rendering for a live read and for the demo pass. */
@@ -86,28 +81,31 @@ function BreakdownView({
   scorePct,
   result,
   demo,
+  dict,
 }: {
   scorePct: number;
   result: HumanityResult;
   demo: boolean;
+  dict: Dictionary;
 }) {
+  const d = dict.passCard;
   const pointsToSeal = Math.max(0, 50 - scorePct);
   const totalThisRead = scoreToPct(result.score);
 
   return (
     <section className="pass-score-breakdown" aria-labelledby="score-breakdown-title">
-      <h3 id="score-breakdown-title">Score breakdown</h3>
+      <h3 id="score-breakdown-title">{d.breakdownTitle}</h3>
       <p className="dash-row-note dash-breakdown-intro">
-        {demo
-          ? "Demo data — an illustrative breakdown for the demo pass, not a real wallet read. It sums to the demo score of 92."
-          : "Server-computed from real on-chain activity. Caps per network stop farming; testnet is worth little."}{" "}
-        The score is one part of the Verified Human seal — it also needs a
-        fresh human check and a wallet active 90+ days.
+        {demo ? d.breakdownDemoIntro : d.breakdownLiveIntro}{" "}
+        {d.breakdownSealNote}
       </p>
       {!result.complete ? (
         <p className="dash-row-note">
-          Partial read — {result.checkedNetworks} of {result.totalNetworks}{" "}
-          networks answered. A partial read never lowers the stored score.
+          {d.breakdownPartialA}
+          {result.checkedNetworks}
+          {d.breakdownPartialB}
+          {result.totalNetworks}
+          {d.breakdownPartialC}
         </p>
       ) : null}
       <div className="dash-signals">
@@ -117,12 +115,12 @@ function BreakdownView({
               <strong>
                 <span className="dash-signal-index mono">0{signalIndex + 1}</span>
                 {signal.label}
-                {signal.testnet ? <span className="badge dash-testnet-badge">Testnet</span> : null}
+                {signal.testnet ? <span className="badge dash-testnet-badge">{d.breakdownTestnetBadge}</span> : null}
               </strong>
               <span className="mono">
                 {signal.txCount === null
-                  ? "unavailable"
-                  : `${signal.points} / ${signal.maxPoints} pts`}
+                  ? d.breakdownUnavailableSignal
+                  : `${signal.points} / ${signal.maxPoints}${d.breakdownPts}`}
               </span>
             </div>
             <div className="pass-bar" role="presentation">
@@ -135,45 +133,48 @@ function BreakdownView({
             </div>
             <p className="dash-row-note">
               {signal.txCount === null
-                ? "Could not be read just now — it never counts against you."
-                : `${signal.txCount} transaction${signal.txCount === 1 ? "" : "s"} sent${signal.hasBalance ? " · holds a balance" : ""}${signal.testnet ? " · testnet, small weight" : ""}`}
+                ? d.breakdownCouldNotRead
+                : `${signal.txCount}${signal.txCount === 1 ? d.breakdownTxSingular : d.breakdownTxPlural}${signal.hasBalance ? d.breakdownHoldsBalance : ""}${signal.testnet ? d.breakdownTestnet : ""}`}
             </p>
           </div>
         ))}
         <div className="dash-signal dash-signal-bonus">
           <div className="dash-signal-head">
-            <strong>Bonuses</strong>
-            <span className="mono">+{result.breadthPoints + result.balancePoints} pts</span>
+            <strong>{d.breakdownBonuses}</strong>
+            <span className="mono">+{result.breadthPoints + result.balancePoints}{d.breakdownPts}</span>
           </div>
           <p className="dash-row-note">
-            Multi-network activity +{result.breadthPoints} pts · native
-            balances +{result.balancePoints} pts
+            {d.breakdownBonusesTextA}
+            {result.breadthPoints}
+            {d.breakdownBonusesTextB}
+            {result.balancePoints}
+            {d.breakdownBonusesTextC}
           </p>
         </div>
       </div>
       <dl className="pass-facts">
         <div>
-          <dt>Total this read</dt>
+          <dt>{d.breakdownTotal}</dt>
           <dd>{totalThisRead} / 100</dd>
         </div>
         <div>
-          <dt>Points to the seal</dt>
+          <dt>{d.breakdownPointsToSeal}</dt>
           <dd>
             {pointsToSeal === 0
-              ? "0 — score bar met"
-              : `${pointsToSeal} point${pointsToSeal === 1 ? "" : "s"} to 50`}
+              ? d.breakdownSealMet
+              : `${pointsToSeal}${pointsToSeal === 1 ? d.breakdownPointsSingular : d.breakdownPointsPlural}`}
           </dd>
         </div>
         <div>
-          <dt>Networks read</dt>
+          <dt>{d.breakdownNetworks}</dt>
           <dd>
             {result.checkedNetworks} / {result.totalNetworks}
-            {!result.complete ? " · partial, stored score protected" : ""}
+            {!result.complete ? d.breakdownPartialNote : ""}
           </dd>
         </div>
         <div>
-          <dt>Seal threshold</dt>
-          <dd>50 / 100 points + human check + 90-day wallet</dd>
+          <dt>{d.breakdownThreshold}</dt>
+          <dd>{d.breakdownThresholdValue}</dd>
         </div>
       </dl>
     </section>

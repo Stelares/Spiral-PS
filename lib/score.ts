@@ -241,11 +241,13 @@ export const EVM_ADAPTERS: ChainAdapter[] =
 /**
  * Registry of the adapters that feed live scoring (EVM only).
  * Solana is deliberately NOT registered here: lib/adapters/solana.ts
- * is a skeleton (live: false, no RPC, no calibrated cap/scale) and
+ * is shadow-only (live: false, no calibrated cap/scale) and
  * contributes 0 points. Registering it is a Dev decision (Phase 4);
- * until then Solana is observed in the shadow only
- * (`solanaShadowObservation` in lib/adapters/solana.ts, logged by
- * `recordTrustShadow`), never in the live score.
+ * until then Solana is observed in the shadow only: a caller that
+ * supplies a Solana address gets a real Alchemy read whose
+ * aggregate observation is recorded by `recordTrustShadow`
+ * (`solanaShadowObservation` in lib/adapters/solana.ts), never in
+ * the live score.
  */
 export const chainAdapterRegistry: ChainAdapterRegistry =
   createAdapterRegistry(EVM_ADAPTERS);

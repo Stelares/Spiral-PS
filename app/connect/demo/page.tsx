@@ -1,18 +1,23 @@
 import type { Metadata } from "next";
 import ConnectDemo from "@/components/ConnectDemo";
+import { getDictionary } from "@/lib/i18n-server";
+import { hreflangAlternates } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = {
-  ...pageMeta({
-    title: "Spiral Connect — Demo",
-    description:
-      "Demo of Continue with Spiral ID: the real Authorization Code flow with PKCE against this site — sign in, consent, and see the verified ID-token claims. Dev/test only.",
-    canonical: "/connect/demo",
-    openGraph: false,
-    twitter: false,
-  }),
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return {
+    ...pageMeta({
+      title: dict.connectDemo.metaTitle,
+      description: dict.connectDemo.metaDescription,
+      canonical: "/connect/demo",
+      openGraph: false,
+      twitter: false,
+      languages: hreflangAlternates("/connect/demo"),
+    }),
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * Spiral Connect demo page (dev/test only). The only interactive
@@ -20,67 +25,35 @@ export const metadata: Metadata = {
  * with Spiral ID" runs the real flow for the public demo client
  * `spiral-demo`; Google remains an integrator placeholder.
  */
-export default function ConnectDemoPage() {
+export default async function ConnectDemoPage() {
+  const dict = await getDictionary();
+  const d = dict.connectDemo;
   return (
     <div className="wrap page signature-page connect-demo-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Spiral Connect — Demo</span>
+        <span className="eyebrow">{d.eyebrow}</span>
         <h1>
-          Continue with <span className="accent">Spiral ID.</span>
+          {d.heroTitleA}<span className="accent">{d.heroTitleB}</span>
         </h1>
         <p className="lead">
-          One login for any app, proving you are human — without documents,
-          without biometrics, and without handing the app your wallet or
-          your exact score. This demo runs the real flow against this site
-          for the public demo client <code>spiral-demo</code>.
+          {d.leadA}
+          <code>{d.leadClient}</code>
+          {d.leadB}
         </p>
       </div>
 
-      <ConnectDemo />
+      <ConnectDemo dict={dict} />
 
       <div className="card connect-demo-explainer">
-        <h2>How the demo flow works</h2>
+        <h2>{d.howTitle}</h2>
         <ol>
-          <li>
-            <strong>PKCE (S256).</strong> Your browser generates a secret
-            code verifier and sends only its SHA-256 challenge with the
-            login request — so a stolen authorization code is useless on
-            its own.
-          </li>
-          <li>
-            <strong>State &amp; nonce.</strong> Fresh random values bind
-            this login to this browser and stop replay and CSRF.
-          </li>
-          <li>
-            <strong>Sign in &amp; consent.</strong> You sign in with your
-            wallet (or identity) and approve the requested scopes on the
-            consent page — the app only learns what you approve.
-          </li>
-          <li>
-            <strong>Code exchange.</strong> The callback page exchanges
-            the single-use authorization code for access, ID and refresh
-            tokens, and shows the verified ID-token claims.
-          </li>
-          <li>
-            <strong>Granular scopes.</strong> The demo asks for{" "}
-            <code>openid</code> + <code>verified_human</code> +{" "}
-            <code>score_band</code> only. The app learns a pairwise
-            pseudonym and whether you are verified — never your wallet
-            address or your exact score.
-          </li>
-          <li>
-            <strong>Registered redirects only.</strong> The authorization
-            code can only return to a redirect URI the app registered in
-            advance (localhost here, spiralid.com subdomains in production).
-          </li>
+          {d.steps.map((step) => (
+            <li key={step.title}>
+              <strong>{step.title}</strong> {step.text}
+            </li>
+          ))}
         </ol>
-        <p>
-          Google appears as an option because integrators may offer
-          it alongside Spiral ID — each integrator configures its own
-          Google provider. Spiral ID builds no Google provider and
-          calls no Google API. Passkeys/WebAuthn are a future step, pending a
-          browser/platform support decision.
-        </p>
+        <p>{d.googlePara}</p>
       </div>
     </div>
   );

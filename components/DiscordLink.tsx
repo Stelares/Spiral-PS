@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
 import { APP_URL } from "@/lib/subdomains";
 import { collectFingerprint } from "@/lib/fingerprint";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 type State =
   | { kind: "checking" }
@@ -30,7 +31,8 @@ type State =
  * meets the server bar. Signed out: sign with the wallet first, then
  * come straight back here (the code rides in the URL).
  */
-export default function DiscordLink() {
+export default function DiscordLink({ dict = en }: { dict?: Dictionary }) {
+  const d = dict.discordLink;
   const [state, setState] = useState<State>({ kind: "checking" });
 
   useEffect(() => {
@@ -97,7 +99,7 @@ export default function DiscordLink() {
         setState({
           kind: "error",
           code,
-          message: payload?.error?.message ?? "Linking failed. Run /verify in Discord for a fresh link.",
+          message: payload?.error?.message ?? d.linkErrorDefault,
         });
         return;
       }
@@ -111,66 +113,63 @@ export default function DiscordLink() {
       setState({
         kind: "error",
         code,
-        message: "Network hiccup. Check your connection and try again.",
+        message: d.linkErrorNetwork,
       });
     }
   }
 
   if (state.kind === "checking") {
-    return <p className="discord-link-status">Checking your session…</p>;
+    return <p className="discord-link-status">{d.checking}</p>;
   }
   if (state.kind === "no-code") {
     return (
       <div className="discord-link-box">
         <p>
-          This page needs the private link Discord gives you. Run{" "}
-          <code>/verify</code> in your server and tap the button it sends.
+          {d.noCodeText}
+          <code>/verify</code>
+          {d.noCodeTextB}
         </p>
-        <Link className="btn btn-outline" href="/discord">How the bot works</Link>
+        <Link className="btn btn-outline" href="/discord">{d.noCodeBtn}</Link>
       </div>
     );
   }
   if (state.kind === "signed-out") {
     return (
       <div className="discord-link-box">
+        <p>{d.signedOutIntro}</p>
         <p>
-          Two ways to prove you&apos;re human — pick one. The link expires
-          in 15 minutes, so don&apos;t leave this tab for long.
-        </p>
-        <p>
-          <strong>With a wallet (stronger):</strong> connect your wallet and
-          sign one free message — score 0–100, Verified Human seal at 50.
+          <strong>{d.walletTitle}</strong>
+          {d.walletText}
         </p>
         <Link
           className="btn btn-primary"
           href={`/verify?next=${encodeURIComponent(`/discord/link?code=${state.code}`)}`}
         >
-          Verify with Wallet
+          {d.verifyWalletBtn}
         </Link>
         <p style={{ marginTop: "1rem" }}>
-          <strong>Without a wallet:</strong> we score your Discord account
-          itself — account age, time in this server, roles, boosting — up
-          to 40 points, Community Verified seal at 28. Weaker proof, and
-          only if this server enabled it. {NO_DOCS_BIOMETRICS_CAP}.
+          <strong>{d.noWalletTitle}</strong>
+          {d.noWalletText}
+          {dict.common.noDocsCap}.
         </p>
         <button
           type="button"
           className="btn btn-outline"
           onClick={() => link(state.code, "social")}
         >
-          Verify without a Wallet
+          {d.verifyWithoutBtn}
         </button>
         <p style={{ marginTop: "1rem" }}>
-          <strong>With Google or a passkey:</strong> sign in, pass the human
-          check, and link as <strong>Basic Verified</strong> — authenticated
-          account + antibot check passed. Not the Verified Human seal, and
-          no wallet needed.
+          <strong>{d.googleTitle}</strong>
+          {d.googleText}
+          <strong>{dict.common.basicVerified}</strong>
+          {d.googleTextB}
         </p>
         <Link
           className="btn btn-outline"
           href={`/verify?next=${encodeURIComponent(`/discord/link?code=${state.code}`)}`}
         >
-          Continue with Google / Passkey
+          {d.googleBtn}
         </Link>
       </div>
     );
@@ -179,26 +178,25 @@ export default function DiscordLink() {
     return (
       <div className="discord-link-box">
         <p>
-          You&apos;re signed in without a wallet. Pass the human check, then
-          link this Discord account as <strong>Basic Verified</strong> —
-          authenticated account + antibot check passed. Not the Verified
-          Human seal; linking a wallet later is optional.
+          {d.basicIntroA}
+          <strong>{dict.common.basicVerified}</strong>
+          {d.basicIntroB}
         </p>
         <Link
           className="btn btn-primary"
           href={`/verify?next=${encodeURIComponent(`/discord/link?code=${state.code}`)}`}
         >
-          Take the Human Check
+          {d.humanCheckBtn}
         </Link>
         <p style={{ marginTop: "1rem" }}>
-          Already passed the check? Link now.
+          {d.alreadyPassed}
         </p>
         <button
           type="button"
           className="btn btn-outline"
           onClick={() => link(state.code, "basic")}
         >
-          Link as Basic Verified
+          {d.linkBasicBtn}
         </button>
       </div>
     );
@@ -210,28 +208,28 @@ export default function DiscordLink() {
       <div className="discord-link-box">
         {state.roleGranted ? (
           <p>
-            ✅ <strong>{social ? "Community Verified" : basic ? "Basic Verified" : "Verified human"} — role granted.</strong>{" "}
+            ✅ <strong>{social ? d.grantedTitleSocial : basic ? d.grantedTitleBasic : d.grantedTitleWallet}{d.grantedSuffix}</strong>{" "}
             {basic
-              ? "Head back to Discord; the Basic Verified role is already on your profile. (Authenticated account + human check passed — not the Verified Human seal.)"
-              : `Score ${state.score}/${state.scoreMax}. Head back to Discord; the Verified Human role is already on your profile.`}
-            {social ? " (Discord-only proof — not the Verified Human seal.)" : ""}
+              ? d.grantedBasicText
+              : `${d.grantedWalletA}${state.score}/${state.scoreMax}${d.grantedWalletB}`}
+            {social ? d.grantedSocialNote : ""}
           </p>
         ) : state.roleError ? (
           <p>{state.roleError}</p>
         ) : (
           <p>
-            <strong>Linked.</strong>{" "}
+            <strong>{d.linkedTitle}</strong>{" "}
             {basic
-              ? "This server hasn't picked a Basic Verified role yet — ask an admin to run /setup with a basic_role."
-              : `Your score is ${state.score}/${state.scoreMax} and this server asks for ${state.minScore}.`}{" "}
+              ? d.linkedBasicText
+              : `${d.linkedScoreA}${state.score}/${state.scoreMax}${d.linkedScoreB}${state.minScore}${d.linkedScoreC}`}{" "}
             {social
-              ? "Older Discord accounts, longer membership here and more roles raise it — run /verify in Discord again later, or verify with a wallet for the full 0–100 score."
+              ? d.linkedSocialRaise
               : basic
                 ? ""
-                : "Grow your on-chain activity, hit Recheck Score in your dashboard, then run /verify in Discord again to claim the role."}
+                : d.linkedWalletRaise}
           </p>
         )}
-        <Link className="btn btn-outline" href={APP_URL}>Open Dashboard</Link>
+        <Link className="btn btn-outline" href={APP_URL}>{d.openDashboard}</Link>
       </div>
     );
   }
@@ -240,19 +238,16 @@ export default function DiscordLink() {
       <div className="discord-link-box">
         <p>{state.message}</p>
         <button type="button" className="btn btn-outline" onClick={() => link(state.code)}>
-          Try Again
+          {d.tryAgain}
         </button>
       </div>
     );
   }
   return (
     <div className="discord-link-box">
-      <p>
-        Link this Spiral Pass to your Discord account? One pass, one Discord
-        account — that&apos;s what keeps the bots expensive.
-      </p>
+      <p>{d.linkConfirmText}</p>
       <button type="button" className="btn btn-primary" onClick={() => link(state.code)}>
-        Link &amp; Claim Role
+        {d.linkClaimBtn}
       </button>
     </div>
   );

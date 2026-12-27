@@ -305,6 +305,15 @@ ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS human_check_fresh BOOLEAN N
 -- Default is the pre-2.1 version so rows written before the column
 -- existed stay labelled with the engine that computed them.
 ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS engine_version TEXT NOT NULL DEFAULT 'trust-engine-v2';
+-- Phase 8 (2026-12-27): Solana shadow observation, aggregate
+-- numbers only — never the Solana address. All NULL/false when no
+-- Solana address was supplied for the observation. The what-if
+-- points are at the memo's suggested cap 18, never a live
+-- contribution (docs/decision-solana.md).
+ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS solana_observed BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS solana_tx_count INTEGER;
+ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS solana_age_days INTEGER;
+ALTER TABLE v2_trust_shadow ADD COLUMN IF NOT EXISTS solana_shadow_points DOUBLE PRECISION;
 CREATE INDEX IF NOT EXISTS v2_trust_shadow_created_idx ON v2_trust_shadow (created_at);
 -- Phase 6 (2026-12-26) — persistent webhook delivery queue
 -- (disabled by default): rows are only written when

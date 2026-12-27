@@ -63,13 +63,33 @@ const ALLOW_SAME = new Set([
   "Bug bounty",
   "Grandfathering",
   " UTC.",
+  // Technical terms / identifiers that stay identical in pt-BR/es.
+  "Testnet",
+  "Google",
+  "spiral-demo",
+  "PKCE (S256).",
+  // Example Discord server id used as a form placeholder.
+  "1582737720625860640",
+  // Brand fragments split for accent styling, and loanwords that are
+  // the same word in pt-BR/es.
+  "Spiral ",
+  "Pass",
+  "Spiral ID × Discord",
+  "Spiral Connect",
+  "Spiral ID?",
+  "Cookies",
 ]);
 
 // Fragments that are intentionally empty in a locale because the
 // surrounding grammar needs no word there (e.g. pt/es say "na etapa
 // de conexão" / "en el paso de conexión" where English says
 // "at the connect step").
-const ALLOW_EMPTY = new Set(["verifyFlow.failedAtSuffix"]);
+const ALLOW_EMPTY = new Set([
+  "verifyFlow.failedAtSuffix",
+  // es: "Qué sabrá {client}" needs no trailing fragment ("will learn"
+  // is already inside "sabrá"), so learnTitleB is empty in Spanish.
+  "connectAuthorize.learnTitleB",
+]);
 
 const failures: string[] = [];
 

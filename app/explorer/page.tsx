@@ -2,20 +2,26 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ExplorerLookup from "./ExplorerLookup";
 import { getExplorerStats } from "@/lib/explorer";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localeTag } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 
-export const metadata: Metadata = pageMeta({
-  title: "Explorer",
-  description: "Look up any public Spiral Pass and see aggregate verification stats. Private passes are never listed.",
-  canonical: "/explorer",
-  ogUrl: `${SITE_URL}/explorer`,
-  ogDescription: "Look up public Spiral Passes. Private passes are never listed.",
-  image: null,
-  siteName: null,
-  type: null,
-  twitter: false,
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.explorer.metaTitle,
+    description: dict.explorer.metaDescription,
+    canonical: "/explorer",
+    ogUrl: `${SITE_URL}/explorer`,
+    ogDescription: dict.explorer.metaOgDescription,
+    image: null,
+    siteName: null,
+    type: null,
+    twitter: false,
+    languages: hreflangAlternates("/explorer"),
+  });
+}
 
 /**
  * Explorer — read-only demo page. Public passes only: the lookup
@@ -25,59 +31,57 @@ export const metadata: Metadata = pageMeta({
  * Listed in the sitemap since the 2026-12-26 audit fix pass.
  */
 export default async function ExplorerPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const d = dict.explorer;
   const stats = await getExplorerStats();
+  const dateTag = locale === "en" ? "en-US" : localeTag(locale);
   return (
     <div className="wrap page signature-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Explorer</span>
-        <h1>Public passes, <span className="accent">in the open.</span></h1>
-        <p className="lead">
-          Look up any public Spiral Pass by id, @handle, or short code.
-          Private passes are never listed — they answer the same 404
-          as a pass that does not exist.
-        </p>
+        <span className="eyebrow">{d.eyebrow}</span>
+        <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+        <p className="lead">{d.lead}</p>
       </div>
 
-      <ExplorerLookup />
+      <ExplorerLookup dict={dict} locale={locale} />
 
       <section className="signature-section">
         <div className="section-head compact-head">
-          <span className="eyebrow">Network</span>
-          <h2>Aggregate stats</h2>
+          <span className="eyebrow">{d.networkEyebrow}</span>
+          <h2>{d.networkTitle}</h2>
         </div>
         {stats ? (
           <>
             <div className="explorer-stats">
               <div className="card explorer-stat">
                 <strong>{stats.publicPasses}</strong>
-                <span>Public passes</span>
+                <span>{d.statPublicPasses}</span>
               </div>
               <div className="card explorer-stat">
                 <strong>{stats.verifiedHuman}</strong>
-                <span>Verified Human</span>
+                <span>{d.statVerifiedHuman}</span>
               </div>
               <div className="card explorer-stat">
                 <strong>{stats.communityVerified}</strong>
-                <span>Community Verified</span>
+                <span>{d.statCommunityVerified}</span>
               </div>
             </div>
             <p className="small">
-              Counts only — no profiles, no wallet addresses. As of{" "}
-              {new Date(stats.asOf).toLocaleString("en-US", { timeZone: "UTC" })} UTC.
+              {d.countsNoteA}
+              {new Date(stats.asOf).toLocaleString(dateTag, { timeZone: "UTC" })}
+              {d.countsNoteB}
             </p>
           </>
         ) : (
-          <p className="notice">
-            Aggregate stats are unavailable right now (no database
-            connected in this environment). Pass lookup above still
-            works through the public API.
-          </p>
+          <p className="notice">{d.statsUnavailable}</p>
         )}
         <div className="notice signature-notice">
-          A social pass is never Verified Human: Community Verified
-          (max 40 points) fits low-value use only. Integrators should
-          check <code>verifiedHuman</code> in the API response — see{" "}
-          <Link href="/docs">the docs</Link>.
+          {d.socialNoteA}
+          <code>verifiedHuman</code>
+          {d.socialNoteB}
+          <Link href="/docs">{d.socialNoteDocs}</Link>
+          {d.socialNoteC}
         </div>
       </section>
     </div>

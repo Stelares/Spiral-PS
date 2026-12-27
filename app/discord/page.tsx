@@ -1,155 +1,124 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DiscordInstallButton from "@/components/DiscordInstallButton";
-import { DISCORD_SETUP_STEP, NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { discordConfigured, discordInstallUrl } from "@/lib/discord";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 import { DOCS_URL } from "@/lib/subdomains";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = pageMeta({
-  title: "Spiral ID for Discord",
-  description: `Add Spiral ID to your Discord server: members prove they're human with one wallet signature — ${NO_DOCS_BIOMETRICS} — and get the Verified Human role automatically.`,
-  canonical: "/discord",
-  ogUrl: `${SITE_URL}/discord`,
-  ogTitle: "Spiral ID for Discord — Keep the bots out",
-  twitterDescription: "Members prove they're human with one wallet signature and get the Verified Human role automatically. No documents. No biometrics.",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  const d = dict.discordPage;
+  return pageMeta({
+    title: d.metaTitle,
+    description: d.metaDescription,
+    canonical: "/discord",
+    ogUrl: `${SITE_URL}/discord`,
+    ogTitle: d.metaOgTitle,
+    twitterDescription: d.metaTwitterDescription,
+    languages: hreflangAlternates("/discord"),
+  });
+}
 
-const STEPS = [
-  DISCORD_SETUP_STEP,
-  [
-    "Members run /verify",
-    "Each member gets a private, single-use link and signs one free wallet message on spiralid.com — or, if the server enabled it, verifies without a wallet from their Discord account alone (up to 40 points, Community Verified seal at 28). No documents, no face scan, nothing to leak.",
-  ],
-  [
-    "The role lands automatically",
-    "Score at or above your bar? The Verified Human role is granted on the spot. One pass links to one Discord account — farming a second identity means farming a second wallet history, or a second aged Discord account with months of membership and roles.",
-  ],
-] as const;
-
-const COMMANDS = [
-  ["/verify", "Member: link a Spiral Pass and claim the Verified Human role."],
-  ["/check", "Member: see your score and whether you meet this server's bar."],
-  ["/unlink", "Member: unlink your pass; the role Spiral ID granted is removed."],
-  ["/setup", "Admin: choose the Verified Human role (minimum score is 50 on Free, custom on paid plans). Add social:true to allow no-wallet verification."],
-  ["/stats", "Admin: how many members verified in this server."],
-] as const;
-
-export default function DiscordPage() {
+export default async function DiscordPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.discordPage;
   const installUrl = discordInstallUrl();
   const configured = discordConfigured();
+  const STEPS = [
+    { title: d.setupStepTitle, text: d.setupStepText },
+    { title: d.step2Title, text: d.step2Text },
+    { title: d.step3Title, text: d.step3Text },
+  ];
   return (
     <div className="wrap page signature-page discord-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Spiral ID for Discord</span>
-        <h1>Keep the bots out. <span className="accent">Let the humans in.</span></h1>
-        <p className="lead">
-          Airdrop farmers, giveaway bots, fake accounts — they all share one
-          weakness: no history. Spiral ID makes each member prove a real
-          wallet history before they get the Verified Human role. Members
-          without a wallet can verify from their Discord account instead —
-          a weaker, clearly labelled Community Verified seal, up to 40
-          points, only where the admin enabled it.
-        </p>
+        <span className="eyebrow">{d.eyebrow}</span>
+        <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+        <p className="lead">{d.lead}</p>
         <div className="btn-row">
           {configured && installUrl ? (
             <DiscordInstallButton
               className="btn btn-primary"
               installUrl={installUrl}
-              label="Add Spiral ID to Discord"
+              label={d.addBot}
             />
           ) : (
             <span className="btn btn-primary discord-soon" aria-disabled="true">
-              Bot launching soon
+              {d.botSoon}
             </span>
           )}
-          <Link className="btn btn-outline" href="/verify">Get Verified First</Link>
+          <Link className="btn btn-outline" href={loc("/verify")}>{d.getVerifiedFirst}</Link>
         </div>
         {configured && installUrl ? (
-          <p className="discord-status-note">
-            On your phone, this opens the Discord app if it&apos;s installed —
-            otherwise it opens in your browser.
-          </p>
+          <p className="discord-status-note">{d.phoneNote}</p>
         ) : null}
         {!configured ? (
-          <p className="discord-status-note">
-            The bot is built and being switched on. Installation opens here
-            as soon as it&apos;s live — no fake buttons in the meantime.
-          </p>
+          <p className="discord-status-note">{d.notConfiguredNote}</p>
         ) : null}
-        <div className="trust-row mechanism-row" aria-label="How the bot works">
-          <span><b>1</b> free signature</span>
-          <span><b>50</b> points bar on Free</span>
-          <span><b>1</b> pass per Discord account</span>
+        <div className="trust-row mechanism-row" aria-label={d.mechAria}>
+          <span><b>1</b>{d.mech1}</span>
+          <span><b>50</b>{d.mech2}</span>
+          <span><b>1</b>{d.mech3}</span>
         </div>
       </div>
 
       <div className="grid signature-steps discord-steps">
-        {STEPS.map(([title, text], index) => (
-          <section className="card feature-card" key={title}>
+        {STEPS.map((step, index) => (
+          <section className="card feature-card" key={step.title}>
             <span className="step-num">0{index + 1}</span>
-            <h3>{title}</h3>
-            <p>{text}</p>
+            <h3>{step.title}</h3>
+            <p>{step.text}</p>
           </section>
         ))}
       </div>
 
       <section className="signature-section discord-commands">
         <div className="section-head compact-head">
-          <span className="eyebrow">Commands</span>
-          <h2>Five commands. That&apos;s the whole bot.</h2>
+          <span className="eyebrow">{d.commandsEyebrow}</span>
+          <h2>{d.commandsTitle}</h2>
         </div>
         <div className="card discord-command-card">
-          {COMMANDS.map(([command, text]) => (
-            <div className="discord-command-row" key={command}>
-              <code>{command}</code>
-              <span>{text}</span>
+          {d.commands.map((command) => (
+            <div className="discord-command-row" key={command.cmd}>
+              <code>{command.cmd}</code>
+              <span>{command.text}</span>
             </div>
           ))}
         </div>
         <p className="discord-permissions">
-          Permissions: the bot asks for <strong>Manage Roles</strong> only —
-          never Administrator. It cannot read your messages. Replies are
-          private to each member, and a member&apos;s score is never posted
-          in your channels. Details in the <Link href={`${DOCS_URL}/#discord-bot`}>docs</Link>.
+          {d.permissionsA}
+          <strong>{d.permissionsManageRoles}</strong>
+          {d.permissionsB}
+          <Link href={`${DOCS_URL}/#discord-bot`}>{d.permissionsDocs}</Link>
+          {d.permissionsC}
         </p>
       </section>
 
       <section className="section section-compact">
         <div className="home-strip">
           <div>
-            <span className="eyebrow">Honest limits</span>
-            <h2>Expensive to fake. Not magic.</h2>
-            <p>
-              A bought or aged wallet can still pass — no system is 100%
-              bot-proof. What Spiral ID does is raise the price: every fake
-              member needs a wallet with real history, real time, and real
-              fees. At community scale, that&apos;s the difference between a
-              flood and a trickle. The no-wallet path is weaker by design:
-              it scores Discord account age, time in the server, roles and
-              boosting (max 40, seal at 28, re-verified every 30 days), and
-              a bought aged account that joined months ago and earned roles
-              can still pass it — which is why servers opt into it and the
-              seal is labelled Community Verified, never Verified Human.
-              Blocking by MAC address is not a thing on the web — browsers
-              never expose it — so abuse control is rate limits per IP and
-              per browser plus velocity caps, not a MAC list.
-            </p>
+            <span className="eyebrow">{d.honestEyebrow}</span>
+            <h2>{d.honestTitle}</h2>
+            <p>{d.honestText}</p>
           </div>
           <div className="btn-row home-strip-ctas">
             {configured && installUrl ? (
               <DiscordInstallButton
                 className="btn btn-primary"
                 installUrl={installUrl}
-                label="Add to Discord"
+                label={d.addBotShort}
               />
             ) : (
-              <Link className="btn btn-primary" href={`${DOCS_URL}/#discord-bot`}>Read the Docs</Link>
+              <Link className="btn btn-primary" href={`${DOCS_URL}/#discord-bot`}>{d.readDocs}</Link>
             )}
-            <Link className="btn btn-outline" href="/trust">Trust &amp; Safety</Link>
+            <Link className="btn btn-outline" href={loc("/trust")}>{d.trustSafety}</Link>
           </div>
         </div>
       </section>

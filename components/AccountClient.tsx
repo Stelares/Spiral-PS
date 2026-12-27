@@ -3,22 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 export interface LinkedMethod {
   provider: string;
   display: string | null;
   createdAt: string | null;
-}
-
-const PROVIDER_LABELS: Record<string, string> = {
-  wallet: "Wallet",
-  google: "Google",
-  passkey: "Passkey",
-  recovery: "Recovery code",
-};
-
-function providerLabel(provider: string): string {
-  return PROVIDER_LABELS[provider] ?? provider;
 }
 
 /**
@@ -32,12 +23,15 @@ export default function AccountClient({
   isIdentity,
   hasRecoveryCodes,
   googleConfigured,
+  dict = en,
 }: {
   linked: LinkedMethod[];
   isIdentity: boolean;
   hasRecoveryCodes: boolean;
   googleConfigured: boolean;
+  dict?: Dictionary;
 }) {
+  const d = dict.account;
   const router = useRouter();
   const [methods, setMethods] = useState(linked);
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,6 +40,21 @@ export default function AccountClient({
 
   const linkedProviders = new Set(methods.map((method) => method.provider));
   const canUnlink = methods.length > 1;
+
+  function providerLabel(provider: string): string {
+    switch (provider) {
+      case "wallet":
+        return d.providerWallet;
+      case "google":
+        return d.providerGoogle;
+      case "passkey":
+        return d.providerPasskey;
+      case "recovery":
+        return d.providerRecovery;
+      default:
+        return provider;
+    }
+  }
 
   async function unlink(provider: string) {
     setBusy(`unlink:${provider}`);
@@ -59,11 +68,11 @@ export default function AccountClient({
         error?: { message?: string };
       } | null;
       if (!response.ok) {
-        setMessage(body?.error?.message ?? "Could not unlink that sign-in method.");
+        setMessage(body?.error?.message ?? d.unlinkError);
         return;
       }
       setMethods(methods.filter((method) => method.provider !== provider));
-      setMessage(`${providerLabel(provider)} unlinked.`);
+      setMessage(`${providerLabel(provider)}${d.unlinkedSuffix}`);
     } finally {
       setBusy(null);
     }
@@ -75,7 +84,7 @@ export default function AccountClient({
     try {
       const response = await fetch("/api/auth/oidc/revoke-all", { method: "POST" });
       if (!response.ok) {
-        setMessage("Could not sign out everywhere. Please try again.");
+        setMessage(d.signOutEverywhereError);
         return;
       }
       router.refresh();
@@ -107,7 +116,7 @@ export default function AccountClient({
         error?: { message?: string };
       } | null;
       if (!response.ok || !body?.data?.codes) {
-        setMessage(body?.error?.message ?? "Could not generate recovery codes.");
+        setMessage(body?.error?.message ?? d.codesError);
         return;
       }
       setCodes(body.data.codes);
@@ -120,13 +129,9 @@ export default function AccountClient({
     <div className="rise rise-1">
       {message ? <p className="auth-notice" role="status">{message}</p> : null}
 
-      <section className="card auth-card" aria-label="Linked sign-in methods">
-        <h2>Linked sign-in methods</h2>
-        <p>
-          Each method below opens this same Spiral identity. Linking is
-          explicit — signing in with a new provider never merges two
-          identities on its own.
-        </p>
+      <section className="card auth-card" aria-label={d.linkedTitle}>
+        <h2>{d.linkedTitle}</h2>
+        <p>{d.linkedText}</p>
         <ul className="auth-linked-list">
           {methods.map((method) => (
             <li key={method.provider}>
@@ -141,56 +146,44 @@ export default function AccountClient({
                   disabled={busy === `unlink:${method.provider}`}
                   onClick={() => void unlink(method.provider)}
                 >
-                  Unlink
+                  {d.unlinkBtn}
                 </button>
               ) : null}
             </li>
           ))}
         </ul>
         {!canUnlink ? (
-          <p className="auth-method-note">
-            This is your only sign-in method. Link another one below before
-            unlinking it — an identity with no way back in is locked out.
-          </p>
+          <p className="auth-method-note">{d.onlyMethodNote}</p>
         ) : null}
 
         <div className="btn-row auth-link-row">
           {!linkedProviders.has("wallet") ? (
-            <Link className="btn btn-outline" href="/verify?mode=link-wallet">Link a wallet</Link>
+            <Link className="btn btn-outline" href="/verify?mode=link-wallet">{d.linkWallet}</Link>
           ) : null}
           {!linkedProviders.has("google") && googleConfigured ? (
             <a className="btn btn-outline" href="/api/auth/oidc/google/start?next=/auth/account">
-              Link Google
+              {d.linkGoogle}
             </a>
           ) : null}
           {!linkedProviders.has("google") && !googleConfigured ? (
-            <button className="btn btn-outline" type="button" disabled title="Google sign-in is not configured yet">
-              Link Google — not configured
+            <button className="btn btn-outline" type="button" disabled title={d.linkGoogleDisabledTitle}>
+              {d.linkGoogleDisabled}
             </button>
           ) : null}
         </div>
         {!isIdentity ? (
-          <p className="auth-method-note">
-            You are signed in with your wallet only, so there is no Spiral
-            identity to link to yet. Linking Google here creates
-            one and binds your wallet to it.
-          </p>
+          <p className="auth-method-note">{d.walletOnlyNote}</p>
         ) : null}
       </section>
 
-      <section className="card auth-card" aria-label="Recovery codes">
-        <h2>Recovery codes</h2>
+      <section className="card auth-card" aria-label={d.recoveryTitle}>
+        <h2>{d.recoveryTitle}</h2>
         {isIdentity ? (
           <>
-            <p>
-              Ten single-use codes that sign you back in if you lose every
-              other method. Generating new ones invalidates the old unused
-              ones. Save them somewhere safe — we store only hashes, so they
-              can never be shown again.
-            </p>
+            <p>{d.recoveryText}</p>
             {codes ? (
               <div className="auth-codes">
-                <p><strong>Save these now — they will not be shown again.</strong></p>
+                <p><strong>{d.saveNow}</strong></p>
                 <ul>
                   {codes.map((code) => (
                     <li key={code}><code>{code}</code></li>
@@ -204,24 +197,18 @@ export default function AccountClient({
                 disabled={busy === "codes"}
                 onClick={() => void generateCodes()}
               >
-                {hasRecoveryCodes ? "Generate new recovery codes" : "Generate recovery codes"}
+                {hasRecoveryCodes ? d.generateNewBtn : d.generateBtn}
               </button>
             )}
           </>
         ) : (
-          <p>
-            Recovery codes belong to a Spiral identity. Link Google
-            above (or sign in with an identity) to set them up.
-          </p>
+          <p>{d.recoveryNoIdentity}</p>
         )}
       </section>
 
-      <section className="card auth-card" aria-label="Sign out">
-        <h2>Sign out</h2>
-        <p>
-          Signing out everywhere ends this identity&apos;s sessions on every
-          device and browser — including wallet sessions linked to it.
-        </p>
+      <section className="card auth-card" aria-label={d.signOutTitle}>
+        <h2>{d.signOutTitle}</h2>
+        <p>{d.signOutText}</p>
         <div className="btn-row">
           <button
             type="button"
@@ -229,7 +216,7 @@ export default function AccountClient({
             disabled={busy === "revoke-all"}
             onClick={() => void signOutEverywhere()}
           >
-            Sign out everywhere
+            {d.signOutEverywhere}
           </button>
           <button
             type="button"
@@ -237,7 +224,7 @@ export default function AccountClient({
             disabled={busy === "logout"}
             onClick={() => void signOut()}
           >
-            Sign out here
+            {d.signOutHere}
           </button>
         </div>
       </section>

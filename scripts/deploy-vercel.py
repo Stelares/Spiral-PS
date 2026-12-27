@@ -123,11 +123,24 @@ def main():
         else:
             uploaded += 1
             if not dry_run:
+                b64 = base64.b64encode(data).decode()
+                # A single CLI argument cannot exceed MAX_ARG_STRLEN
+                # (131072). A file whose base64 tops ~120 KB fails
+                # execve with E2BIG ("Argument list too long") — seen
+                # 2026-12-27 when the i18n dictionaries passed 112 KB
+                # each; they are split into lib/i18n/*-a..d.ts parts
+                # for exactly this reason. Fail fast with the file
+                # name instead of a bare OSError.
+                if len(b64) > 120_000:
+                    raise RuntimeError(
+                        f"{key} is {len(data)} bytes (base64 "
+                        f"{len(b64)}); split it into smaller files "
+                        f"before deploying")
                 vercel("upload_file", {
                     "teamId": TEAM_ID,
                     "xVercelDigest": sha,
                     "contentLength": len(data),
-                    "requestBody": base64.b64encode(data).decode(),
+                    "requestBody": b64,
                 })
         payload.append({"file": f"src/{rel.as_posix()}", "sha": sha, "size": len(data)})
     print(f"upload: {uploaded} changed, skip: {skipped} unchanged" + (" (dry run, nothing uploaded)" if dry_run else ""))

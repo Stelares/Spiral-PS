@@ -27,6 +27,7 @@ import {
 import { decryptField } from "@/lib/crypto";
 import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
 import { experimentalTrustV2Field, recordTrustShadow } from "@/lib/trust-shadow";
+import { isSolanaAddress } from "@/lib/adapters/solana";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,18 @@ const bodySchema = z.object({
    * or any seal. Default off.
    */
   experimentalTrustV2: z.boolean().optional(),
+  /**
+   * Optional Solana address for the SHADOW-ONLY Solana read
+   * (Phase 8). The address is used once for an Alchemy Solana
+   * shadow fetch inside the trust shadow and is never stored,
+   * never logged, and never changes `score`, `isVerified`, the
+   * pass, or the session. The aggregate observation (signature
+   * count, wallet age, what-if points at the suggested cap 18)
+   * lands in the shadow row and, when `experimentalTrustV2` is
+   * on, in the experimental response field. No Solana address
+   * means no Solana observation — the shadow row records that.
+   */
+  solanaAddress: z.string().refine(isSolanaAddress, "Invalid Solana address").optional(),
 });
 
 /**
@@ -63,7 +76,7 @@ export async function POST(request: Request) {
     const guard = await guardedRoute(request, { scope: "verify", limit: RATE_LIMIT_20_PER_MIN });
     if (guard) return guard;
     if (!isSessionConfigured()) return fail("Session not configured", 503, "NOT_CONFIGURED");
-    const { address, signature: rawSignature, method, experimentalTrustV2 } = bodySchema.parse(await readJson(request));
+    const { address, signature: rawSignature, method, experimentalTrustV2, solanaAddress } = bodySchema.parse(await readJson(request));
     if (!(await rateLimit(`verify-address:${address}`, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     const db = getDb();
     if (!db) return fail("Database not configured", 503, "DB_UNAVAILABLE");
@@ -125,6 +138,12 @@ export async function POST(request: Request) {
           // Alchemy history when a key is configured; without a
           // key nothing is fetched and nothing changes.
           historyAddress: address,
+          // Phase 8 Solana (shadow only): when the caller supplied
+          // a Solana address, the shadow reads it once through
+          // Alchemy Solana and records the aggregate observation
+          // (never the address, never a live point). Without an
+          // address there is no Solana observation.
+          solanaAddress,
         })
       : null;
     // Wallet age for the verification evidence row (option A leg).
