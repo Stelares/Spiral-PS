@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEFAULT_LOCALE, localizePath, type Dictionary, type Locale } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 import { APP_URL, DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
@@ -84,7 +83,6 @@ export default function Footer({
         <div className="footer-bottom">
           <span>{dict.footer.rights}</span>
           <span className="mono">{dict.footer.tag}</span>
-          <LanguageSwitcher locale={locale} variant="inline" />
         </div>
       </div>
     </footer>

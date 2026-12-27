@@ -5,7 +5,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { usePathname, useRouter } from "next/navigation";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEFAULT_LOCALE, type Dictionary, type Locale } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 
@@ -175,7 +174,6 @@ export default function Header({
               </Link>
             </>
           )}
-          <LanguageSwitcher locale={locale} />
         </nav>
       </div>
     </header>
