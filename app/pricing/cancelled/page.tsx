@@ -1,37 +1,45 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = {
-  ...pageMeta({
-    title: "Checkout cancelled",
-    description: "Your Spiral ID checkout was cancelled — nothing was charged.",
-    openGraph: false,
-    twitter: false,
-  }),
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  const d = dict.pricingCancelled;
+  return {
+    ...pageMeta({
+      title: d.metaTitle,
+      description: d.metaDescription,
+      openGraph: false,
+      twitter: false,
+      languages: hreflangAlternates("/pricing/cancelled"),
+    }),
+    robots: { index: false, follow: false },
+  };
+}
 
-export default function PricingCancelledPage() {
+export default async function PricingCancelledPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.pricingCancelled;
+
   return (
     <div className="wrap page signature-page pricing-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Checkout cancelled</span>
+        <span className="eyebrow">{d.eyebrow}</span>
         <h1>
-          No charge. <span className="accent">Nothing changed.</span>
+          {d.heroTitleA}<span className="accent">{d.heroTitleB}</span>
         </h1>
-        <p className="lead">
-          You left checkout before paying, so nothing was charged and your
-          plan did not change. Free still covers up to 100 verified members
-          a month.
-        </p>
+        <p className="lead">{d.lead}</p>
       </div>
       <div className="btn-row home-strip-ctas">
-        <Link className="btn btn-primary" href="/pricing">
-          Back to Pricing
+        <Link className="btn btn-primary" href={loc("/pricing")}>
+          {d.backPricing}
         </Link>
-        <Link className="btn btn-outline" href="/discord">
-          Add the Bot
+        <Link className="btn btn-outline" href={loc("/discord")}>
+          {d.addBot}
         </Link>
       </div>
     </div>

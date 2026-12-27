@@ -72,7 +72,16 @@ export default function AccountClient({
         return;
       }
       setMethods(methods.filter((method) => method.provider !== provider));
-      setMessage(`${providerLabel(provider)}${d.unlinkedSuffix}`);
+      // The unlink confirmation appends a gendered suffix to the
+      // provider label. Feminine labels: wallet ("Carteira" /
+      // "Cartera") and passkey ("Chave de acesso" / "Clave de acceso").
+      // Masculine: google ("o/el Google") and recovery ("Código de
+      // recuperação" / "Código de recuperación"). English is
+      // unaffected (both suffixes are " unlinked.").
+      const feminine = provider === "wallet" || provider === "passkey";
+      setMessage(
+        `${providerLabel(provider)}${feminine ? d.unlinkedSuffixF : d.unlinkedSuffixM}`,
+      );
     } finally {
       setBusy(null);
     }

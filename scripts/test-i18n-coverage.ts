@@ -78,6 +78,13 @@ const ALLOW_SAME = new Set([
   "Spiral Connect",
   "Spiral ID?",
   "Cookies",
+  // Dashboard short labels / technical terms kept as-is in pt-BR/es
+  // (the docs keep "commitment" and "passkey" untranslated too).
+  "Devs",
+  "Passkey",
+  "Commitment",
+  // Seal name with its sentence period (dashboard heading).
+  "Basic Verified.",
 ]);
 
 // Fragments that are intentionally empty in a locale because the

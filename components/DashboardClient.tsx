@@ -7,8 +7,8 @@ import { useRouter } from "next/navigation";
 import ScoreRing from "./ScoreRing";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
-import { formatDateShort } from "@/lib/date";
-import { missingRequirementLabels, SEAL_STATE_LABELS } from "@/lib/seal-copy";
+import { formatDateShortForLocale } from "@/lib/date";
+import type { Dictionary, Locale } from "@/lib/i18n";
 import type { SessionVerificationState } from "@/lib/verification";
 import {
   ZK_SECRET_STORAGE_KEY,
@@ -74,15 +74,18 @@ const SITE = "https://www.spiralid.com";
 const HANDLE_RE = /^[a-z0-9_]{3,24}$/;
 const SESSION_DAYS = 30;
 
-const SECTIONS = [
-  { id: "overview", label: "Overview", short: "Overview", hint: "Seal & score" },
-  { id: "spiral-pass", label: "Spiral Pass", short: "Pass", hint: "Share your proof" },
-  { id: "score", label: "Score", short: "Score", hint: "Signals & caps" },
-  { id: "developers", label: "Developers", short: "Devs", hint: "API & credential" },
-  { id: "security", label: "Security", short: "Security", hint: "Session & access" },
-] as const;
+type SectionId = "overview" | "spiral-pass" | "score" | "developers" | "security";
 
-type SectionId = (typeof SECTIONS)[number]["id"];
+// Fill "{name}" placeholders in a dictionary template. Templates keep
+// word order per language; the values are numbers, dates or
+// identifiers — never user-visible copy — so they stay out of the
+// dictionary.
+function fill(template: string, values: Record<string, string | number>): string {
+  return Object.entries(values).reduce(
+    (out, [key, value]) => out.split(`{${key}}`).join(String(value)),
+    template,
+  );
+}
 
 function SectionIcon({ id }: { id: SectionId }) {
   const common = {
@@ -110,30 +113,9 @@ function SectionIcon({ id }: { id: SectionId }) {
   }
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const json = await response.json().catch(() => null);
-  if (!response.ok || !json?.success) {
-    throw new Error(json?.error?.message || "Action failed. Try again.");
-  }
-  return json.data as T;
-}
-
 // Long identifiers stay discreet in the UI: start…end, copy for the full value.
 function maskPassId(id: string): string {
   return id.length > 20 ? `${id.slice(0, 13)}…${id.slice(-6)}` : id;
-}
-
-function formatDate(value: string | number | null | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return formatDateShort(date);
 }
 
 /**
@@ -142,10 +124,10 @@ function formatDate(value: string | number | null | undefined): string | null {
  * and the sidebar is replaced by the bottom tab bar — app chrome, not a
  * squeezed sidebar. Desktop never sees this (display:none above 960px).
  */
-function DashMobileTop({ children }: { children?: ReactNode }) {
+function DashMobileTop({ children, homeAria }: { children?: ReactNode; homeAria: string }) {
   return (
     <div className="dash-mobile-top">
-      <Link className="dash-mobile-brand" href="/" aria-label="Spiral ID — home">
+      <Link className="dash-mobile-brand" href="/" aria-label={homeAria}>
         <Image src="/favicon.png" alt="" width={30} height={30} priority />
         <strong>Spiral ID</strong>
       </Link>
@@ -154,7 +136,8 @@ function DashMobileTop({ children }: { children?: ReactNode }) {
   );
 }
 
-export default function DashboardClient() {
+export default function DashboardClient({ dict, locale }: { dict: Dictionary; locale: Locale }) {
+  const d = dict.dashboard;
   const router = useRouter();
   const [address, setAddress] = useState<string | null | undefined>(undefined);
   const [sessionCreatedAt, setSessionCreatedAt] = useState<number | null>(null);
@@ -198,6 +181,37 @@ export default function DashboardClient() {
   const [qrFor, setQrFor] = useState<{ url: string; data: string } | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const SECTIONS: { id: SectionId; label: string; short: string; hint: string }[] = [
+    { id: "overview", label: d.sections.overview.label, short: d.sections.overview.short, hint: d.sections.overview.hint },
+    { id: "spiral-pass", label: d.sections.spiralPass.label, short: d.sections.spiralPass.short, hint: d.sections.spiralPass.hint },
+    { id: "score", label: d.sections.score.label, short: d.sections.score.short, hint: d.sections.score.hint },
+    { id: "developers", label: d.sections.developers.label, short: d.sections.developers.short, hint: d.sections.developers.hint },
+    { id: "security", label: d.sections.security.label, short: d.sections.security.short, hint: d.sections.security.hint },
+  ];
+
+  // Short dates in the visitor's locale (en-US output is identical to
+  // the old formatDateShort for English).
+  const formatDate = (value: string | number | null | undefined): string | null => {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return formatDateShortForLocale(date, locale);
+  };
+
+  async function apiPost<T>(path: string, body: unknown): Promise<T> {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const json = await response.json().catch(() => null);
+    if (!response.ok || !json?.success) {
+      throw new Error(json?.error?.message || d.actionFailed);
+    }
+    return json.data as T;
+  }
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -248,6 +262,9 @@ export default function DashboardClient() {
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
+    // SECTIONS labels come from the dict prop (stable per render);
+    // the ids they carry never change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selectSection = useCallback((id: SectionId) => {
@@ -319,11 +336,11 @@ export default function DashboardClient() {
     try {
       await navigator.clipboard.writeText(id);
       setCopied("pass-id");
-      setNotice("Pass ID copied.");
+      setNotice(d.passIdCopied);
       if (copyTimer.current) clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setCopied(null), 2000);
     } catch {
-      setError("Could not copy the Pass ID. Try again.");
+      setError(d.passIdCopyFailed);
     }
   }
 
@@ -351,7 +368,7 @@ export default function DashboardClient() {
       setHandle(updated.handle ?? "");
       setNotice(done);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed. Try again.");
+      setError(err instanceof Error ? err.message : d.actionFailed);
     } finally {
       setBusy(null);
     }
@@ -398,12 +415,12 @@ export default function DashboardClient() {
       // into the browser bundle (~144 KB dead code — proven by the
       // 2026-12-20 build). Documented mirror; server components use
       // scoreToPct directly.
-      setNotice(`Score updated: ${Math.round(result.score * 100)} / 100.`);
+      setNotice(fill(d.scoreUpdated, { n: Math.round(result.score * 100) }));
       // The seal may have changed with the score — refresh the
       // verification state from the server.
       void load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not recheck your score. Try again.");
+      setError(err instanceof Error ? err.message : d.recheckFailed);
     } finally {
       setBusy(null);
     }
@@ -420,9 +437,9 @@ export default function DashboardClient() {
       setNewKey(created.key);
       setApiKeys((current) => [created.apiKey, ...(current ?? [])]);
       setKeyName("");
-      setNotice("API key created. Copy it now — it won't be shown again.");
+      setNotice(d.apiKeyCreated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the API key.");
+      setError(err instanceof Error ? err.message : d.apiKeyCreateFailed);
     } finally {
       setBusy(null);
     }
@@ -439,9 +456,9 @@ export default function DashboardClient() {
           key.id === id ? { ...key, revokedAt: new Date().toISOString() } : key,
         ),
       );
-      setNotice("API key revoked. It stops working immediately.");
+      setNotice(d.apiKeyRevoked);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not revoke the API key.");
+      setError(err instanceof Error ? err.message : d.apiKeyRevokeFailed);
     } finally {
       setBusy(null);
     }
@@ -458,9 +475,9 @@ export default function DashboardClient() {
         audience ? { audience } : {},
       );
       setCredential(issued.credential);
-      setNotice("Signed credential issued. It reveals no wallet and no exact score.");
+      setNotice(d.credentialIssued);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not issue the credential.");
+      setError(err instanceof Error ? err.message : d.credentialFailed);
     } finally {
       setBusy(null);
     }
@@ -480,9 +497,9 @@ export default function DashboardClient() {
         audience ? { audience } : {},
       );
       setBasicCredential(issued.credential);
-      setNotice("Basic Verified credential issued. It proves only that your account passed the human check — never the Verified Human seal.");
+      setNotice(d.basicCredentialIssued);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not issue the Basic Verified credential.");
+      setError(err instanceof Error ? err.message : d.basicCredentialFailed);
     } finally {
       setBusy(null);
     }
@@ -494,7 +511,7 @@ export default function DashboardClient() {
   async function createZkCommitment() {
     if (!pass) return;
     if (!verifiedHuman) {
-      setError("Zero-knowledge proofs need the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.");
+      setError(d.zkNeedsSeal);
       return;
     }
     const band = scoreBandIndex(Number(pass.score));
@@ -520,9 +537,9 @@ export default function DashboardClient() {
       // The user proves next: warm the 2.2 MB artifacts + snarkjs in
       // the background now, so the prove click is a cache hit.
       void preloadZkArtifacts();
-      setNotice("ZK commitment registered for 30 days. Save your secret — losing it means this commitment can't be used.");
+      setNotice(d.zkCommitmentRegistered);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not register the ZK commitment.");
+      setError(err instanceof Error ? err.message : d.zkCommitmentFailed);
     } finally {
       setBusy(null);
     }
@@ -535,7 +552,7 @@ export default function DashboardClient() {
     if (!pass || !zkSecret || !zkCommitment) return;
     const audience = zkAudience.trim();
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(audience)) {
-      setError("Audience must be 1–64 characters: letters, numbers, dot, dash or underscore.");
+      setError(d.zkAudienceInvalid);
       return;
     }
     setBusy("zk");
@@ -549,9 +566,9 @@ export default function DashboardClient() {
         { proof, publicSignals, audience },
       );
       setZkVerified(result.verifiedHuman);
-      setNotice("Zero-knowledge proof verified — no wallet or exact score was revealed.");
+      setNotice(d.zkProofVerified);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the ZK proof.");
+      setError(err instanceof Error ? err.message : d.zkProofFailed);
     } finally {
       setBusy(null);
     }
@@ -566,11 +583,11 @@ export default function DashboardClient() {
   if (address === undefined) {
     return (
       <>
-        <DashMobileTop>
+        <DashMobileTop homeAria={dict.header.homeAria}>
           <span className="skeleton dash-mobile-skeleton" aria-hidden="true" />
         </DashMobileTop>
         <div className="dash-shell" aria-live="polite">
-          <h1 className="sr-only">Dashboard</h1>
+          <h1 className="sr-only">{dict.common.dashboard}</h1>
           <div className="skeleton dash-skeleton-side" />
           <div>
             <div className="skeleton dash-skeleton-head" />
@@ -585,18 +602,18 @@ export default function DashboardClient() {
   if (loadError && !address) {
     return (
       <>
-        <DashMobileTop />
+        <DashMobileTop homeAria={dict.header.homeAria} />
         <div className="card empty-state dash-empty dash-empty-premium">
-        <span className="eyebrow">Dashboard</span>
+        <span className="eyebrow">{dict.common.dashboard}</span>
         <Image src="/logo.png" alt="" width={84} height={125} priority />
-        <h1 className="dash-empty-title">Couldn&apos;t load your dashboard</h1>
-        <p>Check your connection and try again.</p>
+        <h1 className="dash-empty-title">{d.loadErrorTitle}</h1>
+        <p>{d.loadErrorText}</p>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={load}>
-            Try Again
+            {d.tryAgain}
           </button>
           <Link className="btn btn-outline" href={verifyHref}>
-            Get Verified
+            {dict.common.getVerified}
           </Link>
         </div>
         </div>
@@ -616,10 +633,20 @@ export default function DashboardClient() {
   // alone. Falls back to the legacy wallet seal only when the state
   // failed to load (verification null).
   const verifiedHuman = verification?.verifiedHuman ?? pass?.isVerified ?? false;
-  const missingLabels = missingRequirementLabels(verification?.missing);
-  // Local Math.round on purpose: scoreToPct lives in lib/score.ts, and
-  // importing that module from a client component pulls viem into the
-  // browser bundle (~144 KB dead code — proven by the 2026-12-20
+  const missingLabels = (verification?.missing ?? []).map((m) =>
+    m === "wallet"
+      ? d.missing.wallet
+      : m === "score"
+        ? d.missing.score
+        : m === "human-check"
+          ? d.missing.humanCheck
+          : m === "wallet-age"
+            ? d.missing.walletAge
+            : m,
+  );
+  // Local Math.round on purpose: scoreToPct lives in lib/score.ts,
+  // and importing that module from a client component pulls viem into
+  // the browser bundle (~144 KB dead code — proven by the 2026-12-20
   // build; tree-shaking does not drop it). Documented mirror, same as
   // lib/zk-prove.ts. Server components use scoreToPct directly.
   const scorePct = pass ? Math.round(pass.score * 100) : 0;
@@ -634,11 +661,28 @@ export default function DashboardClient() {
   const sessionExpires = sessionCreatedAt
     ? formatDate(sessionCreatedAt + SESSION_DAYS * 24 * 60 * 60 * 1000)
     : null;
+  const humanCheckExpires = verification?.humanCheckExpiresAt
+    ? formatDate(verification.humanCheckExpiresAt)
+    : null;
+  const grandfatheredUntil = verification?.grandfatheredUntil
+    ? formatDate(verification.grandfatheredUntil)
+    : null;
   const apiId = pass ? (pass.handle ?? pass.id) : null;
   const apiExample = apiId ? `curl ${SITE}/api/verify/${apiId}` : "";
   const badgeSnippet = pass
     ? `<a href="${shareUrl}"><img src="${SITE}${pass.shortCode ? `/p/${pass.shortCode}` : `/pass/${pass.id}`}/badge" alt="Verified Human — Spiral Pass" height="28"></a>`
     : "";
+
+  const methodLabel = (m: string) =>
+    m === "wallet"
+      ? d.methodWallet
+      : m === "google"
+        ? d.methodGoogle
+        : m === "passkey"
+          ? d.methodPasskey
+          : m === "recovery"
+            ? d.methodRecovery
+            : m;
 
   // Notification items are derived from the real, current account state
   // only — no history, no invented events. Ids change when the state
@@ -650,22 +694,22 @@ export default function DashboardClient() {
     if (verification?.state === "human-check-passed") {
       notifications.push({
         id: "basic-verified",
-        title: "Basic Verified",
-        body: "Your account passed the human check. Issue a signed Basic Verified credential here, or link a wallet toward the Verified Human seal.",
+        title: dict.common.basicVerified,
+        body: d.notifications.basicVerifiedBody,
         section: "overview",
       });
     } else if (verification?.state === "wallet-linked") {
       notifications.push({
         id: "no-pass",
-        title: "Create your Spiral Pass",
-        body: "Your wallet is linked — verify once to create your pass.",
+        title: d.notifications.createPassTitle,
+        body: d.notifications.createPassBody,
         href: verifyHref,
       });
     } else {
       notifications.push({
         id: "verify-choice",
-        title: "Choose how to verify",
-        body: "A human check needs no wallet; linking a wallet adds on-chain evidence.",
+        title: d.notifications.verifyChoiceTitle,
+        body: d.notifications.verifyChoiceBody,
         href: verifyHref,
       });
     }
@@ -673,38 +717,46 @@ export default function DashboardClient() {
     if (verifiedHuman) {
       notifications.push({
         id: `seal-active-${scorePct}`,
-        title: "Verified Human seal is active",
-        body: `Score ${scorePct} / 100. Share your Spiral Pass anywhere.`,
+        title: d.notifications.sealActiveTitle,
+        body: fill(d.notifications.sealActiveBody, { n: scorePct }),
         section: "overview",
       });
     } else if (pass.isVerified) {
       notifications.push({
         id: `seal-missing-${verification?.missing.join("-") ?? "check"}`,
-        title: "Human check needed for your seal",
-        body: `Score ${scorePct} / 100 — the seal also needs ${missingLabels.join(" and ") || "a fresh human check"}.`,
+        title: d.notifications.humanCheckNeededTitle,
+        body: fill(d.notifications.humanCheckNeededBody, {
+          n: scorePct,
+          missing: missingLabels.join(d.joinAnd) || d.missing.humanCheck,
+        }),
         section: "overview",
       });
     } else {
       notifications.push({
         id: `seal-missing-${pointsMissing}`,
-        title: `${pointsMissing} point${pointsMissing === 1 ? "" : "s"} to your seal`,
-        body: `Score ${scorePct} / 100 — the seal starts at 50. Mainnet activity counts most.`,
+        title: fill(
+          pointsMissing === 1 ? d.notifications.pointsToSealOne : d.notifications.pointsToSealOther,
+          { n: pointsMissing },
+        ),
+        body: fill(d.notifications.pointsToSealBody, { n: scorePct }),
         section: "score",
       });
     }
     if (verification?.grandfathered) {
       notifications.push({
         id: `seal-grandfathered-${verification.grandfatheredUntil ?? "soon"}`,
-        title: "Seal from on-chain activity",
-        body: `At your next revalidation${verification.grandfatheredUntil ? ` (${formatDate(verification.grandfatheredUntil)})` : ""}, a fresh human check is required to keep the Verified Human seal.`,
+        title: d.notifications.grandfatheredTitle,
+        body: grandfatheredUntil
+          ? fill(d.notifications.grandfatheredBodyWithDate, { date: grandfatheredUntil })
+          : d.notifications.grandfatheredBody,
         section: "overview",
       });
     }
     if (pass.scoreComplete === false) {
       notifications.push({
         id: "score-partial",
-        title: "Some networks couldn't be read",
-        body: "Your stored score is protected. Recheck in a moment.",
+        title: d.notifications.scorePartialTitle,
+        body: d.notifications.scorePartialBody,
         section: "score",
         tone: "muted",
       });
@@ -712,22 +764,22 @@ export default function DashboardClient() {
     if (!pass.isPublic) {
       notifications.push({
         id: "pass-private",
-        title: "Your pass is private",
-        body: "Only you can see it. Make it public to share your link.",
+        title: d.notifications.passPrivateTitle,
+        body: d.notifications.passPrivateBody,
         section: "spiral-pass",
       });
     } else if (!pass.handle) {
       notifications.push({
         id: "pass-no-handle",
-        title: "Claim your @handle",
-        body: "Your pass is public. A handle makes your link spiralid.com/@you.",
+        title: d.notifications.passNoHandleTitle,
+        body: d.notifications.passNoHandleBody,
         section: "spiral-pass",
       });
     } else {
       notifications.push({
         id: "pass-live",
-        title: "Your pass is live",
-        body: `spiralid.com/@${pass.handle} — copy and share it anywhere.`,
+        title: d.notifications.passLiveTitle,
+        body: fill(d.notifications.passLiveBody, { handle: pass.handle }),
         section: "spiral-pass",
         tone: "muted",
       });
@@ -737,8 +789,11 @@ export default function DashboardClient() {
   if (activeKeys > 0) {
     notifications.push({
       id: `api-keys-active-${activeKeys}`,
-      title: `${activeKeys} API key${activeKeys === 1 ? "" : "s"} active`,
-      body: "Communities can verify with your key. Revoke anytime.",
+      title: fill(
+        activeKeys === 1 ? d.notifications.apiKeysActiveOne : d.notifications.apiKeysActiveOther,
+        { n: activeKeys },
+      ),
+      body: d.notifications.apiKeysActiveBody,
       section: "developers",
       tone: "muted",
     });
@@ -749,8 +804,10 @@ export default function DashboardClient() {
   if (sessionExpiresMs && nowMs !== null && sessionExpiresMs - nowMs < 48 * 60 * 60 * 1000) {
     notifications.push({
       id: `session-expiring-${sessionExpires ?? "soon"}`,
-      title: "Session expires soon",
-      body: `This sign-in ends ${sessionExpires ?? "soon"}. Sign again to stay in.`,
+      title: d.notifications.sessionExpiringTitle,
+      body: fill(d.notifications.sessionExpiringBody, {
+        date: sessionExpires ?? d.notifications.soon,
+      }),
       section: "security",
     });
   }
@@ -760,22 +817,21 @@ export default function DashboardClient() {
   };
 
   const steps = pass
-    ? [
-        { label: "Choose your handle", done: Boolean(pass.handle) },
-        { label: "Make your pass public", done: pass.isPublic },
-        { label: "Copy and share your link", done: false },
-      ]
+    ? d.passPanel.steps.map((label, i) => ({
+        label,
+        done: i === 0 ? Boolean(pass.handle) : i === 1 ? pass.isPublic : false,
+      }))
     : [];
   const activeStep = steps.findIndex((step) => !step.done);
 
   return (
     <>
-      <DashMobileTop>
-        <NotificationsBell items={notifications} onNavigate={goToSection} />
+      <DashMobileTop homeAria={dict.header.homeAria}>
+        <NotificationsBell items={notifications} onNavigate={goToSection} labels={d.bell} />
         {pass ? (
           <span
             className={`dash-mobile-score${verifiedHuman ? " verified" : ""}`}
-            aria-label={verifiedHuman ? `Verified Human, score ${scorePct} of 100` : `Score ${scorePct} of 100, not verified yet`}
+            aria-label={verifiedHuman ? fill(d.mobileScoreVerified, { n: scorePct }) : fill(d.mobileScoreUnverified, { n: scorePct })}
           >
             {verifiedHuman ? "✓ " : ""}{scorePct}<span className="dash-mobile-score-max">/100</span>
           </span>
@@ -790,7 +846,7 @@ export default function DashboardClient() {
           onClick={signOut}
         >
           {busy === "logout" ? <span className="spinner" aria-hidden="true" /> : null}
-          Sign Out
+          {dict.common.signOut}
         </button>
       </DashMobileTop>
       <div className="dash-shell">
@@ -799,10 +855,10 @@ export default function DashboardClient() {
           <Image src="/favicon.png" alt="" width={30} height={30} />
           <div>
             <strong>Spiral ID</strong>
-            <span>Dashboard</span>
+            <span>{dict.common.dashboard}</span>
           </div>
         </div>
-        <nav className="dash-side-nav" aria-label="Dashboard sections">
+        <nav className="dash-side-nav" aria-label={d.navAria}>
           {SECTIONS.map((section) => (
             <a
               key={section.id}
@@ -823,7 +879,7 @@ export default function DashboardClient() {
           {pass ? (
             <div className="dash-side-status">
               <span className={`state-pill${verifiedHuman ? " verified" : ""}`}>
-                {verifiedHuman ? `✓ ${SEAL_STATE_LABELS.verifiedHuman}` : SEAL_STATE_LABELS.notVerified}
+                {verifiedHuman ? `✓ ${d.sealStates.verifiedHuman}` : d.sealStates.notVerified}
               </span>
               <span className="mono">{scorePct} / 100</span>
             </div>
@@ -831,14 +887,14 @@ export default function DashboardClient() {
             <div className="dash-side-status">
               <span className="state-pill">
                 {verification.state === "account"
-                  ? SEAL_STATE_LABELS.accountVerified
+                  ? d.sealStates.accountVerified
                   : verification.state === "human-check-passed"
-                    ? SEAL_STATE_LABELS.basicVerified
+                    ? d.sealStates.basicVerified
                     : verification.state === "wallet-linked"
-                      ? SEAL_STATE_LABELS.walletLinked
+                      ? d.sealStates.walletLinked
                       : verification.state === "community-verified"
-                        ? SEAL_STATE_LABELS.communityVerified
-                        : SEAL_STATE_LABELS.verifiedHuman}
+                        ? d.sealStates.communityVerified
+                        : d.sealStates.verifiedHuman}
               </span>
             </div>
           ) : null}
@@ -852,7 +908,7 @@ export default function DashboardClient() {
             onClick={signOut}
           >
             {busy === "logout" ? <span className="spinner" aria-hidden="true" /> : null}
-            Sign Out
+            {dict.common.signOut}
           </button>
         </div>
       </aside>
@@ -860,32 +916,32 @@ export default function DashboardClient() {
       <div className="dash-main">
         <div className="dash-head dash-head-compact">
           <div>
-            <span className="eyebrow dash-eyebrow">Spiral ID — Dashboard</span>
+            <span className="eyebrow dash-eyebrow">{d.eyebrow}</span>
             <h1>
               {pass
                 ? verifiedHuman
-                  ? "Welcome back, human."
-                  : "Almost there."
+                  ? d.welcomeBack
+                  : d.almostThere
                 : verification?.state === "human-check-passed"
-                  ? "Basic Verified."
+                  ? d.basicVerifiedHeading
                   : verification?.state === "wallet-linked"
-                    ? "Almost there."
-                    : "Choose how to verify."}
+                    ? d.almostThere
+                    : d.chooseHow}
             </h1>
             <p className="dash-sub">
               {pass
                 ? verifiedHuman
-                  ? "Your seal is active. Manage your pass, score and sharing below."
-                  : "Your pass exists — now earn the Verified Human seal."
+                  ? d.subSealActive
+                  : d.subPassExists
                 : verification?.state === "human-check-passed"
-                  ? "Your account passed the human check. Issue a Basic Verified credential below, or link a wallet toward the Verified Human seal."
+                  ? d.subBasicVerified
                   : verification?.state === "wallet-linked"
-                    ? "Your wallet is linked — verify once to create your Spiral Pass."
-                    : "You're signed in. Pick a verification path — no wallet needed."}
+                    ? d.subWalletLinked
+                    : d.subSignedIn}
             </p>
           </div>
           <span className="dash-head-bell">
-            <NotificationsBell items={notifications} onNavigate={goToSection} />
+            <NotificationsBell items={notifications} onNavigate={goToSection} labels={d.bell} />
           </span>
         </div>
 
@@ -902,55 +958,51 @@ export default function DashboardClient() {
           <Image src="/logo.png" alt="" width={84} height={125} />
           {verification?.state === "human-check-passed" ? (
             <>
-              <h2 className="dash-empty-title">Basic Verified</h2>
+              <h2 className="dash-empty-title">{dict.common.basicVerified}</h2>
               <p>
-                Your signed-in account passed the human check
-                {verification.humanCheckExpiresAt
-                  ? ` — valid until ${formatDate(verification.humanCheckExpiresAt)}`
-                  : ""}. That is what Basic Verified means: an authenticated
-                account plus a passed antibot check. It is not the Verified
-                Human seal and never implies a unique identity — the seal
-                needs a wallet, 50+ points, and a wallet active 90+ days.
+                {d.noPass.basicIntroA}
+                {humanCheckExpires
+                  ? fill(d.noPass.basicIntroValidUntil, { date: humanCheckExpires })
+                  : ""}
+                {d.noPass.basicIntroB}
               </p>
               <div className="dash-row dash-keys" style={{ textAlign: "left", width: "100%", maxWidth: 440 }}>
-                <h3>Signed Basic Verified credential</h3>
+                <h3>{d.noPass.basicCredTitle}</h3>
                 <p className="dash-row-note">
-                  Prove the basic level to one community without revealing
-                  anything else. The community verifies the signature
-                  offline. It dies when your human check expires.
+                  {d.noPass.basicCredText}
                 </p>
                 {basicCredential ? (
                   <div className="dash-new-key" role="alert">
                     <p>
-                      <strong>Your Basic Verified credential</strong> — share
-                      it with that community only.
+                      <strong>{d.noPass.basicCredIssuedTitle}</strong>
+                      {d.noPass.basicCredIssuedNote}
                     </p>
                     <code className="dash-new-key-value">{basicCredential}</code>
                     <div className="dash-row-actions">
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => copyText(basicCredential, "basic-credential", "Basic Verified credential copied.")}
+                        onClick={() => copyText(basicCredential, "basic-credential", d.basicCredentialCopied)}
                       >
-                        {copied === "basic-credential" ? "Copied ✓" : "Copy Credential"}
+                        {copied === "basic-credential" ? d.copied : d.copyCredential}
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
                         onClick={() => setBasicCredential(null)}
                       >
-                        Done
+                        {d.done}
                       </button>
                     </div>
                   </div>
                 ) : null}
-                <label htmlFor="basic-credential-audience">Audience</label>
+                <label htmlFor="basic-credential-audience">{d.noPass.audienceLabel}</label>
                 <div className="dash-handle-controls dash-key-create">
                   <input
                     id="basic-credential-audience"
                     value={basicCredentialAudience}
                     onChange={(e) => setBasicCredentialAudience(e.target.value)}
-                    placeholder="Audience — e.g. my-discord"
+                    placeholder={d.noPass.audiencePlaceholder}
                     maxLength={64}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") issueBasicCredential();
@@ -963,51 +1015,47 @@ export default function DashboardClient() {
                     onClick={issueBasicCredential}
                   >
                     {busy === "basic-credential" ? <span className="spinner" aria-hidden="true" /> : null}
-                    Issue Credential
+                    {d.issueCredential}
                   </button>
                 </div>
               </div>
               <div className="btn-row">
                 <Link className="btn btn-outline" href={`${verifyHref.includes("?") ? `${verifyHref}&mode=link-wallet` : "/verify?mode=link-wallet"}`}>
-                  Link a Wallet (optional)
+                  {d.noPass.linkWalletOptional}
                 </Link>
               </div>
               <p className="dash-row-note">
-                Linking a wallet is optional — it adds on-chain evidence
-                toward the Verified Human seal.
+                {d.noPass.linkWalletNote}
               </p>
             </>
           ) : verification?.state === "wallet-linked" ? (
             <>
-              <h2 className="dash-empty-title">Your wallet is linked</h2>
-              <p>Verify once to create your Spiral Pass and compute your score.</p>
+              <h2 className="dash-empty-title">{d.noPass.walletLinkedTitle}</h2>
+              <p>{d.noPass.walletLinkedText}</p>
               <div className="btn-row">
                 <Link className="btn btn-primary" href={verifyHref}>
-                  Get Verified
+                  {dict.common.getVerified}
                 </Link>
               </div>
             </>
           ) : (
             <>
               <p>
-                You&apos;re signed in. A human check takes a minute and needs
-                no wallet; linking a wallet adds your on-chain history as
-                evidence; Discord works without a wallet too.
+                {d.noPass.signedInText}
               </p>
               <div className="btn-row">
                 <Link className="btn btn-primary" href={verifyHref}>
-                  Take the Human Check
+                  {d.noPass.takeHumanCheck}
                 </Link>
                 <Link className="btn btn-outline" href={`${verifyHref.includes("?") ? `${verifyHref}&mode=link-wallet` : "/verify?mode=link-wallet"}`}>
-                  Link a Wallet
+                  {d.noPass.linkWallet}
                 </Link>
                 <Link className="btn btn-outline" href="/discord">
-                  Verify with Discord
+                  {dict.verify.discordTitle}
                 </Link>
               </div>
               <p className="dash-row-note">
-                Passing the human check is one piece of evidence. It does not
-                by itself prove you are human.
+                {d.noPass.humanCheckNote}
               </p>
             </>
           )}
@@ -1020,116 +1068,93 @@ export default function DashboardClient() {
             looked dead. */}
         <section id="spiral-pass" hidden={activeSection !== "spiral-pass"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="spiral-pass-title">
           <div className="dash-card-head">
-            <div><span className="eyebrow dash-panel-eyebrow">01 — Your proof</span><h2 id="spiral-pass-title">Spiral Pass</h2></div>
-            <span className="badge">No pass yet</span>
+            <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.pass}</span><h2 id="spiral-pass-title">{d.passTitle}</h2></div>
+            <span className="badge">{d.noPass.noPassYet}</span>
           </div>
           <p className="dash-row-note dash-breakdown-intro">
-            Your Spiral Pass is created when you verify — it holds your seal
-            and score, and you choose a handle and whether it is public.
-            Until then there is nothing to share.
+            {d.noPass.passPanelText}
           </p>
           <div className="btn-row">
             <Link className="btn btn-primary" href={verifyHref}>
-              Take the Human Check
+              {d.noPass.takeHumanCheck}
             </Link>
             <Link className="btn btn-outline" href={`${verifyHref.includes("?") ? `${verifyHref}&mode=link-wallet` : "/verify?mode=link-wallet"}`}>
-              Link a Wallet
+              {d.noPass.linkWallet}
             </Link>
           </div>
         </section>
 
         <section id="score" hidden={activeSection !== "score"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="score-title">
           <div className="dash-card-head">
-            <div><span className="eyebrow dash-panel-eyebrow">02 — The mechanism</span><h2 id="score-title">Score breakdown</h2></div>
-            <span className="badge">No score yet</span>
+            <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.score}</span><h2 id="score-title">{d.scoreTitle}</h2></div>
+            <span className="badge">{d.noPass.noScoreYet}</span>
           </div>
           <p className="dash-row-note dash-breakdown-intro">
-            The score is computed on the server from real on-chain activity
-            once you link a wallet. Caps per network stop farming; testnet
-            is worth little. The score is one part of the Verified Human
-            seal — it also needs a fresh human check and a wallet active
-            90+ days.
+            {d.noPass.scorePanelText}
           </p>
           <dl className="pass-facts dash-facts">
             <div>
-              <dt>Seal threshold</dt>
-              <dd>50 / 100 points + human check + 90-day wallet</dd>
+              <dt>{d.noPass.sealThreshold}</dt>
+              <dd>{d.noPass.sealThresholdValue}</dd>
             </div>
             <div>
-              <dt>Still needed</dt>
-              <dd>A linked wallet — start on the Verify page.</dd>
+              <dt>{d.noPass.stillNeeded}</dt>
+              <dd>{d.noPass.stillNeededWallet}</dd>
             </div>
           </dl>
           <div className="btn-row">
             <Link className="btn btn-primary" href={`${verifyHref.includes("?") ? `${verifyHref}&mode=link-wallet` : "/verify?mode=link-wallet"}`}>
-              Link a Wallet
+              {d.noPass.linkWallet}
             </Link>
             <Link className="btn btn-outline" href={verifyHref}>
-              Take the Human Check
+              {d.noPass.takeHumanCheck}
             </Link>
           </div>
         </section>
 
         <section id="developers" hidden={activeSection !== "developers"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="developers-title">
           <div className="dash-card-head">
-            <div><span className="eyebrow dash-panel-eyebrow">03 — For communities</span><h2 id="developers-title">For developers</h2></div>
-            <Link className="dash-card-link" href={DOCS_URL}>Docs →</Link>
+            <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.developers}</span><h2 id="developers-title">{d.devTitle}</h2></div>
+            <Link className="dash-card-link" href={DOCS_URL}>{d.docsLink}</Link>
           </div>
           <p className="dash-row-note dash-breakdown-intro">
-            API keys and the signed seal credential need a Spiral Pass —
-            they prove things about a pass, and there is no pass here yet.
-            If you passed the human check, issue a Basic Verified
-            credential from Overview instead: it proves only that your
-            account passed the check, to one community.
+            {d.noPass.devPanelText}
           </p>
           <div className="btn-row">
             <Link className="btn btn-primary" href={verifyHref}>
-              Verify to Create Your Pass
+              {d.noPass.verifyToCreate}
             </Link>
             <Link className="btn btn-ghost btn-sm" href="/trust">
-              How it works
+              {dict.support.howTitle}
             </Link>
           </div>
         </section>
 
         <section id="security" hidden={activeSection !== "security"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="security-title">
           <div className="dash-card-head">
-            <div><span className="eyebrow dash-panel-eyebrow">04 — No password to leak</span><h2 id="security-title">Security</h2></div>
-            <Link className="dash-card-link" href="/trust">Trust →</Link>
+            <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.security}</span><h2 id="security-title">{d.securityTitle}</h2></div>
+            <Link className="dash-card-link" href="/trust">{d.trustLink}</Link>
           </div>
           <dl className="pass-facts dash-facts">
             <div>
-              <dt>Sign-in method</dt>
+              <dt>{d.signInMethod}</dt>
               <dd>
                 {sessionMethods.length > 0
-                  ? sessionMethods
-                      .map((m) =>
-                        m === "wallet"
-                          ? "Wallet signature"
-                          : m === "google"
-                            ? "Google"
-                            : m === "passkey"
-                              ? "Passkey"
-                              : m === "recovery"
-                                ? "Recovery code"
-                                : m,
-                      )
-                      .join(", ")
-                  : "Google"}
+                  ? sessionMethods.map((m) => methodLabel(m)).join(", ")
+                  : d.methodGoogle}
               </dd>
             </div>
             <div>
-              <dt>Session started</dt>
+              <dt>{d.sessionStarted}</dt>
               <dd>{sessionSince ?? "—"}</dd>
             </div>
             <div>
-              <dt>Session expires</dt>
+              <dt>{d.sessionExpires}</dt>
               <dd>{sessionExpires ?? "—"}</dd>
             </div>
           </dl>
           <p className="dash-row-note">
-            No password, document or biometrics — your sign-in method is
-            the key. Current state only; no activity history is recorded.
+            {d.noPass.securityNoteNoPass}
           </p>
           <button
             type="button"
@@ -1138,7 +1163,7 @@ export default function DashboardClient() {
             onClick={signOut}
           >
             {busy === "logout" ? <span className="spinner" aria-hidden="true" /> : null}
-            Sign Out
+            {dict.common.signOut}
           </button>
         </section>
         </>
@@ -1150,53 +1175,56 @@ export default function DashboardClient() {
             <div className="dash-overview-score">
               <ScoreRing score={pass.score} size={84} />
               <span className={`state-pill${verifiedHuman ? " verified" : ""}`}>
-                {verifiedHuman ? `✓ ${SEAL_STATE_LABELS.verifiedHuman}` : SEAL_STATE_LABELS.notVerified}
+                {verifiedHuman ? `✓ ${d.sealStates.verifiedHuman}` : d.sealStates.notVerified}
               </span>
               <div className="dash-threshold" aria-hidden="true">
                 <div className="dash-threshold-track">
                   <div className="dash-threshold-fill" style={{ width: `${scorePct}%` }} />
                   <span className="dash-threshold-mark" />
                 </div>
-                <div className="dash-threshold-labels mono"><span>0</span><span>seal 50</span><span>100</span></div>
+                <div className="dash-threshold-labels mono"><span>0</span><span>{d.overview.thresholdSeal}</span><span>100</span></div>
               </div>
             </div>
             <div className="dash-overview-main">
               <h2 id="overview-title">
                 {verifiedHuman
-                  ? "Your Verified Human seal is active."
-                  : `Score ${scorePct} of 100 — the seal starts at 50.`}
+                  ? d.overview.sealActiveTitle
+                  : fill(d.overview.scoreTitle, { n: scorePct })}
               </h2>
               <p>
                 {verifiedHuman
-                  ? "Share your Spiral Pass anywhere a human needs to stand behind the wallet."
+                  ? d.overview.sealActiveText
                   : pass.isVerified
-                    ? `Your wallet score is 50+, but the seal also needs ${missingLabels.join(" and ") || "a fresh human check"}. See Score for what's missing.`
-                    : `You need ${pointsMissing} more point${pointsMissing === 1 ? "" : "s"} — mainnet activity counts most. See Score.`}
+                    ? fill(d.overview.score50Text, {
+                        missing: missingLabels.join(d.joinAnd) || d.missing.humanCheck,
+                      })
+                    : fill(
+                        pointsMissing === 1 ? d.overview.needPointsOne : d.overview.needPointsOther,
+                        { n: pointsMissing },
+                      )}
               </p>
               {verification?.grandfathered ? (
                 <p className="dash-row-note">
-                  Your seal is from on-chain activity alone. At your next
-                  revalidation
-                  {verification.grandfatheredUntil
-                    ? ` (${formatDate(verification.grandfatheredUntil)})`
-                    : ""}, a fresh human check is required to keep it.
+                  {grandfatheredUntil
+                    ? fill(d.overview.grandfatheredNoteWithDate, { date: grandfatheredUntil })
+                    : d.overview.grandfatheredNote}
                 </p>
               ) : null}
               <dl className="dash-facts-row">
                 <div>
-                  <dt>Wallet</dt>
+                  <dt>{d.overview.walletLabel}</dt>
                   <dd><code>{masked}</code></dd>
                 </div>
                 <div>
-                  <dt>Active networks</dt>
-                  <dd>{pass.activeNetworks ?? "—"} mainnet{(pass.activeNetworks ?? 0) === 1 ? "" : "s"}</dd>
+                  <dt>{d.overview.activeNetworks}</dt>
+                  <dd>{pass.activeNetworks ?? "—"} {(pass.activeNetworks ?? 0) === 1 ? d.overview.mainnetOne : d.overview.mainnetOther}</dd>
                 </div>
                 <div>
-                  <dt>Transactions counted</dt>
+                  <dt>{d.overview.txCounted}</dt>
                   <dd>{txCount === null ? "—" : txCount}</dd>
                 </div>
                 <div>
-                  <dt>Last checked</dt>
+                  <dt>{d.overview.lastChecked}</dt>
                   <dd>{lastChecked ?? "—"}</dd>
                 </div>
               </dl>
@@ -1209,10 +1237,10 @@ export default function DashboardClient() {
                 onClick={recheckScore}
               >
                 {busy === "recheck" ? <span className="spinner" aria-hidden="true" /> : null}
-                Recheck Score
+                {d.overview.recheckScore}
               </button>
               <Link className="btn btn-outline btn-sm" href={passPath ?? "/pass"}>
-                {pass.isPublic ? "View Public Pass" : "Preview Pass (private)"}
+                {pass.isPublic ? d.overview.viewPublicPass : d.overview.previewPrivate}
               </Link>
             </div>
           </section>
@@ -1220,8 +1248,8 @@ export default function DashboardClient() {
           {/* 2 · Spiral Pass */}
           <section id="spiral-pass" hidden={activeSection !== "spiral-pass"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="spiral-pass-title">
               <div className="dash-card-head">
-                <div><span className="eyebrow dash-panel-eyebrow">01 — Your proof</span><h2 id="spiral-pass-title">Spiral Pass</h2></div>
-                <span className="badge">{pass.isPublic ? "Public" : "Private"}</span>
+                <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.pass}</span><h2 id="spiral-pass-title">{d.passTitle}</h2></div>
+                <span className="badge">{pass.isPublic ? d.passPanel.publicBadge : d.passPanel.privateBadge}</span>
               </div>
 
               <div className={`dash-preview${pass.isPublic ? "" : " is-private"}`}>
@@ -1234,14 +1262,14 @@ export default function DashboardClient() {
                 />
                 <div className="dash-preview-main">
                   <p className="dash-preview-state">
-                    {verifiedHuman ? "✓ Verified Human" : "Not Verified Yet"}
+                    {verifiedHuman ? d.overview.verifiedState : d.overview.notVerifiedState}
                   </p>
                   <p className="mono dash-preview-link">
                     {shareUrl?.replace("https://www.", "")}
                   </p>
                   <p className="dash-row-note">
-                    Score {scorePct} / 100 · <code>{masked}</code>
-                    {pass.isPublic ? "" : " · only you can see this preview"}
+                    {d.passPanel.previewScoreA}{scorePct}{d.passPanel.previewScoreB}<code>{masked}</code>
+                    {pass.isPublic ? "" : d.passPanel.previewPrivateSuffix}
                   </p>
                 </div>
                 {pass.isPublic && qr ? (
@@ -1249,14 +1277,14 @@ export default function DashboardClient() {
                   <img
                     className="dash-qr"
                     src={qr}
-                    alt={`QR code linking to your Spiral Pass: ${shareUrl}`}
+                    alt={shareUrl ? fill(d.passPanel.qrAlt, { url: shareUrl }) : ""}
                     width={84}
                     height={84}
                   />
                 ) : null}
               </div>
 
-              <ol className="dash-steps" aria-label="Sharing setup">
+              <ol className="dash-steps" aria-label={d.passPanel.sharingSetupAria}>
                 {steps.map((step, index) => (
                   <li
                     key={step.label}
@@ -1272,7 +1300,7 @@ export default function DashboardClient() {
               </ol>
 
               <div className="dash-row dash-handle-row">
-                <label htmlFor="handle">1 · Your handle</label>
+                <label htmlFor="handle">{d.passPanel.handleLabel}</label>
                 <div className="dash-handle-controls">
                   <div className="input-prefix dash-input-prefix">
                     <span aria-hidden="true">spiralid.com/@</span>
@@ -1282,7 +1310,7 @@ export default function DashboardClient() {
                       onChange={(e) =>
                         setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
                       }
-                      placeholder="yourname"
+                      placeholder={d.passPanel.handlePlaceholder}
                       maxLength={24}
                       autoComplete="off"
                       aria-describedby="handle-hint"
@@ -1293,25 +1321,25 @@ export default function DashboardClient() {
                     className="btn btn-primary btn-sm dash-save"
                     disabled={busy !== null || !handleValid || !handleChanged}
                     onClick={() =>
-                      update("handle", { handle }, `Handle saved: spiralid.com/@${handle}`)
+                      update("handle", { handle }, fill(d.passPanel.handleSaved, { handle }))
                     }
                   >
                     {busy === "handle" ? <span className="spinner" aria-hidden="true" /> : null}
-                    Save
+                    {d.passPanel.save}
                   </button>
                 </div>
                 <div className="dash-handle-foot">
                   <p className="dash-row-note" id="handle-hint">
-                    3–24 lowercase letters, numbers or underscores.
+                    {d.passPanel.handleHint}
                   </p>
                   {pass.handle ? (
                     <button
                       type="button"
                       className="dash-remove"
                       disabled={busy !== null}
-                      onClick={() => update("remove", { handle: null }, "Handle removed.")}
+                      onClick={() => update("remove", { handle: null }, d.passPanel.handleRemoved)}
                     >
-                      {busy === "remove" ? "Removing…" : "Remove handle"}
+                      {busy === "remove" ? d.passPanel.removing : d.passPanel.removeHandle}
                     </button>
                   ) : null}
                 </div>
@@ -1319,18 +1347,18 @@ export default function DashboardClient() {
 
               <div className="dash-row switch-row dash-switch-row">
                 <div>
-                  <strong>2 · Public pass</strong>
+                  <strong>{d.passPanel.publicLabel}</strong>
                   <p>
                     {pass.isPublic
-                      ? "Anyone with your link can see your seal and score."
-                      : "Only you can see your pass. Turn this on to share it."}
+                      ? d.passPanel.publicText
+                      : d.passPanel.privateText}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={pass.isPublic}
-                  aria-label="Make Spiral Pass public"
+                  aria-label={d.passPanel.makePublicAria}
                   className="switch"
                   disabled={busy !== null}
                   onClick={() =>
@@ -1338,8 +1366,8 @@ export default function DashboardClient() {
                       "public",
                       { public: !pass.isPublic },
                       pass.isPublic
-                        ? "Your Spiral Pass is now private."
-                        : "Your Spiral Pass is public. Share your link!",
+                        ? d.passPanel.nowPrivate
+                        : d.passPanel.nowPublic,
                     )
                   }
                 />
@@ -1347,7 +1375,7 @@ export default function DashboardClient() {
 
               <div className="dash-row dash-share-row">
                 <div className="dash-row-main">
-                  <h3>3 · Share</h3>
+                  <h3>{d.passPanel.shareLabel}</h3>
                   <p className="dash-share-url mono">
                     {shareUrl?.replace("https://www.", "")}
                   </p>
@@ -1356,38 +1384,38 @@ export default function DashboardClient() {
                       type="button"
                       className="btn btn-outline btn-sm"
                       disabled={!pass.isPublic}
-                      title={pass.isPublic ? undefined : "Make your pass public first"}
+                      title={pass.isPublic ? undefined : d.passPanel.makePublicFirstTitle}
                       onClick={() =>
-                        shareUrl && copyText(shareUrl, "link", "Spiral Pass link copied.")
+                        shareUrl && copyText(shareUrl, "link", d.passPanel.passLinkCopied)
                       }
                     >
-                      {copied === "link" ? "Copied ✓" : "Copy Pass Link"}
+                      {copied === "link" ? d.copied : d.passPanel.copyPassLink}
                     </button>
                     <Link className="btn btn-ghost btn-sm" href={passPath ?? "/pass"}>
-                      {pass.isPublic ? "View Pass →" : "Preview (private) →"}
+                      {pass.isPublic ? d.passPanel.viewPass : d.passPanel.previewPrivateLink}
                     </Link>
                   </div>
                   {!pass.isPublic ? (
-                    <p className="dash-row-note">Make your pass public to copy and share the link.</p>
+                    <p className="dash-row-note">{d.passPanel.makePublicFirstNote}</p>
                   ) : null}
                 </div>
               </div>
 
               <details className="dash-details">
-                <summary>Embed badge</summary>
+                <summary>{d.passPanel.embedBadge}</summary>
                 <p className="dash-row-note">
                   {pass.isPublic
-                    ? "Show your seal on your site or profile:"
-                    : "Make your pass public first — the badge only loads for public passes."}
+                    ? d.passPanel.embedPublicText
+                    : d.passPanel.embedPrivateText}
                 </p>
                 <pre className="dash-code">{badgeSnippet}</pre>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   disabled={!pass.isPublic}
-                  onClick={() => copyText(badgeSnippet, "badge", "Badge code copied.")}
+                  onClick={() => copyText(badgeSnippet, "badge", d.passPanel.badgeCopied)}
                 >
-                  {copied === "badge" ? "Copied ✓" : "Copy Badge Code"}
+                  {copied === "badge" ? d.copied : d.passPanel.copyBadgeCode}
                 </button>
               </details>
             </section>
@@ -1395,30 +1423,26 @@ export default function DashboardClient() {
           {/* 3 · Score breakdown */}
           <section id="score" hidden={activeSection !== "score"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="score-title">
             <div className="dash-card-head">
-              <div><span className="eyebrow dash-panel-eyebrow">02 — The mechanism</span><h2 id="score-title">Score breakdown</h2></div>
+              <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.score}</span><h2 id="score-title">{d.scoreTitle}</h2></div>
               <span className="badge">{scorePct} / 100</span>
             </div>
             <p className="dash-row-note dash-breakdown-intro">
-              Server-computed from real on-chain activity. Caps per network
-              stop farming; testnet is worth little. The score is one part
-              of the Verified Human seal — it also needs a fresh human check
-              and a wallet active 90+ days.
+              {d.scorePanel.intro}
             </p>
             {breakdown.length === 0 ? (
               <p className="dash-row-note">
-                Network signals unavailable right now — your stored score is
-                shown above. Recheck in a moment.
+                {d.scorePanel.signalsUnavailable}
               </p>
             ) : (
               <div className="dash-signals">
                 {breakdown.map((signal, signalIndex) => (
                   <div className="dash-signal" key={signal.id}>
                     <div className="dash-signal-head">
-                      <strong><span className="dash-signal-index mono">0{signalIndex + 1}</span>{signal.label}{signal.testnet ? <span className="badge dash-testnet-badge">Testnet</span> : null}</strong>
+                      <strong><span className="dash-signal-index mono">0{signalIndex + 1}</span>{signal.label}{signal.testnet ? <span className="badge dash-testnet-badge">{d.scorePanel.testnetBadge}</span> : null}</strong>
                       <span className="mono">
                         {signal.txCount === null
-                          ? "unavailable"
-                          : `${signal.points} / ${signal.maxPoints} pts`}
+                          ? d.scorePanel.signalUnavailable
+                          : fill(d.scorePanel.signalPoints, { n: signal.points, m: signal.maxPoints })}
                       </span>
                     </div>
                     <div className="pass-bar" role="presentation">
@@ -1431,58 +1455,67 @@ export default function DashboardClient() {
                     </div>
                     <p className="dash-row-note">
                       {signal.txCount === null
-                        ? "Could not be read just now — it never counts against you."
-                        : `${signal.txCount} transaction${signal.txCount === 1 ? "" : "s"} sent${signal.hasBalance ? " · holds a balance" : ""}${signal.testnet ? " · testnet, small weight" : ""}`}
+                        ? d.scorePanel.signalUnavailableDetail
+                        : [
+                            fill(
+                              signal.txCount === 1 ? d.scorePanel.txSentOne : d.scorePanel.txSentOther,
+                              { n: signal.txCount },
+                            ),
+                            ...(signal.hasBalance ? [d.scorePanel.holdsBalance] : []),
+                            ...(signal.testnet ? [d.scorePanel.testnetWeight] : []),
+                          ].join(" · ")}
                     </p>
                   </div>
                 ))}
                 <div className="dash-signal dash-signal-bonus">
                   <div className="dash-signal-head">
-                    <strong>Bonuses</strong>
+                    <strong>{d.scorePanel.bonuses}</strong>
                     <span className="mono">
-                      +{(pass.breadthPoints ?? 0) + (pass.balancePoints ?? 0)} pts
+                      {fill(d.scorePanel.bonusPoints, { n: (pass.breadthPoints ?? 0) + (pass.balancePoints ?? 0) })}
                     </span>
                   </div>
                   <p className="dash-row-note">
-                    Multi-network activity +{pass.breadthPoints ?? 0} pts ·
-                    native balances +{pass.balancePoints ?? 0} pts
+                    {fill(d.scorePanel.bonusDetail, { a: pass.breadthPoints ?? 0, b: pass.balancePoints ?? 0 })}
                   </p>
                 </div>
               </div>
             )}
             <dl className="pass-facts dash-facts">
               <div>
-                <dt>Seal threshold</dt>
-                <dd>50 / 100 points + human check + 90-day wallet</dd>
+                <dt>{d.noPass.sealThreshold}</dt>
+                <dd>{d.noPass.sealThresholdValue}</dd>
               </div>
               <div>
-                <dt>Still needed</dt>
+                <dt>{d.noPass.stillNeeded}</dt>
                 <dd>
                   {verifiedHuman
-                    ? "Nothing — seal active"
+                    ? d.scorePanel.stillNeededSealActive
                     : missingLabels.length > 0
                       ? missingLabels.join(", ")
-                      : `${pointsMissing} point${pointsMissing === 1 ? "" : "s"}`}
+                      : fill(
+                          pointsMissing === 1 ? d.scorePanel.pointsOne : d.scorePanel.pointsOther,
+                          { n: pointsMissing },
+                        )}
                 </dd>
               </div>
               <div>
-                <dt>Networks read</dt>
+                <dt>{d.scorePanel.networksRead}</dt>
                 <dd>
                   {pass.checkedNetworks ?? "—"} / {pass.totalNetworks ?? "—"}
-                  {pass.scoreComplete === false ? " · partial, stored score protected" : ""}
+                  {pass.scoreComplete === false ? d.scorePanel.networksReadPartial : ""}
                 </dd>
               </div>
               <div>
-                <dt>Last checked</dt>
+                <dt>{d.overview.lastChecked}</dt>
                 <dd>{lastChecked ?? "—"}</dd>
               </div>
             </dl>
             {!verifiedHuman ? (
               <p className="dash-row-note">
-                Next step:{" "}
+                {d.scorePanel.nextStep}{" "}
                 {missingLabels.length > 0
-                  ? `${missingLabels.join(", ")} — start on the Verify page.`
-                  : "mainnet activity (Ethereum weighs most), then Recheck Score."}
+                  ? fill(d.scorePanel.nextStepMissing, { missing: missingLabels.join(", ") })
+                  : d.scorePanel.nextStepDefault}
               </p>
             ) : null}
           </section>
@@ -1490,73 +1523,70 @@ export default function DashboardClient() {
               {/* 4 · Developers */}
               <section id="developers" hidden={activeSection !== "developers"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="developers-title">
                 <div className="dash-card-head">
-                  <div><span className="eyebrow dash-panel-eyebrow">03 — For communities</span><h2 id="developers-title">For developers</h2></div>
-                  <Link className="dash-card-link" href={DOCS_URL}>Docs →</Link>
+                  <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.developers}</span><h2 id="developers-title">{d.devTitle}</h2></div>
+                  <Link className="dash-card-link" href={DOCS_URL}>{d.docsLink}</Link>
                 </div>
                 <p className="dash-row-note dash-breakdown-intro">
-                  Communities and platforms can check this pass with one request
-                  {pass.isPublic ? ":" : " once it's public:"}
+                  {d.devPanel.introA}
+                  {pass.isPublic ? d.devPanel.introPublic : d.devPanel.introPrivate}
                 </p>
                 <div className="dash-code-window">
-                  <div className="dash-code-bar"><span className="method">GET</span><span className="mono">/api/verify — check this pass</span></div>
+                  <div className="dash-code-bar"><span className="method">GET</span><span className="mono">/api/verify — {d.devPanel.checkThisPass}</span></div>
                   <pre className="dash-code">{apiExample}</pre>
                 </div>
                 <div className="dash-row-actions">
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
-                    onClick={() => copyText(apiExample, "api", "API example copied.")}
+                    onClick={() => copyText(apiExample, "api", d.devPanel.apiExampleCopied)}
                   >
-                    {copied === "api" ? "Copied ✓" : "Copy Example"}
+                    {copied === "api" ? d.copied : d.devPanel.copyExample}
                   </button>
                   <Link className="btn btn-ghost btn-sm" href="/trust">
-                    How it works
+                    {dict.support.howTitle}
                   </Link>
                 </div>
                 <p className="dash-row-note">
-                  Returns seal, score, masked wallet — and the verification
-                  evidence behind the seal. Private passes
-                  return 404. Limit: 60/min without a key, 600/min with one.
+                  {d.devPanel.apiNote}
                 </p>
 
                 <div className="dash-row dash-keys">
-                  <h3>API keys</h3>
+                  <h3>{d.devPanel.apiKeysTitle}</h3>
                   <p className="dash-row-note">
-                    For your community or platform. Keys are stored only as a
-                    hash and shown in full exactly once, at creation.
+                    {d.devPanel.apiKeysText}
                   </p>
                   {newKey ? (
                     <div className="dash-new-key" role="alert">
                       <p>
-                        <strong>Copy your new key now</strong> — for security it
-                        won&apos;t be shown again.
+                        <strong>{d.devPanel.newKeyTitle}</strong>
+                        {d.devPanel.newKeyNote}
                       </p>
                       <code className="dash-new-key-value">{newKey}</code>
                       <div className="dash-row-actions">
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => copyText(newKey, "newkey", "API key copied.")}
+                          onClick={() => copyText(newKey, "newkey", d.devPanel.apiKeyCopied)}
                         >
-                          {copied === "newkey" ? "Copied ✓" : "Copy Key"}
+                          {copied === "newkey" ? d.copied : d.devPanel.copyKey}
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
                           onClick={() => setNewKey(null)}
                         >
-                          I saved it
+                          {d.devPanel.savedIt}
                         </button>
                       </div>
                     </div>
                   ) : null}
-                  <label htmlFor="api-key-name">Key name</label>
+                  <label htmlFor="api-key-name">{d.devPanel.keyNameLabel}</label>
                   <div className="dash-handle-controls dash-key-create">
                     <input
                       id="api-key-name"
                       value={keyName}
                       onChange={(e) => setKeyName(e.target.value)}
-                      placeholder="Key name — e.g. Discord bot"
+                      placeholder={d.devPanel.keyNamePlaceholder}
                       maxLength={60}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") createKey();
@@ -1569,13 +1599,13 @@ export default function DashboardClient() {
                       onClick={createKey}
                     >
                       {busy === "api-key" ? <span className="spinner" aria-hidden="true" /> : null}
-                      Create Key
+                      {d.devPanel.createKey}
                     </button>
                   </div>
                   {apiKeys === null ? (
-                    <p className="dash-row-note">Loading your keys…</p>
+                    <p className="dash-row-note">{d.devPanel.loadingKeys}</p>
                   ) : apiKeys.length === 0 ? (
-                    <p className="dash-row-note">No API keys yet.</p>
+                    <p className="dash-row-note">{d.devPanel.noKeys}</p>
                   ) : (
                     <ul className="dash-key-list">
                       {apiKeys.map((key) => (
@@ -1584,12 +1614,12 @@ export default function DashboardClient() {
                             <strong>{key.name}</strong>
                             <code>{key.prefix}…</code>
                             <span className="dash-row-note">
-                              Created {formatDate(key.createdAt) ?? "—"} ·{" "}
-                              {key.useCount} use{key.useCount === 1 ? "" : "s"}
+                              {fill(d.devPanel.keyCreated, { date: formatDate(key.createdAt) ?? "—" })} ·{" "}
+                              {fill(key.useCount === 1 ? d.devPanel.keyUsesOne : d.devPanel.keyUsesOther, { n: key.useCount })}
                               {key.lastUsedAt
-                                ? ` · last used ${formatDate(key.lastUsedAt)}`
-                                : " · never used"}
-                              {key.revokedAt ? " · revoked" : ""}
+                                ? ` · ${fill(d.devPanel.keyLastUsed, { date: formatDate(key.lastUsedAt) ?? "—" })}`
+                                : ` · ${d.devPanel.keyNeverUsed}`}
+                              {key.revokedAt ? ` · ${d.devPanel.keyRevoked}` : ""}
                             </span>
                           </div>
                           {!key.revokedAt ? (
@@ -1599,7 +1629,7 @@ export default function DashboardClient() {
                               disabled={busy !== null}
                               onClick={() => revokeKey(key.id)}
                             >
-                              Revoke
+                              {d.devPanel.revoke}
                             </button>
                           ) : null}
                         </li>
@@ -1609,46 +1639,42 @@ export default function DashboardClient() {
                 </div>
 
                 <div className="dash-row dash-keys">
-                  <h3>Signed credential</h3>
+                  <h3>{d.devPanel.credentialTitle}</h3>
                   <p className="dash-row-note">
-                    Prove your seal to one community without revealing your
-                    wallet, handle or exact score. The community verifies the
-                    signature offline — no call back to Spiral ID. Valid 30
-                    days; name the audience so credentials can&apos;t be
-                    linked across communities.
+                    {d.devPanel.credentialText}
                   </p>
                   {credential ? (
                     <div className="dash-new-key" role="alert">
                       <p>
-                        <strong>Your signed credential</strong> — share it
-                        with that community only.
+                        <strong>{d.devPanel.credentialIssuedTitle}</strong>
+                        {d.devPanel.credentialIssuedNote}
                       </p>
                       <code className="dash-new-key-value">{credential}</code>
                       <div className="dash-row-actions">
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => copyText(credential, "credential", "Credential copied.")}
+                          onClick={() => copyText(credential, "credential", d.devPanel.credentialCopied)}
                         >
-                          {copied === "credential" ? "Copied ✓" : "Copy Credential"}
+                          {copied === "credential" ? d.copied : d.copyCredential}
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
                           onClick={() => setCredential(null)}
                         >
-                          Done
+                          {d.done}
                         </button>
                       </div>
                     </div>
                   ) : null}
-                  <label htmlFor="credential-audience">Audience</label>
+                  <label htmlFor="credential-audience">{d.noPass.audienceLabel}</label>
                   <div className="dash-handle-controls dash-key-create">
                     <input
                       id="credential-audience"
                       value={credentialAudience}
                       onChange={(e) => setCredentialAudience(e.target.value)}
-                      placeholder="Audience — e.g. my-discord"
+                      placeholder={d.noPass.audiencePlaceholder}
                       maxLength={64}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") issueCredential();
@@ -1661,45 +1687,38 @@ export default function DashboardClient() {
                       onClick={issueCredential}
                     >
                       {busy === "credential" ? <span className="spinner" aria-hidden="true" /> : null}
-                      Issue Credential
+                      {d.issueCredential}
                     </button>
                   </div>
                 </div>
                 <div className="dash-row dash-keys">
-                  <h3>Zero-knowledge proof</h3>
+                  <h3>{d.devPanel.zkTitle}</h3>
                   <p className="dash-row-note">
-                    Real Groth16 proof: prove you hold the Verified Human
-                    seal to one community without revealing your wallet,
-                    handle or exact score. The secret is generated in your
-                    browser and never leaves it; only the commitment is
-                    registered with us for 30 days. Verifying a proof uses
-                    it once for that community. Setup: single-operator
-                    local ceremony — see Trust for the honest caveat.
+                    {d.devPanel.zkText}
                   </p>
                   {!verifiedHuman ? (
-                    <p className="dash-row-note">Needs the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.</p>
+                    <p className="dash-row-note">{d.devPanel.zkNeedsSealNote}</p>
                   ) : (
                     <>
                       {zkSecret ? (
                         <div className="dash-new-key" role="alert">
                           <p>
-                            <strong>Your ZK secret</strong> — save it. Anyone
-                            holding it can prove with your commitment until it
-                            expires.
+                            <strong>{d.devPanel.zkSecretTitle}</strong>
+                            {d.devPanel.zkSecretNote}
                           </p>
                           <code className="dash-new-key-value">{zkSecret}</code>
                           <div className="dash-row-actions">
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              onClick={() => copyText(zkSecret, "zk-secret", "ZK secret copied.")}
+                              onClick={() => copyText(zkSecret, "zk-secret", d.devPanel.zkSecretCopied)}
                             >
-                              {copied === "zk-secret" ? "Copied ✓" : "Copy Secret"}
+                              {copied === "zk-secret" ? d.copied : d.devPanel.copySecret}
                             </button>
                           </div>
                           {zkCommitment ? (
                             <p>
-                              <strong>Commitment</strong>{" "}
+                              <strong>{d.devPanel.commitmentLabel}</strong>{" "}
                               <code className="dash-new-key-value">{zkCommitment.slice(0, 24)}…</code>
                             </p>
                           ) : null}
@@ -1713,18 +1732,18 @@ export default function DashboardClient() {
                           onClick={createZkCommitment}
                         >
                           {busy === "zk" ? <span className="spinner" aria-hidden="true" /> : null}
-                          {zkCommitment ? "Rotate ZK Commitment" : "Create ZK Commitment"}
+                          {zkCommitment ? d.devPanel.rotateCommitment : d.devPanel.createCommitment}
                         </button>
                       </div>
                       {zkCommitment ? (
                         <>
-                          <label htmlFor="zk-audience">Audience</label>
+                          <label htmlFor="zk-audience">{d.noPass.audienceLabel}</label>
                           <div className="dash-handle-controls dash-key-create">
                             <input
                               id="zk-audience"
                               value={zkAudience}
                               onChange={(e) => setZkAudience(e.target.value)}
-                              placeholder="Audience — e.g. my-discord"
+                              placeholder={d.noPass.audiencePlaceholder}
                               maxLength={64}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") proveZk();
@@ -1737,11 +1756,11 @@ export default function DashboardClient() {
                               onClick={proveZk}
                             >
                               {busy === "zk" ? <span className="spinner" aria-hidden="true" /> : null}
-                              Prove &amp; Verify
+                              {d.devPanel.proveVerify}
                             </button>
                           </div>
                           {zkVerified ? (
-                            <p className="dash-row-note">✓ Proof verified for this audience — nullifier recorded, so this proof can&apos;t be reused there.</p>
+                            <p className="dash-row-note">{d.devPanel.zkVerifiedNote}</p>
                           ) : null}
                           {zkProofJson ? (
                             <div className="dash-new-key">
@@ -1758,61 +1777,47 @@ export default function DashboardClient() {
               {/* 5 · Security & activity */}
               <section id="security" hidden={activeSection !== "security"} tabIndex={-1} className="card dash-card dash-section dash-panel" aria-labelledby="security-title">
                 <div className="dash-card-head">
-                  <div><span className="eyebrow dash-panel-eyebrow">04 — No password to leak</span><h2 id="security-title">Security</h2></div>
-                  <Link className="dash-card-link" href="/trust">Trust →</Link>
+                  <div><span className="eyebrow dash-panel-eyebrow">{d.panelEyebrows.security}</span><h2 id="security-title">{d.securityTitle}</h2></div>
+                  <Link className="dash-card-link" href="/trust">{d.trustLink}</Link>
                 </div>
                 <dl className="pass-facts dash-facts">
                   <div>
-                    <dt>Sign-in method</dt>
+                    <dt>{d.signInMethod}</dt>
                     <dd>
                       {sessionMethods.length > 0
-                        ? sessionMethods
-                            .map((m) =>
-                              m === "wallet"
-                                ? "Wallet signature"
-                                : m === "google"
-                                  ? "Google"
-                                  : m === "passkey"
-                                    ? "Passkey"
-                                    : m === "recovery"
-                                      ? "Recovery code"
-                                      : m,
-                            )
-                            .join(", ")
-                        : "Wallet signature"}
+                        ? sessionMethods.map((m) => methodLabel(m)).join(", ")
+                        : d.methodWallet}
                     </dd>
                   </div>
                   <div>
-                    <dt>Session started</dt>
+                    <dt>{d.sessionStarted}</dt>
                     <dd>{sessionSince ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt>Session expires</dt>
+                    <dt>{d.sessionExpires}</dt>
                     <dd>{sessionExpires ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt>Pass created</dt>
+                    <dt>{d.securityPanel.passCreated}</dt>
                     <dd>{memberSince ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt>Pass ID</dt>
+                    <dt>{d.securityPanel.passId}</dt>
                     <dd className="dash-pass-id">
                       <code>{maskPassId(pass.id)}</code>
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm dash-copy-id"
-                        aria-label="Copy full Pass ID"
+                        aria-label={d.securityPanel.copyPassIdAria}
                         onClick={() => copyPassId(pass.id)}
                       >
-                        {copied === "pass-id" ? "Copied ✓" : "Copy"}
+                        {copied === "pass-id" ? d.copied : d.copy}
                       </button>
                     </dd>
                   </div>
                 </dl>
                 <p className="dash-row-note">
-                  No password, document or biometrics — your wallet
-                  signature is the key. Current state only; no activity
-                  history is recorded.
+                  {d.securityPanel.securityNotePass}
                 </p>
                 <button
                   type="button"
@@ -1821,7 +1826,7 @@ export default function DashboardClient() {
                   onClick={signOut}
                 >
                   {busy === "logout" ? <span className="spinner" aria-hidden="true" /> : null}
-                  Sign Out
+                  {dict.common.signOut}
                 </button>
               </section>
         </>
@@ -1830,7 +1835,7 @@ export default function DashboardClient() {
       </div>
       {/* Mobile bottom tab bar (≤960px): the five panels, app-style.
           Desktop keeps the sidebar; this nav is display:none there. */}
-      <nav className="dash-tabbar" aria-label="Dashboard sections">
+      <nav className="dash-tabbar" aria-label={d.navAria}>
         <div className="dash-tabbar-inner">
           {SECTIONS.map((section) => (
             <a

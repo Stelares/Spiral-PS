@@ -14,6 +14,16 @@ export interface NotificationItem {
   tone?: "lime" | "muted";
 }
 
+export interface NotificationLabels {
+  title: string;
+  unreadOne: string;
+  unreadOtherA: string;
+  unreadOtherB: string;
+  accountStatus: string;
+  empty: string;
+  foot: string;
+}
+
 const READ_KEY = "spiral-notifications-read-v1";
 
 function BellIcon() {
@@ -47,9 +57,11 @@ function BellIcon() {
 export default function NotificationsBell({
   items,
   onNavigate,
+  labels,
 }: {
   items: NotificationItem[];
   onNavigate?: (section: string) => void;
+  labels: NotificationLabels;
 }) {
   const [open, setOpen] = useState(false);
   const [readIds, setReadIds] = useState<string[] | null>(null);
@@ -144,7 +156,11 @@ export default function NotificationsBell({
         type="button"
         className={`notif-bell${open ? " open" : ""}`}
         aria-label={
-          unread > 0 ? `Notifications, ${unread} unread` : "Notifications"
+          unread > 0
+            ? unread === 1
+              ? labels.unreadOne
+              : `${labels.unreadOtherA}${unread}${labels.unreadOtherB}`
+            : labels.title
         }
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -164,16 +180,16 @@ export default function NotificationsBell({
             id={panelId}
             className="notif-panel"
             role="dialog"
-            aria-label="Notifications"
+            aria-label={labels.title}
             tabIndex={-1}
           >
             <div className="notif-head">
-              <strong>Notifications</strong>
-              <span className="mono notif-head-note">account status</span>
+              <strong>{labels.title}</strong>
+              <span className="mono notif-head-note">{labels.accountStatus}</span>
             </div>
             {items.length === 0 ? (
               <p className="notif-empty">
-                You&apos;re all caught up. Nothing needs your attention.
+                {labels.empty}
               </p>
             ) : (
               <ul className="notif-list">
@@ -216,7 +232,7 @@ export default function NotificationsBell({
               </ul>
             )}
             <p className="notif-foot">
-              Live account status — no push notifications yet.
+              {labels.foot}
             </p>
           </div>
       ) : null}

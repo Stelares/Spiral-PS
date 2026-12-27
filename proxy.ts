@@ -78,27 +78,48 @@ export function proxy(request: NextRequest) {
   // page, with the locale in the x-spiral-locale request header
   // (lib/i18n getLocale() reads it). English is the canonical
   // unprefixed URL, so /en/* redirects to the stripped path.
-  // Locale prefixes only apply on www/spiralid.com/localhost —
-  // subdomain hosts keep their existing single-page rules. ("www"
-  // is not a single-page host — SUBDOMAIN_ROOTS has no entry for
-  // it — so it counts as a locale host, not a subdomain host.
+  // Locale prefixes apply on www/spiralid.com/localhost AND on the
+  // single-page subdomain hosts (app, docs, support, status): the
+  // subdomain's own page is the only thing that exists under a
+  // prefix there — /pt-BR/ on app.spiralid.com rewrites to
+  // /dashboard with the locale, /pt-BR/ on docs.spiralid.com to
+  // /docs, and so on. Any other prefixed path on a subdomain host
+  // still 308s to www with the prefix kept (the page lives there).
+  // ("www" is not a single-page host — SUBDOMAIN_ROOTS has no entry
+  // for it — so it counts as a locale host, not a subdomain host.
   // The old `!subdomain` guard excluded www and the locale URLs
   // 404'd in production while working on preview, whose hostname
   // has no subdomain at all.)
   const isLocaleHost = !subdomain || subdomain === "www";
+  const isSinglePageHost = Boolean(rootPath);
   const localeSeg = pathname.split("/")[1];
   const isLocalePrefix = localeSeg === "pt-BR" || localeSeg === "es" || localeSeg === "en";
   let localeRewrite: string | null = null;
   let locale: string | null = null;
-  if (isLocalePrefix && isLocaleHost) {
+  if (isLocalePrefix && (isLocaleHost || isSinglePageHost)) {
     const stripped = pathname.slice(localeSeg.length + 1) || "/";
     if (localeSeg === "en") {
       const target = new URL(request.url);
       target.pathname = stripped;
       return NextResponse.redirect(target, 308);
     }
-    localeRewrite = stripped;
-    locale = localeSeg;
+    if (isSinglePageHost) {
+      if (stripped === "/" || stripped === rootPath) {
+        localeRewrite = rootPath as string;
+        locale = localeSeg;
+      } else {
+        // Not this host's page: same rule as any other non-root path
+        // on a subdomain — off to www, prefix kept.
+        const target = new URL(request.url);
+        target.protocol = "https:";
+        target.host = "www.spiralid.com";
+        target.port = "";
+        return NextResponse.redirect(target, 308);
+      }
+    } else {
+      localeRewrite = stripped;
+      locale = localeSeg;
+    }
   }
   // i18n: remember the visitor's language. A previous selection is
   // stored in the `spiral-locale` cookie (set by the switcher); an
@@ -108,14 +129,19 @@ export function proxy(request: NextRequest) {
   // not 308: a preference is not a permanent canonical move.
   // Skipped for /dashboard (it has its own redirect to
   // app.spiralid.com) and for non-GET requests (forms must not be
-  // redirected).
-  if (
-    !isLocalePrefix &&
-    isLocaleHost &&
-    request.method === "GET" &&
-    pathname !== "/dashboard" &&
-    !pathname.startsWith("/dashboard/")
-  ) {
+  // redirected). On a single-page subdomain host the same rule
+  // applies to its root only ("/" — the path that rewrites to the
+  // host's page; on app that page IS /dashboard, so the www
+  // exclusion above does not apply there and the redirect must
+  // fire, or a pt-BR visitor would always land on the English
+  // dashboard).
+  const isLocaleRedirectTarget =
+    (isLocaleHost &&
+      request.method === "GET" &&
+      pathname !== "/dashboard" &&
+      !pathname.startsWith("/dashboard/")) ||
+    (isSinglePageHost && request.method === "GET" && pathname === "/");
+  if (!isLocalePrefix && isLocaleRedirectTarget) {
     const saved = request.cookies.get("spiral-locale")?.value;
     if (saved === "pt-BR" || saved === "es") {
       const target = new URL(request.url);
@@ -147,8 +173,18 @@ export function proxy(request: NextRequest) {
   // previews have no app subdomain, so they keep serving /dashboard
   // locally. (The /dashboard#section hash is not sent to the server,
   // so an anchored link lands on the app overview — acceptable.)
-  if ((hostname === "www.spiralid.com" || hostname === "spiralid.com") && pathname === "/dashboard") {
-    return NextResponse.redirect(new URL("https://app.spiralid.com/"), 308);
+  // A locale-prefixed /dashboard on www goes to the same prefixed
+  // root on app (the unprefixed case already redirects, and the
+  // locale block above would otherwise serve the dashboard on www
+  // in pt-BR/es instead of on its own host).
+  if (
+    (hostname === "www.spiralid.com" || hostname === "spiralid.com") &&
+    (pathname === "/dashboard" ||
+      pathname === "/pt-BR/dashboard" ||
+      pathname === "/es/dashboard")
+  ) {
+    const prefix = pathname === "/dashboard" ? "" : `/${pathname.split("/")[1]}`;
+    return NextResponse.redirect(new URL(`https://app.spiralid.com${prefix}/`), 308);
   }
   // Same-origin plumbing every subdomain needs to keep working:
   // the PWA manifest and the service worker must be served from the
@@ -169,7 +205,7 @@ export function proxy(request: NextRequest) {
   if (rootPath && pathname === rootPath) {
     return NextResponse.redirect(new URL("/", request.url), 308);
   }
-  if (rootPath && pathname !== "/" && !SAME_ORIGIN_ONLY.includes(pathname)) {
+  if (rootPath && pathname !== "/" && !localeRewrite && !SAME_ORIGIN_ONLY.includes(pathname)) {
     const target = new URL(request.url);
     target.protocol = "https:";
     target.host = "www.spiralid.com";
