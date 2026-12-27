@@ -19,7 +19,8 @@ import type {
  *    configured base URL, and never logged. Never hard-code a key in
  *    source — read it from the environment (see sdk/examples/).
  *  - `verifiedHuman`, not the raw score, is the strong proof. A
- *    social pass scores at most 0.40 and is never verifiedHuman.
+ *    social pass scores at most 40 (on the 0–100 scale) and is
+ *    never verifiedHuman.
  *  - All API failures throw SpiralApiError with a machine-readable
  *    `code` (NOT_FOUND, INVALID_API_KEY, RATE_LIMITED, ...).
  *    Network failures throw with code NETWORK_ERROR.

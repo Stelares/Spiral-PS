@@ -20,7 +20,7 @@ const VERIFY_PASS = `curl https://api.spiralid.com/api/verify/YOUR_SHORT_CODE
     "id": "spiral_YOUR_PASS_ID",
     "shortCode": "a1B2c3D4",
     "handle": "yourhandle",
-    "score": 0.92,
+    "score": 92,
     "isVerified": true,
     "verifiedHuman": true,
     "wallet": "0x742d…f44e",
@@ -35,7 +35,7 @@ const VERIFY_WALLET = `curl https://api.spiralid.com/api/verify/0x742d35Cc6634C0
   "success": true,
   "data": {
     "address": "0x742d35cc6634c0532925a3b844bc9e7595f0beb0",
-    "score": 0.92,
+    "score": 92,
     "isVerified": true,
     "verifiedHuman": true
   }
@@ -173,9 +173,9 @@ export default function DocsPage() {
                   <tr><th>Field</th><th>Type</th><th>Description</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><code>score</code></td><td>number</td><td>Humanity score from 0 to 1, computed on our server.</td></tr>
+                  <tr><td><code>score</code></td><td>number</td><td>Humanity score from 0 to 100, computed on our server.</td></tr>
                   <tr><td><code>isVerified</code></td><td>boolean</td><td>Whether the wallet score is 50 or above (activity seal, legacy field).</td></tr>
-                  <tr><td><code>verifiedHuman</code></td><td>boolean</td><td>True when the identity holds the Verified Human seal: score 0.5+, a fresh human check, and a wallet active 90+ days — or the grandfathered legacy seal. The signal to gate on.</td></tr>
+                  <tr><td><code>verifiedHuman</code></td><td>boolean</td><td>True when the identity holds the Verified Human seal: score 50+, a fresh human check, and a wallet active 90+ days — or the grandfathered legacy seal. The signal to gate on.</td></tr>
                   <tr><td><code>verification</code></td><td>object</td><td>Each piece of evidence, explicitly: <code>accountVerified</code>, <code>walletLinked</code>, <code>humanCheckPassed</code>, <code>humanCheckExpiresAt</code>, <code>basicVerified</code>, <code>communityVerified</code>.</td></tr>
                   <tr><td><code>passUrl</code></td><td>string</td><td>Public Spiral Pass page, when the pass is public.</td></tr>
                 </tbody>
@@ -203,7 +203,7 @@ export default function DocsPage() {
           <section id="how-the-score-works">
             <h2>How the Score Works</h2>
             <p>
-              The humanity score (0–100 points, exposed as 0–1) is computed on
+              The humanity score (0–100 points) is computed on
               our server from a wallet&apos;s real on-chain activity, read
               from public blockchain endpoints — {NO_DOCS_BIOMETRICS},
               and the client never supplies a score.
@@ -228,7 +228,7 @@ export default function DocsPage() {
               </li>
               <li>
                 <strong>The seal:</strong> the Verified Human seal needs 50
-                points (score 0.5), a fresh human check (a browser check,
+                points (score 50), a fresh human check (a browser check,
                 valid 30 days), and a wallet whose first activity is 90+
                 days old. A fresh or empty wallet scores near 0; a wallet
                 with real mainnet history — especially across networks —

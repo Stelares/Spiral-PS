@@ -12,7 +12,7 @@ const spiral = new SpiralClient({
 try {
   const pass = await spiral.verifyPass("demo");
   console.log(`Pass: ${pass.handle ?? pass.id}`);
-  console.log(`Score: ${Math.round(pass.score * 100)} — verifiedHuman: ${pass.verifiedHuman}`);
+  console.log(`Score: ${pass.score} / 100 — verifiedHuman: ${pass.verifiedHuman}`);
   console.log(`Method: ${pass.method}${pass.method === "social" ? ` (communityVerified: ${pass.communityVerified})` : ""}`);
   console.log(`URL: ${pass.passUrl}`);
 

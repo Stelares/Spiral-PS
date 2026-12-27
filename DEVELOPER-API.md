@@ -23,7 +23,7 @@ Base URL: `https://api.spiralid.com`
 Response envelope: `{ "success": true, "data": { … } }`.
 Errors: `{ "success": false, "error": { "message", "code" } }`.
 
-Pass response fields (score is 0–1, three decimals; the wallet is
+Pass response fields (score is 0–100, a whole number; the wallet is
 masked — the API never returns a full wallet address for a pass;
 the wallet branch echoes the address you queried, which you
 already know). What never reveals an exact score or a wallet is
@@ -36,7 +36,7 @@ API itself returns the score, so integrators must check
   "id": "spiral_…",
   "handle": "yourhandle",
   "shortCode": "a1B2c3D4",
-  "score": 0.92,
+  "score": 92,
   "isVerified": true,
   "verifiedHuman": true,
   "verification": {
@@ -76,7 +76,7 @@ value on `"verifiedHuman": true`.
 ### The one rule integrators must follow
 
 Check **`verifiedHuman`**, not the raw score, for the strong proof.
-A social pass scores at most 0.40 and only fits low-value use
+A social pass scores at most 40 and only fits low-value use
 (channel access, small giveaways under ~US$ 10/account). Never use
 it for airdrops, votes with value, paid campaigns, or token
 whitelists — those need `verifiedHuman: true`.

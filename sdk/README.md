@@ -1,7 +1,16 @@
-# Spiral ID SDK (skeleton, v0.1.0 — local, not published)
+# Spiral ID SDK (skeleton, v0.2.0 — local, not published)
 
 TypeScript client for the public Spiral ID verify API, plus offline
 verification of Ed25519-signed credentials via the public JWKS.
+
+## Breaking change in v0.2.0 (2026-12-27)
+
+`score` is now **0–100 (whole points)** on every `GET /api/verify`
+response — wallet, pass, social (0–40) and demo (92). Before v0.2.0
+real wallets and passes answered 0–1 while the demo answered 92.
+If you scaled the score yourself (`Math.round(score * 100)`), drop
+that: the value is already points. The seal rule is unchanged —
+gate on `verifiedHuman`, not the raw score.
 
 ## Install
 
@@ -32,7 +41,7 @@ try {
 ```
 
 Check `verifiedHuman`, not the raw score: a social pass scores at
-most 0.40, is never `verifiedHuman`, and only fits low-value use
+most 40, is never `verifiedHuman`, and only fits low-value use
 (`communityVerified`).
 
 ## Verify a wallet (live score, no pass)

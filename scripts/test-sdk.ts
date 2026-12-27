@@ -28,7 +28,7 @@ const demoPass = {
   id: "spiral_demo",
   handle: "demo",
   shortCode: "demo",
-  score: 0.92,
+  score: 92,
   isVerified: true,
   verifiedHuman: true,
   method: "wallet",
@@ -41,7 +41,7 @@ const demoPass = {
 const okFetch = (async () => jsonResponse({ success: true, data: demoPass })) as typeof fetch;
 const client = new SpiralClient({ fetch: okFetch });
 const pass = await client.verifyPass("demo");
-check("verifyPass returns the pass", pass.verifiedHuman === true && pass.score === 0.92);
+check("verifyPass returns the pass", pass.verifiedHuman === true && pass.score === 92);
 const handlePass = await client.verifyPass("@demo");
 check("verifyPass strips a leading @", handlePass.handle === "demo");
 

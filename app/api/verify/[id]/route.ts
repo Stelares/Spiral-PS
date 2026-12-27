@@ -52,10 +52,14 @@ interface Props { params: Promise<{ id: string }> }
  * fixture (`demo: true`, no wallet), it keeps its demo seal and
  * answers without a database.
  *
- * Score scale: the API exposes scores 0–1 for real wallets and
- * passes, except the demo pass, whose score is 0–100 (92) to match
- * the /@demo page — the demo is the fixture integrators copy, so
- * it must not teach the wrong scale.
+ * Score scale: the API exposes scores 0–100 (whole points) for
+ * every branch — live wallets, real passes, social passes (0–40)
+ * and the demo pass (92, matching the /@demo page). The internal
+ * stored score is still 0–1 (lib/score.ts); the conversion to
+ * points happens here, at the public boundary, so integrators
+ * never see the 0–1 scale. v0.2.0 breaking change (2026-12-27):
+ * real wallets and passes used to answer 0–1 while the demo
+ * answered 0–100 — the inverted confusion is gone.
  *
  * Auth: optional API key via `Authorization: Bearer spiral_live_...` or
  * `x-api-key`. With a valid key the limit is 600 requests/minute per key
@@ -115,7 +119,9 @@ export async function GET(request: Request, { params }: Props) {
       : null;
     return ok({
       address: lookupId.toLowerCase(),
-      score,
+      // Public scale is 0–100 (whole points); the internal score
+      // from humanityScore is 0–1 — converted at this boundary.
+      score: scoreToPct(score),
       isVerified,
       // New bar; no-DB (or failed state read) is fail-closed: false,
       // never the legacy score seal (see header).
@@ -132,7 +138,8 @@ export async function GET(request: Request, { params }: Props) {
       handle: pass.handle,
       ...(pass.demo ? { demo: true } : {}),
       shortCode: pass.shortCode,
-      score: pass.score,
+      // Social points are 0–40 on the 0–100 scale (0.40 stored).
+      score: scoreToPct(pass.score),
       isVerified: pass.isVerified,
       // A social pass is NEVER verifiedHuman: Community Verified (max
       // 40) is a different, weaker seal. Integrators must check
@@ -163,9 +170,8 @@ export async function GET(request: Request, { params }: Props) {
     handle: pass.handle,
     ...(pass.demo ? { demo: true } : {}),
     shortCode: pass.shortCode,
-    // Demo score is 0–100 (92) to match the /@demo page; real passes
-    // stay 0–1 (see header).
-    score: pass.demo ? scoreToPct(pass.score) : pass.score,
+    // Public scale is 0–100 for every pass, demo included (92).
+    score: scoreToPct(pass.score),
     isVerified: pass.isVerified,
     // New bar; no-DB (or failed state read) is fail-closed: false,
     // never the legacy score seal. The demo pass is a labelled

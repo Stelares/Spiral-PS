@@ -149,15 +149,15 @@ export default function ExplorerLookup() {
             )}
           </p>
           <p>
-            Score <strong>{pass.score > 1 ? Math.round(pass.score) : Math.round(pass.score * 100)}</strong>
-            {/* The API exposes real scores 0–1 but the demo pass
-                0–100 (92, matching the /@demo page): a score above 1
-                is already points, anything else is scaled up.
-                Local Math.round on purpose: scoreToPct lives in
-                lib/score.ts, and importing that module from a client
-                component pulls viem into the browser bundle (~144 KB
-                dead code — proven by the 2026-12-20 build). Documented
-                mirror; server components use scoreToPct directly. */}
+            Score <strong>{Math.round(pass.score)}</strong>
+            {/* The API exposes every score 0–100 (whole points) —
+                wallet, pass, social (0–40) and demo (92) alike, so
+                the value renders as-is. Local Math.round on purpose:
+                scoreToPct lives in lib/score.ts, and importing that
+                module from a client component pulls viem into the
+                browser bundle (~144 KB dead code — proven by the
+                2026-12-20 build). Documented mirror; server
+                components use scoreToPct directly. */}
             {pass.method === "social" ? " / 40 (social scale)" : " / 100"}
             {pass.wallet ? <> · Wallet <span>{pass.wallet}</span></> : null}
             {pass.memberSince ? (

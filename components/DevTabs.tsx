@@ -32,7 +32,7 @@ const RESPONSE = `{
     "id": "demo",
     "handle": "demo",
     "demo": true,
-    "score": 0.92,
+    "score": 92,
     "isVerified": true,
     "verifiedHuman": true,
     "wallet": "0x742d…f44e",

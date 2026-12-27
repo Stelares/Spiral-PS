@@ -14,6 +14,7 @@ export interface VerifyPassResponse {
   id: string;
   handle: string | null;
   shortCode: string | null;
+  /** Humanity score, 0–100 (whole points; social passes at most 40). */
   score: number;
   isVerified: boolean;
   /** The strong proof. False for every social pass, by design. */
@@ -30,6 +31,7 @@ export interface VerifyPassResponse {
 /** What GET /api/verify/<0xWallet> returns (live score, no pass). */
 export interface VerifyWalletResponse {
   address: string;
+  /** Humanity score, 0–100 (whole points). */
   score: number;
   isVerified: boolean;
   verifiedHuman: boolean;

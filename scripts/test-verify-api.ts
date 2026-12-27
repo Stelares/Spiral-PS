@@ -50,7 +50,7 @@ async function body(res: Response): Promise<{
 
 // ---------- 1. demo pass: 200 envelope, masked wallet ----------
 // The demo API score is 0–100 (92), matching the /@demo page —
-// real passes still answer 0–1 (see the route header).
+// every branch answers the same 0–100 scale (v0.2.0, 2026-12-27).
 {
   const res = await get("demo", "10.0.0.1");
   const b = await body(res);

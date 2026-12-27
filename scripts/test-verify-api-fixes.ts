@@ -4,6 +4,9 @@
  *
  * - "@demo" resolves exactly like "demo" (leading "@" stripped).
  * - The demo API score is 92 (0–100), matching the /@demo page.
+ * - The wallet branch answers the same 0–100 scale: a stubbed
+ *   0.87 internal score comes back as 87 — wallet and demo on one
+ *   scale (v0.2.0 breaking change, 2026-12-27).
  * - No-DB wallet branch is fail-closed: a 50+ score wallet answers
  *   verifiedHuman: false with no `verification` block — never the
  *   legacy score seal.
@@ -96,8 +99,9 @@ const wallet = "0x000000000000000000000000000000000000dEaD";
   const b = await body(res);
   check("no-DB wallet → 200", res.status === 200, ` (${res.status})`);
   // The stub proves the score read ran and saw 50+: a live RPC read
-  // of this dead address would answer 0, never 0.87.
-  check("stubbed score read is 0.87 (isVerified true)", b.data?.score === 0.87 && b.data?.isVerified === true);
+  // of this dead address would answer 0, never 0.87 — and the API
+  // converts the internal 0–1 score to 0–100 points (87).
+  check("stubbed score read is 87 on the 0–100 API scale (isVerified true)", b.data?.score === 87 && b.data?.isVerified === true);
   check(
     "no-DB wallet with 50+ score → verifiedHuman is false (fail-closed)",
     b.data?.verifiedHuman === false,
@@ -115,7 +119,7 @@ const wallet = "0x000000000000000000000000000000000000dEaD";
   const b = await body(res);
   check(
     "@wallet → 200, fail-closed verifiedHuman false",
-    res.status === 200 && b.data?.verifiedHuman === false && b.data?.score === 0.87,
+    res.status === 200 && b.data?.verifiedHuman === false && b.data?.score === 87,
     ` (${res.status})`,
   );
 }
@@ -138,6 +142,32 @@ const wallet = "0x000000000000000000000000000000000000dEaD";
     "no-DB @demo → 200, score 92, demo: true",
     res.status === 200 && b.data?.score === 92 && b.data?.demo === true,
     ` (${res.status})`,
+  );
+}
+
+// ---------- 5. wallet and demo branches return the same scale ----------
+{
+  const walletRes = await get(wallet, "10.0.1.5");
+  const walletBody = await body(walletRes);
+  const demoRes = await get("demo", "10.0.1.6");
+  const demoBody = await body(demoRes);
+  const walletScore = walletBody.data?.score as number | undefined;
+  const demoScore = demoBody.data?.score as number | undefined;
+  check(
+    "wallet and demo scores are both whole numbers on the 0–100 scale",
+    typeof walletScore === "number" &&
+      Number.isInteger(walletScore) &&
+      walletScore >= 0 &&
+      walletScore <= 100 &&
+      typeof demoScore === "number" &&
+      Number.isInteger(demoScore) &&
+      demoScore >= 0 &&
+      demoScore <= 100,
+    ` (wallet=${walletScore}, demo=${demoScore})`,
+  );
+  check(
+    "wallet (87) and demo (92) agree on one scale — no 0–1 vs 0–100 split",
+    walletScore === 87 && demoScore === 92,
   );
 }
 
