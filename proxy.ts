@@ -121,12 +121,11 @@ export function proxy(request: NextRequest) {
       locale = localeSeg;
     }
   }
-  // i18n: remember the visitor's language. A previous selection is
-  // stored in the `spiral-locale` cookie (set by the switcher); an
-  // unprefixed page request with a pt-BR/es cookie redirects to the
-  // prefixed URL so the choice survives a fresh visit. English has
-  // no prefix, so an "en" cookie (or none) means no redirect. 302,
-  // not 308: a preference is not a permanent canonical move.
+  // i18n: detect by IP so the visitor never has to pick a language
+  // (Dev, 2026-12-27). Vercel sets x-vercel-ip-country from the
+  // connecting IP on every request; Accept-Language is only the
+  // fallback when that header is absent (local dev, non-Vercel).
+  // 302, not 308: a guess is not a permanent canonical move.
   // Skipped for /dashboard (it has its own redirect to
   // app.spiralid.com) and for non-GET requests (forms must not be
   // redirected). On a single-page subdomain host the same rule
@@ -135,6 +134,14 @@ export function proxy(request: NextRequest) {
   // exclusion above does not apply there and the redirect must
   // fire, or a pt-BR visitor would always land on the English
   // dashboard).
+  // NOTE (2026-12-27 ~16:10): there used to be a `spiral-locale`
+  // cookie branch here that let a saved choice override geo. It
+  // was removed on purpose: the language selector that set the
+  // cookie is gone, so the cookie could never be changed or cleared
+  // from the site — and it was host-only (www), which is exactly
+  // why Dev saw the dashboard in PT (app has no cookie, geo fired)
+  // while www stayed in EN (his old "en" cookie pinned it). IP
+  // decides everywhere now, uniformly.
   const isLocaleRedirectTarget =
     (isLocaleHost &&
       request.method === "GET" &&
@@ -142,27 +149,11 @@ export function proxy(request: NextRequest) {
       !pathname.startsWith("/dashboard/")) ||
     (isSinglePageHost && request.method === "GET" && pathname === "/");
   if (!isLocalePrefix && isLocaleRedirectTarget) {
-    const saved = request.cookies.get("spiral-locale")?.value;
-    if (saved === "pt-BR" || saved === "es") {
+    const detected = detectLocale(request);
+    if (detected) {
       const target = new URL(request.url);
-      target.pathname = `/${saved}${pathname === "/" ? "" : pathname}`;
+      target.pathname = `/${detected}${pathname === "/" ? "" : pathname}`;
       return NextResponse.redirect(target, 302);
-    }
-    // No saved choice: detect by IP so the visitor never has to
-    // pick a language (Dev, 2026-12-27). Vercel sets
-    // x-vercel-ip-country from the connecting IP on every request;
-    // Accept-Language is only the fallback when that header is
-    // absent (local dev, non-Vercel). A saved cookie of any value
-    // (including "en") skips detection entirely, so a visitor who
-    // picked English is never bounced back. 302: a guess is not a
-    // permanent move.
-    if (!saved) {
-      const detected = detectLocale(request);
-      if (detected) {
-        const target = new URL(request.url);
-        target.pathname = `/${detected}${pathname === "/" ? "" : pathname}`;
-        return NextResponse.redirect(target, 302);
-      }
     }
   }
   // The dashboard lives on app.spiralid.com — www.spiralid.com/dashboard
