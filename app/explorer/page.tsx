@@ -22,7 +22,7 @@ export const metadata: Metadata = pageMeta({
  * goes through the existing public GET /api/verify/:id, so private
  * passes answer 404 exactly as the API does. Stats are aggregate
  * counts only (lib/explorer.ts) — no profiles, no per-user rows.
- * Local only for now: not in the sitemap until Dev approves the page.
+ * Listed in the sitemap since the 2026-12-26 audit fix pass.
  */
 export default async function ExplorerPage() {
   const stats = await getExplorerStats();

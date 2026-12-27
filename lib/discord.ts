@@ -25,8 +25,12 @@ import type { SocialScore } from "./social";
  *    Discord account to exactly one pass (unique constraints).
  *  - Link codes are single-use, expire in 15 minutes, and are stored
  *    only as SHA-256 hashes.
- *  - The role is granted only when the pass score meets the guild's
- *    threshold (default 50). Linking alone never grants the role.
+ *  - The Verified Human role is granted only to members who hold the
+ *    full Verified Human seal — linked wallet + score >= 50 + fresh
+ *    human check (30 days) + wallet active 90+ days, as decided by
+ *    lib/verification.ts — and whose score also meets the guild's
+ *    minimum score (default 50, higher on paid plans). Score alone
+ *    never grants the role. Linking alone never grants it.
  *
  * Secrets come from env only: DISCORD_PUBLIC_KEY (interaction
  * signature), DISCORD_BOT_TOKEN (REST role calls), DISCORD_CLIENT_ID
@@ -241,6 +245,77 @@ export function decideBasicGrant(
     return { allowed: false, roleId: null, reason: "basic-role-must-differ-from-verified-human-role" };
   }
   return { allowed: true, roleId: config.basicRoleId, reason: "basic-verified" };
+}
+
+/* ---------------- Verified Human grant decision (pure) ---------------- */
+
+/** Minimal verification shape the Verified Human grant decision
+ *  needs — the caller passes the fresh VerificationState from
+ *  lib/verification.ts (getVerificationStateForWalletAddress, the
+ *  same helper the public API uses); only these two fields are read. */
+export interface VerifiedHumanGrantState {
+  verifiedHuman: boolean;
+  revoked: boolean;
+}
+
+export type VerifiedHumanGrantReason =
+  | "verified-human"
+  | "guild-not-configured"
+  | "verification-revoked"
+  | "verified-human-not-earned"
+  | "below-guild-min-score";
+
+export interface VerifiedHumanGrantDecision {
+  allowed: boolean;
+  /** The role to grant when allowed — the guild's Verified Human
+   *  role (config.roleId). */
+  roleId: string | null;
+  reason: VerifiedHumanGrantReason;
+}
+
+/**
+ * Pure: may this member receive the guild's Verified Human role?
+ *
+ * The role follows the SAME bar as the seal (audit D4, 2026-12-26):
+ * the member must currently hold Verified Human as decided by
+ * lib/verification.ts — linked wallet + score >= 50 + fresh human
+ * check + wallet active 90+ days (or grandfathered) — AND the
+ * fresh score must also meet the guild's own minimum score
+ * (default 50; paid plans may set a higher bar). Score alone never
+ * grants: a 1-day-old wallet with 80 points, or a 90-day wallet
+ * whose human check expired, gets no role. The guild minimum is a
+ * floor-raiser on top of the seal bar, never a replacement for it.
+ */
+export function decideVerifiedHumanGrant(
+  state: VerifiedHumanGrantState,
+  config: Pick<GuildConfig, "roleId" | "minScore"> | null,
+  scorePct: number,
+): VerifiedHumanGrantDecision {
+  if (!config) return { allowed: false, roleId: null, reason: "guild-not-configured" };
+  if (state.revoked) return { allowed: false, roleId: null, reason: "verification-revoked" };
+  if (!state.verifiedHuman) {
+    return { allowed: false, roleId: null, reason: "verified-human-not-earned" };
+  }
+  if (scorePct < config.minScore) {
+    return { allowed: false, roleId: null, reason: "below-guild-min-score" };
+  }
+  return { allowed: true, roleId: config.roleId, reason: "verified-human" };
+}
+
+/** Human-readable form of the `missing` legs from a
+ *  VerificationState, for grant-refusal replies ("…also needs a
+ *  fresh human check and a wallet active 90+ days"). Pure. */
+export function verifiedHumanMissingSummary(missing: string[]): string {
+  const labels: Record<string, string> = {
+    wallet: "a linked wallet",
+    score: "a score of 50 or more",
+    "human-check": "a fresh human check",
+    "wallet-age": "a wallet active 90+ days",
+  };
+  const parts = missing.map((leg) => labels[leg] ?? leg).filter(Boolean);
+  if (parts.length === 0) return "the full Verified Human bar";
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 export interface GuildMemberProfile {
@@ -868,6 +943,9 @@ export async function getFreshPassScore(
     source: "discord",
     experimental: true,
     scoreUpdatedAt: rows[0].score_updated_at,
+    // Phase 7 history (shadow only): see /api/auth/verify —
+    // without a configured Alchemy key nothing is fetched.
+    historyAddress: rows[0].address,
   });
   if (live.complete || live.score > stored.score) {
     const updated = await db
@@ -921,8 +999,9 @@ export async function recordSocialTrustShadow(live: SocialScore): Promise<void> 
  * 2026-12-19). Evaluates evaluateShield for one linked-wallet
  * /verify attempt with REAL counters, persists the audit row, and
  * logs one structured line — and changes NOTHING about the grant:
- * V1 (score bar + free cap + revocation, decided by the caller)
- * stays the only decision. The result is observed, never applied.
+ * V1 (full Verified Human bar + guild minimum score + free cap,
+ * decided by the caller) stays the only decision. The result is
+ * observed, never applied.
  *
  * Why shadow, not enforcement: there is no admin review surface
  * yet (a `review` has nowhere to land — no queue, no approve

@@ -65,7 +65,7 @@ export interface OidcProviderStatus {
 }
 
 function missingEnv(names: string[]): string {
-  return `Not configured: set ${names.join(", ")} (see AUTH-CREDENTIALS-NEEDED.md)`;
+  return `Not configured: set ${names.join(", ")} (see spiral-id-v2-internal-notes/AUTH-CREDENTIALS-NEEDED.md)`;
 }
 
 /** Pure env check: which provider vars are present, names only, no values. */

@@ -96,7 +96,7 @@ export default async function HomePage() {
               <Link className="btn btn-outline" href="/@demo">See a Spiral Pass</Link>
             </div>
             <div className="trust-row mechanism-row" aria-label="How the mechanism works">
-              <span><b>50</b> points + a human check earns the seal</span>
+              <span><b>50</b> points, a fresh human check, and a wallet 90+ days old earn the seal</span>
               <span><b>5</b> mainnets counted</span>
               <span>testnet farming ≈ <b>5</b> pts, max</span>
             </div>
@@ -182,8 +182,10 @@ export default async function HomePage() {
               <span className="eyebrow">Try It</span>
               <h2>Drag it. Watch where the seal turns on.</h2>
               <p className="lead">
-                A demo pass. Below 50, no seal — no exceptions, no manual
-                review, no document that fixes it.
+                A demo pass. Below 50, no seal — no manual
+                review, no document that fixes it. The one exception is
+                grandfathering: wallets first verified before 2026-12-18
+                keep the seal until their next 90-day revalidation.
               </p>
             </div>
           </Reveal>

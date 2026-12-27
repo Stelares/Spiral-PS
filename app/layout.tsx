@@ -59,6 +59,32 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+// Structured data (audit 2026-12-26 §7.3): Organization + WebSite
+// only — real site name and URL, no invented fields (no social
+// profiles, no founding date, no contact point beyond what the
+// site already publishes). The script type is application/ld+json,
+// not JavaScript, so the nonce CSP does not block it.
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: "Spiral ID",
+      url: SITE_URL,
+      logo: `${SITE_URL}/logo.png`,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: "Spiral ID",
+      inLanguage: "en",
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+  ],
+};
+
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // The header is session-aware: render its first paint from the
   // server session instead of an empty pill that flips to the real
@@ -73,6 +99,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+        />
         <a className="skip-link" href="#main">Skip to content</a>
         <Header initialSession={headerSession} />
         <ServiceWorkerRegister />

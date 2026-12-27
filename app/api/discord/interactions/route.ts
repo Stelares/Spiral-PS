@@ -65,7 +65,7 @@ function isAdmin(interaction: Interaction): boolean {
 }
 
 async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string, userId: string) {
-  const { getGuildConfig, getLinkByDiscordUser, getFreshPassScore, getSocialLinkByDiscordUser, getStoredSocialPassScore, meetsThreshold, grantRole, recordGrant, createLinkCode, linkUrl } = lib;
+  const { getGuildConfig, getLinkByDiscordUser, getFreshPassScore, getSocialLinkByDiscordUser, getStoredSocialPassScore, meetsThreshold, decideVerifiedHumanGrant, verifiedHumanMissingSummary, grantRole, recordGrant, createLinkCode, linkUrl } = lib;
   const { meetsSocialThreshold, SOCIAL_SEAL_POINTS, SOCIAL_MAX_POINTS } = await import("@/lib/social");
   const plans = await import("@/lib/plans");
   const config = await getGuildConfig(guildId);
@@ -94,19 +94,32 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
     });
     const scorePct = scoreToPct(pass?.score ?? 0);
     if (pass && meetsThreshold(pass.score, config.minScore)) {
-      // P1: a revoked verification does not grant, even with a
-      // passing score — revocation propagates to the Discord role
-      // (review §2.4). Best-effort: a lookup failure grants on the
-      // score, so a verification-store outage never locks members out.
-      const { getWalletAddressForPass, isVerificationRevokedForWalletAddress } =
+      // D4 (audit 2026-12-26): the Verified Human role follows the
+      // SAME bar as the seal — the fresh verification state from
+      // lib/verification.ts (the same helper the public API uses),
+      // not the score alone. A 1-day-old wallet with 80 points, or
+      // a 90-day wallet whose human check expired, holds no seal
+      // and gets no role. A state read that fails grants nothing
+      // (fail-closed for the role).
+      const { getWalletAddressForPass, getVerificationStateForWalletAddress } =
         await import("@/lib/verification");
       const walletAddress = await getWalletAddressForPass(link.passId).catch(() => null);
-      if (
-        walletAddress &&
-        (await isVerificationRevokedForWalletAddress(walletAddress).catch(() => false))
-      ) {
+      const state = walletAddress
+        ? await getVerificationStateForWalletAddress(walletAddress).catch(() => null)
+        : null;
+      const decision = decideVerifiedHumanGrant(
+        { verifiedHuman: state?.verifiedHuman ?? false, revoked: state?.revoked ?? false },
+        config,
+        scorePct,
+      );
+      if (!decision.allowed) {
+        if (decision.reason === "verification-revoked") {
+          return reply(
+            "Your Spiral ID verification was revoked (for example, the wallet was unlinked). Re-verify at spiralid.com/verify, then run `/verify` again.",
+          );
+        }
         return reply(
-          "Your Spiral ID verification was revoked (for example, the wallet was unlinked). Re-verify at spiralid.com/verify, then run `/verify` again.",
+          `Your score is ${scorePct}/100, but the Verified Human seal also needs ${verifiedHumanMissingSummary(state?.missing ?? [])}. Re-verify at spiralid.com/verify, then run \`/verify\` again.`,
         );
       }
       const grant = await plans.checkGrantAllowed(guildId, userId);
@@ -296,17 +309,23 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
   if (link) {
     const pass = await getStoredPassScore(link.passId);
     const scorePct = scoreToPct(pass?.score ?? 0);
-    // P1: /check shows a revoked verification as lost, even when the
-    // stored score still passes the bar.
-    const { getWalletAddressForPass, isVerificationRevokedForWalletAddress } =
+    // D4 (audit 2026-12-26): /check names the same seal the role
+    // grant uses — the fresh verification state, not the stored
+    // score alone. A revoked verification shows as lost, even when
+    // the stored score still passes the bar. When the state cannot
+    // be read at all, the display falls back to the stored score
+    // seal (display only — the grant paths stay fail-closed).
+    const { getWalletAddressForPass, getVerificationStateForWalletAddress } =
       await import("@/lib/verification");
     const walletAddress = await getWalletAddressForPass(link.passId).catch(() => null);
-    const revoked =
-      walletAddress &&
-      (await isVerificationRevokedForWalletAddress(walletAddress).catch(() => false));
+    const state = walletAddress
+      ? await getVerificationStateForWalletAddress(walletAddress).catch(() => null)
+      : null;
+    const revoked = state?.revoked ?? false;
+    const sealActive = state ? state.verifiedHuman : (pass?.isVerified ?? false);
     const seal = revoked
       ? "Verified Human seal revoked — re-verify at spiralid.com/verify"
-      : pass?.isVerified
+      : sealActive
         ? "Verified Human seal active"
         : "seal not earned yet (score 50+ is one part of the bar)";
     const threshold = revoked

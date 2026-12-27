@@ -421,6 +421,23 @@ CREATE INDEX IF NOT EXISTS v2_stripe_orders_email_idx ON v2_stripe_orders (custo
 -- serves the filter and the sort with no extra sort step.
 CREATE INDEX IF NOT EXISTS v2_stripe_orders_subscription_created_idx
   ON v2_stripe_orders (subscription_id, created_at DESC);
+-- Audit 2026-12-26 (§7.5): health history for /status. One row per
+-- health probe, at most one write per 5 minutes (the guard lives in
+-- lib/health-samples.ts recordHealthSample — a single atomic
+-- INSERT ... WHERE NOT EXISTS on the latest row's timestamp). Only
+-- status + latencies are stored: no secrets, no IPs, no user data.
+-- Rows are never deleted by the code; the 30-day window is a read
+-- filter in getHealthHistory, so older samples stay available for
+-- longer windows later.
+CREATE TABLE IF NOT EXISTS v2_health_samples (
+  id BIGSERIAL PRIMARY KEY,
+  sampled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status TEXT NOT NULL,
+  database_ms INTEGER,
+  rpc_ms INTEGER,
+  rate_limit_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (sampled_at);
 `;
 
 /**

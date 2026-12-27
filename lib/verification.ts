@@ -879,11 +879,12 @@ export async function getWalletAddressForPass(passId: string): Promise<string | 
 /**
  * Revocation check for Discord grant decisions (review §2.4: a
  * revocation must propagate to the Discord role). The Discord role
- * contract itself stays score-threshold-based (V1 decision) — this
- * only blocks grants for identities whose verification was revoked
- * (e.g. wallet unlinked), until they re-verify. Best-effort: a
- * lookup failure returns false so a verification-store outage never
- * blocks Discord grants.
+ * itself now requires the full Verified Human bar
+ * (getVerificationStateForWalletAddress + decideVerifiedHumanGrant);
+ * this helper is only the revocation leg of that decision, kept for
+ * callers that need the revoked flag on its own (e.g. /check
+ * display). Best-effort: a lookup failure returns false so a
+ * verification-store outage never blocks Discord grants.
  */
 export async function isVerificationRevokedForWalletAddress(
   address: string,

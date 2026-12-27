@@ -75,6 +75,9 @@ export async function POST(request: Request) {
       humanCheck,
       experimental: true,
       scoreUpdatedAt: stored.rows[0]?.updated_at ?? null,
+      // Phase 7 history (shadow only): see /api/auth/verify —
+      // without a configured Alchemy key nothing is fetched.
+      historyAddress: session.address,
     });
 
     if (!stored.rows[0]) return fail("Spiral Pass not found — verify first", 404, "NOT_FOUND");

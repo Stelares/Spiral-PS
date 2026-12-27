@@ -67,8 +67,9 @@ export default function PassDemo({ qrDataUrl }: { qrDataUrl: string }) {
         <h3>Try the seal yourself</h3>
         <p>
           Your humanity score is computed on our server from on-chain
-          activity. Reach <strong>{THRESHOLD}</strong> and the Verified Human
-          seal lights up. Drag the score and see the moment it happens.
+          activity. Reach <strong>{THRESHOLD}</strong> and the seal lights up
+          in this demo — a real seal also needs a fresh human check and a
+          wallet active 90+ days. Drag the score and see the moment it happens.
         </p>
         <label className="demo-label" htmlFor="demo-score">
           Humanity score <span className="mono">{score} / 100</span>

@@ -120,6 +120,11 @@ export async function POST(request: Request) {
           // starts now — pass the read time, not a stored timestamp.
           experimental: true,
           scoreUpdatedAt: new Date(),
+          // Phase 7 history (shadow only): the wallet address
+          // lets the shadow derive anomaly/decay inputs from
+          // Alchemy history when a key is configured; without a
+          // key nothing is fetched and nothing changes.
+          historyAddress: address,
         })
       : null;
     // Wallet age for the verification evidence row (option A leg).

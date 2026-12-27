@@ -66,7 +66,7 @@
   accounts or data, and denial-of-service (do not DoS the service).
 
 ### Rules
-- Report to privacy@spiralid.com (until a dedicated channel exists);
+- Report to legal@spiralid.com (until a dedicated channel exists);
   include steps to reproduce, impact, and a suggested fix.
 - Do NOT access, modify or exfiltrate other users' data; do NOT
   exploit beyond the minimum needed to prove the issue; stop and

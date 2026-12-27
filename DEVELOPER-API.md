@@ -95,30 +95,15 @@ from one IP escalate 401 → 429 via abuse strikes.) Keys are issued by
 hand (dashboard → API keys, max 10 active); only an HMAC hash is
 stored server-side, so a database leak does not leak usable keys.
 
-### Included calls & pay-as-you-go overage (documented only, not billed)
+### Included calls & pay-as-you-go overage (roadmap, not live)
 
-Monthly keyed-call quotas are a documented model, not enforcement:
-nothing meters monthly calls, nothing charges, and nothing blocks a
-caller that passes its included quota. The per-minute rate limits
-above are the only enforcement that exists today. Constants and the
-pure overage helpers live in `lib/api-keys.ts`
-(`API_INCLUDED_CALLS_PER_MONTH`, `API_OVERAGE_RATE_USD_PER_1K`,
-`apiOverageCalls`, `apiOverageCostUsd`).
-
-| Plan | Included keyed calls / month |
-| --- | --- |
-| Free | 0 — uses the public 60 req/min lane; keys are issued for paid plans |
-| Community ($9/mo) | 100,000 |
-| Growth ($19/mo) | 500,000 |
-| Campaign ($29) | 250,000 per 30-day campaign window |
-| Platform ($49/mo) | 2,000,000 |
-
-Overage is US$0.50 per started 1,000 calls over the included quota
-(a placeholder rate — no charge is made today). The cap is soft:
-passing the included quota never blocks calls; a caller is only ever
-stopped by the per-minute rate limit. Overage past the quota is
-recorded for a future billing conversation, never charged and never
-blocking.
+Monthly included-call quotas per plan and pay-as-you-go overage are a
+planned model, not a live feature: nothing meters monthly calls,
+nothing charges for overage, and nothing blocks a caller that passes
+any quota. The per-minute rate limits above are the only enforcement
+that exists today. Quotas and overage pricing will be announced here
+when they are actually enforced — do not build a billing assumption
+on any number in this section.
 
 ### Error codes
 
@@ -188,15 +173,20 @@ naming your community as the audience.
 
 Signing, verification, the delivery queue and the receiver SDK
 helper are implemented in the repo (`lib/webhooks.ts`,
-`lib/webhooks-delivery.ts`, `sdk/webhooks.ts`; tests
-`bun scripts/test-webhooks.ts`). **No endpoint is registered and no
+`lib/webhooks-delivery.ts`, `lib/webhooks-queue-db.ts`,
+`lib/webhooks-drain.ts`, `sdk/webhooks.ts`; tests
+`bun scripts/test-webhooks.ts`,
+`bun scripts/test-webhook-queue-db.ts`,
+`bun scripts/test-webhook-drain.ts`). **No endpoint is registered and no
 delivery leaves the machine**: delivery stays disabled until Dev
 sets `SPIRALID_WEBHOOKS_ENABLED=1` and registers receiver URLs +
 secrets via `SPIRALID_WEBHOOK_ENDPOINTS`. Emission points exist in
 the verification/seal paths (`revokeVerification` in
 `lib/verification.ts`, `recordGrant` / `removeGrant` in
 `lib/discord.ts`) and are fail-open logging only — they never block
-the live flow. Do not build a receiver that assumes delivery today.
+the live flow. Once endpoints are configured, deliveries leave
+through the drain below — do not build a receiver that assumes
+delivery before endpoints exist.
 
 ### Events
 
@@ -248,6 +238,56 @@ score, or private field. Example:
      grant.
   4. Only then process the event.
 
+### Delivery drain
+
+Enqueued events are delivered by a drain, not by the emission
+path. Delivery records are persistent (`v2_webhook_deliveries`,
+`lib/webhooks-queue-db.ts`), so a restart never loses a queued
+event.
+
+- **Inline (best-effort):** after enqueueing, the emitter
+  triggers `processDueDeliveriesDb` fire-and-forget, so delivery
+  is usually attempted within seconds of the event, without
+  delaying the request that emitted it. A drain failure never
+  breaks that request. In serverless the runtime may freeze
+  before the background attempt finishes, so this is a fast path,
+  not a guarantee.
+- **Scheduled (reliable):** `POST /api/webhooks/drain` runs
+  `processDueDeliveriesDb` over the persistent queue. A Vercel
+  Cron Job calls it once a day (`vercel.json`, `0 2 * * *` UTC).
+  On the Hobby plan Vercel Cron Jobs run at most once a day, at
+  any point inside the scheduled hour (02:00–02:59 UTC) — a retry
+  can therefore wait up to a day for the next cron run; the inline
+  drain covers the usual case, and the dead-letter rule (5
+  attempts, then manual inspection) still applies. Vercel calls
+  Cron Jobs a legacy feature it plans to migrate to Schedules.
+- **Auth:** the route accepts either `Authorization: Bearer
+  $CRON_SECRET` (the standard Vercel cron mechanism — set
+  `CRON_SECRET` to a random string of at least 16 characters in
+  the Vercel project; Vercel sends it automatically on every cron
+  invocation) or `x-webhook-drain-secret:
+  $SPIRALID_WEBHOOK_DRAIN_SECRET` (manual calls and external
+  schedulers). Both are compared in constant time; the route
+  fails closed when the corresponding variable is unset. No
+  secret is ever logged.
+- **Responses:** `401` without a valid secret; `404` when
+  webhooks are not configured (`SPIRALID_WEBHOOKS_ENABLED=1`
+  plus at least one endpoint); `503` when no database is
+  configured or the drain itself fails (the route never throws);
+  `200` with `{ success: true, attempted, delivered,
+  deadLettered, stillPending }` when the drain ran.
+- **External trigger:** any scheduler (or a manual call) can hit
+  the same route more often than the daily cron, e.g. every 5
+  minutes:
+
+```sh
+curl -X POST https://www.spiralid.com/api/webhooks/drain \
+  -H "x-webhook-drain-secret: $SPIRALID_WEBHOOK_DRAIN_SECRET"
+```
+
+  Retries stay idempotent — receivers deduplicate by
+  `Spiral-Idempotency-Key`.
+
 ### Retries
 
 Delivery retries with exponential backoff and jitter, up to 5
@@ -291,10 +331,10 @@ code: `SPIRALID_WEBHOOKS_ENABLED=1` plus
 `SPIRALID_WEBHOOK_ENDPOINTS` as a JSON array of
 `{"url": "https://…", "secret": "whsec_…"}` (HTTPS only; secrets
 are kept in memory and stored hashed, like API keys). No endpoint
-is registered today, and there is no management UI yet — that is
-the remaining step before the first real delivery, along with
-persistent storage for endpoints and delivery records (the queue
-is in-memory in this phase).
+is registered today, and there is no management UI yet. The drain
+that delivers to registered endpoints is `POST /api/webhooks/drain`
+(see "Delivery drain" above); the remaining step before the first
+real delivery is registering an endpoint.
 
 ### What webhooks will NOT do
 

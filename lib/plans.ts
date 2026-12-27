@@ -8,10 +8,10 @@ import { ensureSchema, getDb } from "./db";
  * production DATABASE_URL in the environment where it runs) or with
  * the SQL in DESIGN.md — or automatically by the Stripe webhook
  * (app/api/stripe/webhook/route.ts) plus the buyer claim on
- * /pricing/success, once Stripe checkout is live. There is no
+ * /pricing/success. Paid plans check out through Stripe Payment Links
+ * (see lib/stripe.ts) — checkout is live. There is no
  * self-service upgrade in Discord: a server admin cannot upgrade
- * their own server, and /pricing says paid plans start by email
- * while checkout is being switched on.
+ * their own server from inside Discord.
  *
  * - free: bot in 1 server, 100 verified members / calendar month,
  *   minimum score fixed at 50 (the seal bar).

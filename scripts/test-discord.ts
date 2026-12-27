@@ -10,11 +10,13 @@ import {
   DISCORD_APPLICATION_ID,
   DISCORD_COMMANDS,
   DISCORD_PERMISSIONS,
+  decideVerifiedHumanGrant,
   grantRole,
   hashLinkCode,
   meetsThreshold,
   newLinkCode,
   removeRole,
+  verifiedHumanMissingSummary,
   verifyDiscordSignature,
 } from "../lib/discord";
 import { PLANS, freeLimitMessage, planIsActive } from "../lib/plans";
@@ -255,6 +257,9 @@ const IDENTITY_BASIC = "identity-test-basic-001";
 const USER_HIGH = "100000000000000001";
 const USER_LOW = "100000000000000002";
 const USER_MID = "100000000000000003";
+/** Score 80, wallet 1 day old, no human check: the audit D4 case —
+ *  score alone would grant, the full bar must refuse. */
+const USER_NOCHECK = "100000000000000007";
 const USER_UNLINKED = "100000000000000004";
 const USER_ADMIN = "100000000000000005";
 /** Snowflake for an account created 2020-06-01 (old enough to seal). */
@@ -263,12 +268,57 @@ const snowflakeFor = (ms: number) =>
 const USER_SOCIAL_OLD = snowflakeFor(Date.UTC(2020, 5, 1));
 const USER_SOCIAL_YOUNG = snowflakeFor(Date.UTC(2026, 10, 1));
 
-fakeDb.seedPass("spiral_test_high", { address: "0x0000000000000000000000000000000000000001", score: 0.8, isVerified: true });
+fakeDb.seedPass("spiral_test_high", { address: "0x0000000000000000000000000000000000000001", score: 0.8, isVerified: true, createdAt: new Date("2026-12-20T00:00:00.000Z") });
 fakeDb.seedPass("spiral_test_low", { address: "0x0000000000000000000000000000000000000002", score: 0.3, isVerified: false });
-fakeDb.seedPass("spiral_test_mid", { address: "0x0000000000000000000000000000000000000003", score: 0.6, isVerified: true });
+fakeDb.seedPass("spiral_test_mid", { address: "0x0000000000000000000000000000000000000003", score: 0.6, isVerified: true, createdAt: new Date("2026-12-20T00:00:00.000Z") });
+fakeDb.seedPass("spiral_test_nocheck", { address: "0x0000000000000000000000000000000000000004", score: 0.8, isVerified: true, createdAt: new Date("2026-12-20T00:00:00.000Z") });
 fakeDb.discordLinks.set(USER_HIGH, { passId: "spiral_test_high", createdAt: new Date() });
 fakeDb.discordLinks.set(USER_LOW, { passId: "spiral_test_low", createdAt: new Date() });
 fakeDb.discordLinks.set(USER_MID, { passId: "spiral_test_mid", createdAt: new Date() });
+fakeDb.discordLinks.set(USER_NOCHECK, { passId: "spiral_test_nocheck", createdAt: new Date() });
+// D4 (audit 2026-12-26): the wallet /verify grant now requires the
+// full Verified Human bar, so HIGH and MID hold the whole seal —
+// linked wallet + fresh human check + wallet age 120 days. Their
+// createdAt is after the 2026-12-18 bar, so the grant comes from
+// the bar itself, not grandfathering. NOCHECK is the audit's case:
+// a 1-day-old wallet with score 80 and no human check — linked,
+// but holding no seal.
+const freshCheck = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000001", { identityId: "identity-test-high-001", ageDays: 120, humanCheckExpiresAt: freshCheck });
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000003", { identityId: "identity-test-mid-001", ageDays: 120, humanCheckExpiresAt: freshCheck });
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000004", { identityId: "identity-test-nocheck-001", ageDays: 1 });
+
+// --- decideVerifiedHumanGrant: the full seal bar, not score alone ---
+const vhConfig = { roleId: ROLE1, minScore: 50 };
+check(
+  "Verified Human grant: sealed member at 80 meets the bar",
+  decideVerifiedHumanGrant({ verifiedHuman: true, revoked: false }, vhConfig, 80).allowed === true,
+);
+check(
+  "Verified Human grant: score-only member (no seal) gets no role",
+  decideVerifiedHumanGrant({ verifiedHuman: false, revoked: false }, vhConfig, 80).reason ===
+    "verified-human-not-earned",
+);
+check(
+  "Verified Human grant: revoked member gets no role even with the seal",
+  decideVerifiedHumanGrant({ verifiedHuman: true, revoked: true }, vhConfig, 80).reason ===
+    "verification-revoked",
+);
+check(
+  "Verified Human grant: sealed member below a custom 70 bar gets no role",
+  decideVerifiedHumanGrant({ verifiedHuman: true, revoked: false }, { roleId: ROLE1, minScore: 70 }, 60)
+    .reason === "below-guild-min-score",
+);
+check(
+  "Verified Human grant: no guild config grants nothing",
+  decideVerifiedHumanGrant({ verifiedHuman: true, revoked: false }, null, 80).reason ===
+    "guild-not-configured",
+);
+check(
+  "missing-legs summary names the human check and wallet age",
+  verifiedHumanMissingSummary(["human-check", "wallet-age"]) ===
+    "a fresh human check and a wallet active 90+ days",
+);
 fakeDb.guildPlans.set(GUILD2, { plan: "community", endsAt: null });
 
 async function postInteraction(
@@ -456,6 +506,17 @@ const verifyMidBelowCustom = await postInteraction(command("verify", GUILD2, USE
 check("/verify below a custom 70 bar refuses", replyContent(verifyMidBelowCustom).includes("score is 60/100 and this server asks for 70"));
 const verifyHighCustom = await postInteraction(command("verify", GUILD2, USER_HIGH, "0"));
 check("/verify above a custom 70 bar grants", replyContent(verifyHighCustom).includes("✅ Verified human — score 80/100"));
+
+// D4: the audit's case — score 80, 1-day-old wallet, no human check.
+// Score alone would have granted; the full bar must refuse, with no
+// Discord role call at all.
+discordCalls.length = 0;
+const verifyNoCheck = await postInteraction(command("verify", GUILD1, USER_NOCHECK, "0"));
+check(
+  "/verify with score 80 but no human check refuses the role",
+  replyContent(verifyNoCheck).includes("also needs a fresh human check") &&
+    !discordCalls.some((c) => c.url.includes("/roles/")),
+);
 
 // --- /verify: role grant failure is a retryable, readable error ---
 roleGrantBehavior = "fail-500";

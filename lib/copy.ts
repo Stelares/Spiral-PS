@@ -36,5 +36,5 @@ export const NOT_PROOF_OF_HUMAN =
  */
 export const DISCORD_SETUP_STEP = [
   "Add the bot, run /setup",
-  "Install Spiral ID, then an admin runs /setup and picks the Verified Human role. On the Free plan the bar is fixed at 50 — the same bar as the seal; paid plans can set a custom minimum score. Add social:true to also let members verify without a wallet.",
+  "Install Spiral ID, then an admin runs /setup and picks the Verified Human role. On the Free plan the bar is fixed at 50 — and the role is granted only to members who hold the full Verified Human seal (linked wallet, score 50+, fresh human check, wallet active 90+ days); paid plans can set a custom minimum score. Add social:true to also let members verify without a wallet.",
 ] as const;

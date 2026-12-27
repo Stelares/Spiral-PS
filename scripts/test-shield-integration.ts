@@ -173,6 +173,17 @@ fakeDb.discordLinks.set(USER_NEAR, { passId: "spiral_shield_near", createdAt: ne
 fakeDb.discordLinks.set(USER_CLEAN, { passId: "spiral_shield_clean", createdAt: new Date() });
 fakeDb.discordLinks.set(USER_HAMMER, { passId: "spiral_shield_hammer", createdAt: new Date() });
 fakeDb.discordLinks.set(USER_NOAUDIT, { passId: "spiral_shield_noaudit", createdAt: new Date() });
+// D4 (audit 2026-12-26): the /verify wallet grant now requires the
+// full Verified Human bar, so these fixtures hold the whole seal —
+// linked wallet + fresh human check + wallet age 120 days — not just
+// a passing score. (createdAt defaults to now, after the 2026-12-18
+// bar, so the grant below comes from the bar itself, not
+// grandfathering.)
+const freshCheck = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000011", { identityId: "identity-shield-near", ageDays: 120, humanCheckExpiresAt: freshCheck });
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000012", { identityId: "identity-shield-clean", ageDays: 120, humanCheckExpiresAt: freshCheck });
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000013", { identityId: "identity-shield-hammer", ageDays: 120, humanCheckExpiresAt: freshCheck });
+fakeDb.seedWalletVerification("0x0000000000000000000000000000000000000014", { identityId: "identity-shield-noaudit", ageDays: 120, humanCheckExpiresAt: freshCheck });
 
 const rowsFor = (userId: string) =>
   fakeDb.shieldDecisions.filter((r) => r.applicantHash === shieldApplicantHash(GUILD, userId));

@@ -10,6 +10,14 @@ import {
 } from "./trust-engine";
 import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain } from "./wallet-age";
 import { solanaShadowObservation } from "./adapters/solana";
+import { createAlchemyHistoryProvider } from "./history/alchemy";
+import {
+  fetchHistoryFeatures,
+  historyFeaturesToExperimentalInput,
+  type DerivedHistoryFeatures,
+  type HistoryProvider,
+} from "./history-provider";
+import { isAddress } from "./address";
 
 /**
  * Trust Engine V2 — SHADOW MODE (live in production, decides NOTHING).
@@ -203,10 +211,45 @@ export async function recordTrustShadow(
      * (fail closed on the nudge only — the seal still stands).
      */
     scoreUpdatedAt?: Date | string | null;
+    /**
+     * Phase 7 — wallet address for the history-derived
+     * experimental signals. Only read when `experimental` is
+     * true. When present, the shadow attempts the default
+     * Alchemy history provider (key from
+     * `SPIRALID_ALCHEMY_API_KEY`) within `historyBudgetMs` and
+     * derives the anomaly/decay inputs from the fetched history
+     * instead of abstaining. When the key is absent the provider
+     * is unavailable and NOTHING is fetched — the auto-build
+     * below runs exactly as before (all unknown, never a flag).
+     * A slow or failing history fetch degrades to the same
+     * auto-build, never to a blocked verification. The history
+     * attempt never changes the V1 score, the V2 composite, a
+     * seal, or the shadow row — it only fills in experimental
+     * inputs that were unknown before.
+     */
+    historyAddress?: string;
+    /** History provider override (tests inject a fixture
+     *  provider here; production uses the Alchemy default). */
+    historyProvider?: HistoryProvider;
+    /** Budget for the history fetch (default 5 s). */
+    historyBudgetMs?: number;
   } = {},
 ): Promise<TrustEngineResult | null> {
   try {
     if (!trustShadowEnabled()) return null;
+    // Phase 7 history fetch (shadow only): start it BEFORE the
+    // age wait so it runs in parallel with the age lookup instead
+    // of adding to the latency. It only starts when the caller
+    // opted into the experimental signals AND passed a wallet
+    // address AND the provider is available (key configured).
+    // Without a key this is a synchronous no-op.
+    let historyPromise: Promise<DerivedHistoryFeatures | null> | null = null;
+    if (opts.experimental === true && opts.historyAddress !== undefined && isAddress(opts.historyAddress)) {
+      const historyProvider = opts.historyProvider ?? createAlchemyHistoryProvider();
+      if (historyProvider.available()) {
+        historyPromise = fetchHistoryFeatures(historyProvider, opts.historyAddress).catch(() => null);
+      }
+    }
     let walletAgeDays: number | null = null;
     if (opts.agePromise) {
       // Budget AFTER the V1 score read: the lookup already ran in
@@ -218,14 +261,40 @@ export async function recordTrustShadow(
         new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
     }
+    // Phase 7 history result (shadow only): the fetch ran in
+    // parallel above; wait for it only up to the budget. A
+    // timeout, a failed fetch, or unavailable features degrade
+    // to the auto-build below — the history attempt can only
+    // fill in unknown inputs, never block or change anything.
+    let historyFeatures: DerivedHistoryFeatures | null = null;
+    if (historyPromise !== null) {
+      const historyBudgetMs = opts.historyBudgetMs ?? 5_000;
+      historyFeatures = await Promise.race([
+        historyPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), historyBudgetMs)),
+      ]);
+    }
     // Phase 6 experimental auto-build (see the `experimental` opt
     // above): only what is actually known. An explicit
     // `experimentalInput` wins — the auto-build only fills the gap
     // when the caller opted in without supplying one.
+    // Phase 7: when history was fetched successfully, the
+    // auto-build is built FROM the derived features (spike /
+    // gas / bridge / last-activity now measured instead of
+    // unknown); when the fetch failed or the provider was
+    // unavailable, the auto-build is exactly the Phase 6 one
+    // (all unknown, detectors abstain, no decay, cluster null).
+    const historyInput =
+      historyFeatures !== null && historyFeatures.available
+        ? historyFeaturesToExperimentalInput(historyFeatures, {
+            scoreUpdatedAt: opts.scoreUpdatedAt ?? null,
+            walletAgeDays,
+          })
+        : undefined;
     const experimentalInput =
       opts.experimentalInput ??
       (opts.experimental === true
-        ? {
+        ? (historyInput ?? {
             anomaly: {
               activitySpike: {
                 dormantDaysBeforeWindow: null,
@@ -235,7 +304,7 @@ export async function recordTrustShadow(
             },
             daysSinceLastActivity: null,
             scoreUpdatedAt: opts.scoreUpdatedAt ?? null,
-          }
+          })
         : undefined);
     const v2 = trustEngineFromWallet(live, {
       walletAgeDays,

@@ -54,10 +54,10 @@ embeddable SVG badge for the Spiral Pass.
 - `/dashboard` — panels app: Overview, Spiral Pass, Score (per-network
   breakdown + recheck), Developers (API keys), Security — sidebar on
   desktop, fixed bottom tab bar on mobile
-- `/pricing` — Free / Community US$9/mo / Campaign US$29 / Platform
+- `/pricing` — Free / Community US$9/mo / Growth US$19/mo / Campaign US$29 / Platform
   US$49/mo; humans free, Stripe checkout live
 - `/giveaway` — giveaway use-case page (live in production since
-  2026-12-18; NOT in the sitemap — inclusion needs Dev's decision)
+  2026-12-18; listed in the sitemap since 2026-12-19, by Dev's decision)
 - `/explorer` — public-pass lookup + aggregate counts (live in
   production since 2026-12-18; not in the sitemap)
 - `/connect/demo` — Spiral Connect demo (Continue with Google as an
@@ -91,7 +91,6 @@ embeddable SVG badge for the Spiral Pass.
   ceremony caveat stated honestly)
 - `AUTH-FUNCTIONAL.md` — functional auth (wallet, Google, passkey,
   recovery codes) + Spiral Connect server
-- `AUTH-CREDENTIALS-NEEDED.md` — Dev guide to configure Google sign-in
 - `DEVELOPER-API.md` — public verify API, SDK skeleton, signed-webhook
   design, Explorer
 - `PASS-EVOLUTION.md` — Spiral Pass: QR, trust levels, revocation,
@@ -101,8 +100,5 @@ embeddable SVG badge for the Spiral Pass.
   advice; drafts unpublished, lawyer still needed)
 - `SECURITY-AUDIT-SCOPE.md` — external audit / bug bounty scope
   (prepared, not hired/launched)
-- `ESTUDO-VITALIK.md` — Vitalik study behind the design (Portuguese)
-- `NOTAS-GITHUB.md` — project history and GitHub sync instructions
-  (in Portuguese)
 
 Never commit a real `.env` — only `.env.example` with variable names.

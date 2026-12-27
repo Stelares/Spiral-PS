@@ -88,10 +88,8 @@ export default function TransparencyPage() {
             <section className="card feature-card">
               <h3>Open source</h3>
               <p>
-                The code and the zero-knowledge design are published in the
-                public repository —{" "}
-                <a href="https://github.com/Spiral-ID">github.com/Spiral-ID</a>{" "}
-                — so anyone can read what the service actually does.
+                To be confirmed — the code and the zero-knowledge design
+                are not published in a public repository yet.
               </p>
             </section>
           </div>
@@ -154,8 +152,8 @@ export default function TransparencyPage() {
               <h3>Zero-knowledge, honestly</h3>
               <p>
                 The ZK proof is a real Groth16 proof, with the circuit and
-                verification key published in the repository (see{" "}
-                <code>ZK-DESIGN.md</code>). Honest caveat, stated there and
+                verification key documented in <code>ZK-DESIGN.md</code> in
+                the repository. Honest caveat, stated there and
                 in the docs: the Groth16 setup was a single-operator local
                 ceremony, so a multi-party ceremony is still the
                 production-grade next step — and the server remains the
@@ -173,6 +171,43 @@ export default function TransparencyPage() {
               </p>
             </section>
           </div>
+        </section>
+      </Reveal>
+
+      <Reveal>
+        <section className="trust-section">
+          <div className="section-head">
+            <span className="eyebrow">The Seal</span>
+            <h2>What the Verified Human seal actually requires</h2>
+          </div>
+          <div className="grid grid-2 signature-grid">
+            <section className="card feature-card">
+              <h3>The four legs</h3>
+              <p>
+                The seal is earned only when all four hold at once: a wallet
+                linked to the account, a humanity score of 50 or more, a
+                fresh human check (valid 30 days), and a wallet active for
+                90+ days. Score alone is never enough.
+              </p>
+            </section>
+            <section className="card feature-card">
+              <h3>Grandfathering</h3>
+              <p>
+                One exception exists: wallets first verified before
+                2026-12-18 keep the seal while their score stays fresh,
+                under the bar that applied then. It ends at the first
+                90-day revalidation that crosses the 90-day boundary, and
+                a revoked wallet loses the seal either way.
+              </p>
+            </section>
+          </div>
+          <p className="pricing-note">
+            The full rule lives in the{" "}
+            <Link href={DOCS_URL}>developer docs</Link> and on{" "}
+            <Link href="/trust">Trust &amp; Safety</Link>. Note: the
+            Discord role named &ldquo;Verified Human&rdquo; is granted on
+            score alone today — it is not the same bar as the seal.
+          </p>
         </section>
       </Reveal>
 

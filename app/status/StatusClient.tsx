@@ -22,8 +22,12 @@ const SERVICES = [
   { key: "rateLimit", label: "Rate limiting", text: "Abuse protection on verify and the API." },
 ] as const;
 
-export default function StatusClient() {
-  const [health, setHealth] = useState<Health | null>(null);
+export default function StatusClient({ initialHealth }: { initialHealth?: Health | null }) {
+  // First paint comes from the server (app/status/page.tsx runs the
+  // same health check): no-JS visitors and crawlers see the real
+  // state in the HTML, not "Checking…". The client refresh below
+  // keeps it live; a failed refresh falls back to the error state.
+  const [health, setHealth] = useState<Health | null>(initialHealth ?? null);
   const [error, setError] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
 
@@ -61,7 +65,7 @@ export default function StatusClient() {
           {error
             ? "The health endpoint did not answer. The site may be down — try reloading, or write to support@spiralid.com."
             : health
-              ? `Checked ${checkedAt ?? ""} · server time ${new Date(health.timestamp).toLocaleTimeString("en-US", { hour12: false })} · responded in ${health.responseTime}. Refreshes every 30 seconds.`
+              ? `${checkedAt ? `Checked ${checkedAt} · ` : ""}server time ${new Date(health.timestamp).toLocaleTimeString("en-US", { hour12: false })} · responded in ${health.responseTime}. Refreshes every 30 seconds.`
               : "Asking /api/health…"}
         </p>
         <div className="btn-row">

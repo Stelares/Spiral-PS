@@ -1,7 +1,7 @@
 /** RFC 9116 security contact for researchers. */
 export function GET() {
   const body = [
-    "Contact: mailto:privacy@spiralid.com",
+    "Contact: mailto:legal@spiralid.com",
     "Expires: 2027-12-15T00:00:00.000Z",
     "Preferred-Languages: en, pt",
     "Canonical: https://www.spiralid.com/.well-known/security.txt",

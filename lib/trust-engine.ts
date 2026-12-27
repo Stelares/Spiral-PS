@@ -20,6 +20,7 @@ import {
   type ClusterWalletInput,
   type SybilCluster,
 } from "./sybil-cluster";
+import type { DerivedHistoryFeatures } from "./history-provider";
 
 /**
  * Re-exports of the canonical Verified Human thresholds (DUP-A2):
@@ -159,6 +160,15 @@ export interface TrustEngineExperimental {
   revalidation: RevalidationStatus;
   /** The funding-source cluster this wallet belongs to, if any (hashes only). */
   clusterFlag: SybilCluster | null;
+  /**
+   * Phase 7 history-derived features (SHADOW ONLY): first-funder
+   * hash, last-activity day, gas stats, bridge counts — derived
+   * features ONLY, never raw transfers (see
+   * lib/history-provider.ts). Present only when the caller
+   * supplied history-derived features; absent when the history
+   * source was unavailable (the detectors then abstain, as today).
+   */
+  history?: DerivedHistoryFeatures;
   /** True when any anomaly raised or the wallet is in a flagged cluster. */
   anySignal: boolean;
 }
@@ -184,6 +194,16 @@ export interface TrustEngineExperimentalInput {
     walletId: string;
     minClusterSize?: number;
   };
+  /**
+   * Phase 7 history-derived features (SHADOW ONLY): the output of
+   * `deriveHistoryFeatures` (lib/history-provider.ts) — first-
+   * funder hash, last-activity day, gas stats, bridge counts.
+   * Carried through so the experimental return holds ONLY
+   * derived features, never raw transfers. The anomaly inputs
+   * above are built FROM these features by
+   * `historyFeaturesToExperimentalInput`; this field is the echo.
+   */
+  history?: DerivedHistoryFeatures;
   /** Evaluation time for the revalidation flag; defaults to now. */
   nowMs?: number;
 }
@@ -216,6 +236,11 @@ export function computeExperimentalSignals(
     decayedScore,
     revalidation,
     clusterFlag,
+    // Phase 7: echo the history-derived features when the caller
+    // supplied them (derived features only — never raw transfers).
+    // Absent when the history source was unavailable, so existing
+    // callers see exactly the shape they saw before.
+    ...(input.history !== undefined ? { history: input.history } : {}),
     anySignal: anomalies.anyRaised || clusterFlag !== null,
   };
 }

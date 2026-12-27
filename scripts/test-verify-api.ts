@@ -49,18 +49,45 @@ async function body(res: Response): Promise<{
 }
 
 // ---------- 1. demo pass: 200 envelope, masked wallet ----------
+// The demo API score is 0–100 (92), matching the /@demo page —
+// real passes still answer 0–1 (see the route header).
 {
   const res = await get("demo", "10.0.0.1");
   const b = await body(res);
   check("GET /api/verify/demo → 200", res.status === 200, ` (${res.status})`);
   check("envelope is { success: true, data }", b.success === true && typeof b.data === "object");
   check("demo verifiedHuman is true", b.data?.verifiedHuman === true);
-  check("demo score is 0.92", b.data?.score === 0.92);
+  check("demo score is 92 (0–100, like the /@demo page)", b.data?.score === 92);
+  check("demo response carries demo: true", b.data?.demo === true);
+  check("demo handle is demo", b.data?.handle === "demo");
   check(
     "demo wallet is masked, never the full address",
     b.data?.wallet === "0x742d…f44e" && typeof b.data?.wallet === "string" && !(b.data.wallet as string).includes("35Cc"),
   );
   check("demo response carries RateLimit-Limit: 60", res.headers.get("RateLimit-Limit") === "60");
+}
+
+// ---------- 1b. @demo resolves exactly like demo (audit D3) ----------
+{
+  const res = await get("@demo", "10.0.0.11");
+  const b = await body(res);
+  check("GET /api/verify/@demo → 200", res.status === 200, ` (${res.status})`);
+  check("@demo score is 92", b.data?.score === 92);
+  check("@demo carries demo: true", b.data?.demo === true);
+  check("@demo handle is demo", b.data?.handle === "demo");
+  check("@demo verifiedHuman is true", b.data?.verifiedHuman === true);
+  check("@demo wallet is masked", b.data?.wallet === "0x742d…f44e");
+}
+
+// ---------- 1c. @unknown still 404s (the @ strip must not mask misses) ----------
+{
+  const res = await get("@no-such-pass-xyz", "10.0.0.12");
+  const b = await body(res);
+  check(
+    "@unknown pass → 404 NOT_FOUND",
+    res.status === 404 && b.error?.code === "NOT_FOUND",
+    ` (${res.status} ${b.error?.code ?? ""})`,
+  );
 }
 
 // ---------- 2. unknown pass: 404 NOT_FOUND ----------

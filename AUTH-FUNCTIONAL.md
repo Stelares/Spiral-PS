@@ -17,7 +17,7 @@ Status: published to production 2026-12-18 ~07:09 -03 (`dpl_3Rq3gtnJHiVuT2LLgthc
   (RS256), state+nonce HMAC cookie. With no env vars (e.g. a fresh
   environment) the start route returns **501** with the exact missing
   vars and a setup link — never a fake login. See
-  `AUTH-CREDENTIALS-NEEDED.md` for the console steps (Google Cloud
+  `spiral-id-v2-internal-notes/AUTH-CREDENTIALS-NEEDED.md` for the console steps (Google Cloud
   Console, free).
 - **Passkeys / WebAuthn: implemented, no new dependency.** `lib/passkey.ts`
   verifies ES256/RS256 with `node:crypto` + a minimal vendored CBOR
@@ -104,7 +104,7 @@ configured in this environment → database "down" → degraded).
   `/explorer`, `/sitemap.xml`, `/.well-known/openid-configuration`,
   `/api/verify/demo` (demo pass 0.92, Verified Human).
 - Google start **501** in Preview (not configured — expected,
-  see AUTH-CREDENTIALS-NEEDED.md).
+  see spiral-id-v2-internal-notes/AUTH-CREDENTIALS-NEEDED.md).
 - `/auth/sign-in` HTML contains all three methods (Wallet, Google,
   Passkey) plus "does NOT prove you are human" and
   "not configured yet". `/connect/demo` contains exactly the two
@@ -116,7 +116,7 @@ configured in this environment → database "down" → degraded).
 ## What remains pending (not built / not proven)
 
 1. **Google credentials — DONE 2026-12-18 ~14:27 -03** (active in
-   production; `AUTH-CREDENTIALS-NEEDED.md` kept as rotation/re-setup
+   production; `spiral-id-v2-internal-notes/AUTH-CREDENTIALS-NEEDED.md` kept as rotation/re-setup
    reference).
 2. **DB-backed rules unproven here** — identity link/no-merge,
    unlink-last, recovery single-use, revoke-all watermark, Connect
@@ -142,7 +142,7 @@ configured in this environment → database "down" → degraded).
   `app/api/connect/{authorize,consent,token,userinfo,revoke,logout}`,
   `app/.well-known/openid-configuration/route.ts`,
   `scripts/test-{auth-identity,passkey,oidc,connect-e2e}.ts`,
-  `AUTH-FUNCTIONAL.md`, `AUTH-CREDENTIALS-NEEDED.md`.
+  `AUTH-FUNCTIONAL.md`, `spiral-id-v2-internal-notes/AUTH-CREDENTIALS-NEEDED.md`.
 - Changed: `lib/session.ts` (identity claims, pure token helpers,
   rotation preserves claims), `lib/credential.ts` (one additive export
   `connectSigningKey()`), `lib/auth-identity.ts` (encrypted wallet

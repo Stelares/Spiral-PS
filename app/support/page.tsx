@@ -45,7 +45,7 @@ const PLANS = [
   },
   {
     title: "Platform — $49 / month",
-    text: "Unlimited members, custom score, and the public API at 600 requests a minute with API keys from your dashboard.",
+    text: "Unlimited members, custom score, and the public API at 600 requests a minute. API keys are issued by hand — write to support@spiralid.com to request one.",
   },
 ] as const;
 

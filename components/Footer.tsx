@@ -23,7 +23,6 @@ const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
       { href: DOCS_URL, label: "Documentation" },
       { href: `${DOCS_URL}/#quick-start`, label: "Quick Start" },
       { href: `${DOCS_URL}/#api-reference`, label: "API Reference" },
-      { href: "https://github.com/Spiral-ID", label: "GitHub" },
     ],
   },
   {

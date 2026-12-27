@@ -401,6 +401,14 @@ export async function emitWebhookEventDb(
     for (const endpoint of endpoints) {
       await enqueueDeliveryDb(db, endpoint, payload);
     }
+    // Best-effort inline drain (audit item 22): attempt delivery
+    // now instead of waiting for the scheduled drain
+    // (POST /api/webhooks/drain). Fire-and-forget — never awaited,
+    // never throws, never changes the returned value — so a drain
+    // failure can never break the request that emitted the event.
+    // In serverless the runtime may freeze before the background
+    // attempt finishes; the scheduled drain is the reliable path.
+    void processDueDeliveriesDb(db, endpoints).catch(() => undefined);
   } catch {
     // Best-effort enqueue only: the emission already happened (and
     // was logged); a queue failure must never block the caller.

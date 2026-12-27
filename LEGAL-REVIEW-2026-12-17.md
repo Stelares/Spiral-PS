@@ -8,8 +8,8 @@
 > drafts before anything is published.
 >
 > Revised drafts ready for the lawyer:
-> `legal/privacy-draft-2026-12-17.md` and
-> `legal/terms-draft-2026-12-17.md`. Nothing in those drafts has been
+> `spiral-id-v2-internal-notes/legal/privacy-draft-2026-12-17.md` and
+> `spiral-id-v2-internal-notes/legal/terms-draft-2026-12-17.md`. Nothing in those drafts has been
 > published to the site; the live pages are still the 2026-12-15
 > versions.
 
@@ -97,8 +97,8 @@ things the law requires that the text does not provide.
 
 ## Update 2026-12-19 (Front 6 — docs audit)
 
-- The drafts (`legal/privacy-draft-2026-12-17.md`,
-  `legal/terms-draft-2026-12-17.md`) are STILL unpublished and STILL
+- The drafts (`spiral-id-v2-internal-notes/legal/privacy-draft-2026-12-17.md`,
+  `spiral-id-v2-internal-notes/legal/terms-draft-2026-12-17.md`) are STILL unpublished and STILL
   need a lawyer — nothing changed on that front.
 - L4: the Postgres provider is now confirmed as Neon (publicly trusted
   certificate, no extra CA needed) — the "[TO CONFIRM]" for the provider

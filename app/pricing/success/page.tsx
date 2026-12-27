@@ -32,7 +32,9 @@ export default async function PricingSuccessPage({
         </h1>
         <p className="lead">
           Stripe confirmed your payment. One last step: tell us which Discord
-          server this plan belongs to, and it activates right away.
+          server this plan belongs to, and it activates as soon as you claim
+          it here. If you already picked your server before paying, the plan
+          is active on it — no claim needed.
         </p>
       </div>
 

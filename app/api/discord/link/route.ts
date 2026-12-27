@@ -6,6 +6,8 @@ import {
   createLink,
   createSocialLink,
   decideBasicGrant,
+  decideVerifiedHumanGrant,
+  verifiedHumanMissingSummary,
   discordConfigured,
   getGuildConfig,
   getIdentityLinkByDiscordUser,
@@ -65,8 +67,11 @@ const Body = z.object({
  * Wallet (default, unchanged): the signed-in wallet owner presents the
  * single-use code Discord issued them. Anti-Sybil is enforced by the
  * 1:1 unique constraints — one pass per Discord account, one Discord
- * account per pass. The role is granted only if the score meets the
- * guild threshold; linking alone never grants it.
+ * account per pass. The role is granted only to members who hold the
+ * full Verified Human seal (linked wallet + score >= 50 + fresh human
+ * check + wallet active 90+ days, read fresh from
+ * lib/verification.ts) and whose score also meets the guild's
+ * minimum score; linking alone never grants it.
  *
  * Social (no wallet): no website session exists — the single-use code
  * IS the authentication, because Discord issued it to exactly that
@@ -307,19 +312,43 @@ async function linkWallet(request: Request, code: string) {
 
   let roleGranted = false;
   let roleError: string | null = null;
-  // P1: a revoked verification does not grant, even with a passing
-  // score — revocation propagates to the Discord role (review §2.4).
-  let verificationRevoked = false;
-  if (pass.ownerAddress) {
-    verificationRevoked = await import("@/lib/verification")
-      .then((v) => v.isVerificationRevokedForWalletAddress(pass.ownerAddress as string))
-      .catch(() => false);
-  }
-  if (verificationRevoked) {
+  // D4 (audit 2026-12-26): the Verified Human role follows the SAME
+  // bar as the seal — the fresh verification state from
+  // lib/verification.ts (the same helper the public API uses), not
+  // the score alone. A 1-day-old wallet with 80 points, or a 90-day
+  // wallet whose human check expired, holds no seal and gets no
+  // role. The guild's minimum score still applies on top: a paid
+  // plan's higher bar is a floor-raiser, never a replacement.
+  // A state read that fails returns no seal (fail-closed for the
+  // role); the link itself already succeeded above.
+  const walletAddress = pass.ownerAddress ?? session.address;
+  const verificationState = walletAddress
+    ? await import("@/lib/verification")
+        .then((v) => v.getVerificationStateForWalletAddress(walletAddress))
+        .catch(() => null)
+    : null;
+  const decision = decideVerifiedHumanGrant(
+    {
+      verifiedHuman: verificationState?.verifiedHuman ?? false,
+      revoked: verificationState?.revoked ?? false,
+    },
+    config,
+    scorePct,
+  );
+  if (decision.reason === "verification-revoked") {
     roleError =
       "Your Spiral ID verification was revoked (for example, the wallet was unlinked). Re-verify at spiralid.com/verify, then run /verify in Discord again.";
+  } else if (decision.reason === "verified-human-not-earned") {
+    roleError =
+      `Linked, but your score is ${scorePct}/100 and the Verified Human seal also needs ` +
+      `${verifiedHumanMissingSummary(verificationState?.missing ?? [])}. ` +
+      "Re-verify at spiralid.com/verify, then run /verify in Discord again.";
+  } else if (decision.reason === "below-guild-min-score") {
+    roleError =
+      `Linked, but your score is ${scorePct}/100 and this server asks for ${config?.minScore}. ` +
+      "Grow your on-chain activity, hit Recheck Score on spiralid.com, then run /verify in Discord again.";
   }
-  if (config && meetsThreshold(pass.score, config.minScore) && !verificationRevoked) {
+  if (config && decision.allowed) {
     // Defense in depth: the Free monthly cap is also checked here,
     // in case the cap was hit between /verify and the wallet signature.
     const plans = await import("@/lib/plans");
@@ -348,6 +377,10 @@ async function linkWallet(request: Request, code: string) {
     scoreMax: 100,
     isVerified: pass.isVerified,
     sealed: pass.isVerified,
+    /** Full-bar seal state (D4): the role above is granted only
+     *  when this is true — score alone (isVerified/sealed) is not
+     *  the seal. */
+    verifiedHuman: verificationState?.verifiedHuman ?? false,
     minScore,
     meetsThreshold: meetsThreshold(pass.score, minScore),
     roleGranted,

@@ -1076,3 +1076,90 @@ decay factor 1) because `lib/score.ts` reads only txCount/balance
   Growth -> guild dialog -> Skip -> Stripe checkout shows
   "Subscribe to Spiral ID Growth" $19/month. No payment was
   made; first real purchase (any plan) is still unproven.
+
+## Alchemy HistoryProvider — local only (2026-12-26)
+
+- Dev chose Alchemy as the indexer. Built key-less, local only:
+  no deploy (preview or production), no Vercel env change, no
+  Stripe/pricing change. No API key exists yet — live
+  verification waits for the key.
+- New `lib/history-provider.ts`: `HistoryProvider` interface in
+  the `ChainAdapter` spirit (per-chain `getTransfers(address)`
+  returning normalised transfers — hash, from, to, value,
+  timestamp, chain — plus a sampled receipt read for gas, max
+  20 most recent txs per chain). Pure derivation
+  (`deriveHistoryFeatures`): first-funder hash, first/last
+  activity days, dormancy + recent count, bridge share over a
+  curated known-bridge set, gas means per period. Only derived
+  features are ever kept — never raw tx lists, never raw
+  addresses (first funder is a SHA-256 hash, first 12 hex).
+- Known-bridge set (verified 2026-12-26 against the protocols'
+  own docs, not from memory): Optimism + Base L1StandardBridge,
+  Arbitrum L1/L2 GatewayRouter, Polygon PoS RootChainManager +
+  predicates, Across SpokePool (Ethereum), L2StandardBridge
+  predeploy 0x4200…0010 (Optimism/Base). Third-party bridges
+  (Stargate, Wormhole, cBridge, Hop, Li.Fi, Socket) are NOT in
+  the set yet — the bridge share is a lower bound and fails open.
+  Note: an earlier draft had the Base bridge as …2c4b — wrong;
+  the docs say …2c35.
+- New `lib/history/alchemy.ts`: Alchemy adapter — Transfers API
+  (`alchemy_getAssetTransfers`, paginated, newest first, 2
+  pages of 1000 per direction per chain, categories external /
+  internal / erc20) for from/to/value/timestamp; one batched
+  `eth_getTransactionReceipt` call for the 20 most recent
+  transfers per chain (the Transfers API returns no gas).
+  Endpoints are Alchemy's per-chain JSON-RPC subdomains
+  (`<network>.g.alchemy.com/v2/<key>`) for all 6 score chains
+  incl. Amoy. Key ONLY from `SPIRALID_ALCHEMY_API_KEY`; when
+  absent the provider reports unavailable and everything
+  abstains exactly as today. The key never appears in a log or
+  an error (errors name chain + HTTP status only).
+- Shadow wiring only: `recordTrustShadow` accepts the wallet
+  address (`historyAddress`, passed by the three existing call
+  sites — /api/auth/verify, /api/pass/recheck, Discord
+  getFreshPassScore) and, when experimental is on and the key
+  is configured, fetches history within a 5 s budget and builds
+  the experimental input from the derived features (spike /
+  gas / bridge / last-activity decay now measured instead of
+  unknown). On any failure, timeout, or missing key it falls
+  back to the Phase 6 auto-build (all unknown). V1 score,
+  V2 composite, seals, shadow row and the aggregate log line
+  are unchanged — the log-line format is pinned by
+  test-shadow-experimental and still matches byte-for-byte.
+  The derived features ride on `experimental.history`
+  (hashes/days/stats only). The cluster flag stays null: a
+  single wallet's first funder is a batch input for later, not
+  a cluster on its own.
+- Tests: new `scripts/test-history-alchemy.ts` 65/65 (fixtures
+  only — stub fetch, no network, no real key): pagination +
+  page cap, normalisation (null `to`, unparseable dropped),
+  self-transfer de-dup, receipt cap 20 + batched call, missing-
+  key abstention, key never leaks, derived features (first
+  funder hash, dormant 370d, bridge 13/16, gas 10 → 40 gwei),
+  decay on a quiet wallet, shadow wiring (V1 identical with /
+  without history, failing provider degrades to unknown, no
+  fetch attempted without a key). Regressions: anomaly 50/50,
+  sybil-cluster 33/33, trust-engine 86/86, trust-shadow 85/85,
+  score 10/10. `bun run typecheck` clean, ESLint clean on the
+  touched files.
+- Still blocked on Dev: create a free Alchemy account + an app
+  with the 6 networks enabled (Ethereum, Polygon, Base,
+  Arbitrum, Optimism, Amoy) and set `SPIRALID_ALCHEMY_API_KEY`
+  in Vercel (production + preview) — never in chat. Then: live
+  verification of a real wallet's history-fed shadow signals
+  and a preview deploy. No card is needed for the free tier.
+
+## Deploy — Alchemy HistoryProvider (2026-12-26 ~21:05 -03)
+- Pre-flight: `SPIRALID_ALCHEMY_API_KEY` confirmed set for production + preview (names only, value never read); `SPIRALID_CREDENTIAL_SIGNING_KEY` set for production + preview. Rollback `dpl_GGuoCr1VMJTzcdwavyobUaCWKU1n` preserved, never touched. Typecheck clean before deploy.
+- Preview `dpl_EeKqCmAnL5RLgdNvTfyyGENa6Hm9` (https://code-7kdimpr7r-dev-res.vercel.app), READY. Verified via authenticated fetch: /api/health 200 healthy (database/rpc/rateLimit up), / 200 with "Where It Works" + "Try on Discord in 30 seconds", /pricing 200 with Growth $19 + Stripe link, /transparency 200 with UPPE STORE LTDA, /@demo with "Demo data" + 92. No runtime errors (1h); no logs on the preview deployment (shadow path not exercised — no verify/recheck traffic).
+- Production `dpl_7J6XfGqf9q6u4UKQKqixoxjgGHuW`, READY, target production, alias spiralid.com. Verified live on spiralid.com: same five checks, all 200 with the same content markers; no runtime errors (1h).
+- STILL UNVERIFIED (stays for Dev's own test): end-to-end history-fed shadow signals for a real wallet — needs a real wallet verification flow; not claimed. The integration is shadow-only and abstains without the key, so nothing changes for users until that test.
+
+## Audit fix pass — "corrigir tudo" (2026-12-27 ~02:30 -03)
+- Audit: `~/workspace/your_files/auditoria-spiral-id-2026-12-26.md` (5.0/10, ~32% rigorous). All 18 fix items attempted; 17 done in code + live, 1 recorded as not possible (see below).
+- Fixed: (1) `GET /api/verify/@demo` 200, demo API score 92 like the page; (2) home/Pricing state the full 4-leg seal rule, "no exceptions" removed, slider fixed, seal rule on /transparency; (3) "One pass per person, enforced" removed; (4) Discord Verified Human role now requires the full seal (score + fresh human check + wallet 90d) via `decideVerifiedHumanGrant()` in `lib/discord.ts`, all grant sites aligned, UNIQUE DDLs confirmed existing; (5) Pricing x Docs checkout contradiction resolved, README Growth + /giveaway, `.env.example` + `STRIPE_PAYMENT_LINK_GROWTH`, /support "issued by hand", /pricing/success claim wording unified; (6) no-DB verify fail-closed (`verifiedHuman:false`, never legacy score seal); (7) webhook drain live: `POST /api/webhooks/drain` (401 without secret) + inline best-effort drain + `vercel.json` daily cron 02:00 UTC (Hobby max) + `CRON_SECRET` and `SPIRALID_WEBHOOK_DRAIN_SECRET` set in Vercel (Production + Preview, sensitive, values never recorded); (8) /status SSR + `v2_health_samples` (5-min atomic guard) + 30d uptime % + incidents, /explorer in sitemap; (9) JSON-LD Organization + WebSite, robots disallow /auth/, sitemap lastmod, `<label>` finding was a false positive (no form controls on those pages); (10) `/.well-known/security.txt` -> legal@spiralid.com, bounty draft unified; (11) internal PT notes moved to `~/workspace/spiral-id-v2-internal-notes/` (6 files, content preserved, in-repo links updated); (12) DNS: spiralid.com has NO MX records (8.8.8.8 + 1.1.1.1) — no @spiralid.com mailbox can receive mail; needs Dev's mail provider; (13) github.com/Spiral-ID is a user account holding only the old pre-v2 SDK, NOT this code; `Stelares/Spiral-PS` is private — Transparency "Open source" card now says "To be confirmed", footer + docs GitHub links removed (zero `github.com/Spiral-ID` left in repo); (14) no live claims for optional signals/Solana existed to remove; (15) Growth "500,000 included API calls" removed, PAYG marked roadmap; (16) uptime cron already existed (`spiral-id-uptime-monitor`, 30 min, enabled) — no duplicate created; (17) Approve button: local Connect files match the audit description exactly — Dev's fix is NOT in this repo (likely SPIRXA-side); Connect flow untouched, route verified live (guard responds).
+- Caveats: demo API is now the only 0-100 response (real wallets/passes return 0-1 per the documented contract) — full 0-100 API migration is a breaking change needing Dev's decision. `test-zk-full-tmp.ts` (live production ZK flow) not run in this pass; `test-zk.ts` 15/15 + `test-zk-live.ts` 8/8 against production passed. Community Verified role still shares the guild's single configured Discord role object with Verified Human (wording-level ambiguity, predates this fix).
+- Checks: `bun run typecheck` clean; `bun run build` exit 0; test suite 52/54 scripts pass (2 live-ZK scripts deferred as above); server-dependent tests re-run green against a local server with SESSION_SECRET set (production `next start` without it rejects all sessions by design — test-harness note, not a regression).
+- Preview `dpl_EtidD27f8ngrjPv9edFVL3im6qdx` (https://code-61h54rrzv-dev-res.vercel.app), READY. Anonymous curl/browser blocked by Vercel SSO Protection (as before); verified via deployment file listing (new files present in bundle) + local build/render. Production `dpl_5qfUasfwLt7hPQ97n158JhoQGrSp` READY, then `dpl_GWSvapYhN8YBFDrsKJZ1TGE3N5fM` READY (footer/docs GitHub link removal). Verified live on spiralid.com: /api/health 200 healthy; /api/verify/@demo + /demo 200 score 92; home full rule, zero "no exceptions"; Pricing zero removed claims; /transparency seal rule + honest open-source card; /status SSR with live health + 100% uptime (1 sample so far, honest); sitemap explorer + 16 lastmod; robots /auth/; security.txt legal@; /@demo 92; /explorer 200; drain 401 without secret; ZK live 8/8.
+- Rollback `dpl_GGuoCr1VMJTzcdwavyobUaCWKU1n` preserved, never touched. No money spent; no external accounts created; no ZK ceremony; no production data deleted.
+- Still pending for Dev / later phase (unchanged from task): MPC ceremony or PLONK migration; independent audit / bug bounty; support@/security@ mailbox (no MX — needs a mail provider); first real Stripe purchase; passkey test on a real device; Discord social-path test on a real server; full pt/es i18n; Solana live; SESSION_SECRET/KMS separation + legacy-secret removal (2027 dates); Discord/social ID hashing migration (plan only); admin panel/RBAC; infra cost + real user/verification/community numbers (no DB access).

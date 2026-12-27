@@ -8,7 +8,7 @@ import { RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, hasApiKey, ok, rateLimit, rat
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { getDb } from "@/lib/db";
 import { getPass, passUrl } from "@/lib/pass";
-import { humanityScore } from "@/lib/score";
+import { humanityScore, scoreToPct } from "@/lib/score";
 import {
   getVerificationStateForWalletAddress,
   publicVerificationFields,
@@ -44,9 +44,18 @@ interface Props { params: Promise<{ id: string }> }
  * seal. Old wallet-only evidence maps to `walletLinked`, never to
  * `humanCheckPassed`: no silent reclassification.
  *
- * No database (degraded mode): the wallet branch falls back to the
- * legacy score seal for `verifiedHuman`, with `verification.*` all
- * false — the score itself is still a live RPC read.
+ * No database (degraded mode): fail-closed — `verifiedHuman` is
+ * false and the `verification` block is omitted, never the legacy
+ * score seal. A missing database must never upgrade a score-only
+ * read into a Verified Human claim. The score itself is still a
+ * live RPC read. The demo pass is the one exception: a labelled
+ * fixture (`demo: true`, no wallet), it keeps its demo seal and
+ * answers without a database.
+ *
+ * Score scale: the API exposes scores 0–1 for real wallets and
+ * passes, except the demo pass, whose score is 0–100 (92) to match
+ * the /@demo page — the demo is the fixture integrators copy, so
+ * it must not teach the wrong scale.
  *
  * Auth: optional API key via `Authorization: Bearer spiral_live_...` or
  * `x-api-key`. With a valid key the limit is 600 requests/minute per key
@@ -93,23 +102,29 @@ export async function GET(request: Request, { params }: Props) {
   }
   const rateHeaders = rateLimitHeaders(ipRate);
   const { id } = await params;
+  // The public URL form is /api/verify/@handle (home + docs): strip
+  // a leading "@" before any lookup so @demo / @<handle> resolve
+  // exactly like demo / <handle>. The strip runs before the address
+  // check, so /api/verify/@0x… also reaches the wallet branch.
+  const lookupId = id.startsWith("@") ? id.slice(1) : id;
 
-  if (/^0x[a-fA-F0-9]{40}$/.test(id)) {
-    const { score, isVerified } = await humanityScore(id.toLowerCase());
+  if (/^0x[a-fA-F0-9]{40}$/.test(lookupId)) {
+    const { score, isVerified } = await humanityScore(lookupId.toLowerCase());
     const state = getDb()
-      ? await getVerificationStateForWalletAddress(id.toLowerCase()).catch(() => null)
+      ? await getVerificationStateForWalletAddress(lookupId.toLowerCase()).catch(() => null)
       : null;
     return ok({
-      address: id.toLowerCase(),
+      address: lookupId.toLowerCase(),
       score,
       isVerified,
-      // New bar; no-DB fallback is the legacy score seal (see header).
-      verifiedHuman: state ? state.verifiedHuman : isVerified,
+      // New bar; no-DB (or failed state read) is fail-closed: false,
+      // never the legacy score seal (see header).
+      verifiedHuman: state ? state.verifiedHuman : false,
       ...(state ? { verification: publicVerificationFields(state) } : {}),
     }, 200, rateHeaders);
   }
 
-  const pass = await getPass(id).catch(() => null);
+  const pass = await getPass(lookupId).catch(() => null);
   if (!pass || (!pass.isPublic && !pass.demo)) return fail("Spiral Pass not found", 404, "NOT_FOUND");
   if (pass.method === "social") {
     return ok({
@@ -148,10 +163,14 @@ export async function GET(request: Request, { params }: Props) {
     handle: pass.handle,
     ...(pass.demo ? { demo: true } : {}),
     shortCode: pass.shortCode,
-    score: pass.score,
+    // Demo score is 0–100 (92) to match the /@demo page; real passes
+    // stay 0–1 (see header).
+    score: pass.demo ? scoreToPct(pass.score) : pass.score,
     isVerified: pass.isVerified,
-    // New bar; no-DB fallback is the legacy score seal (see header).
-    verifiedHuman: state ? state.verifiedHuman : pass.isVerified,
+    // New bar; no-DB (or failed state read) is fail-closed: false,
+    // never the legacy score seal. The demo pass is a labelled
+    // fixture and keeps its demo seal without a database.
+    verifiedHuman: pass.demo ? pass.isVerified : state ? state.verifiedHuman : false,
     ...(state ? { verification: publicVerificationFields(state) } : {}),
     method: pass.method ?? "wallet",
     wallet: pass.maskedWallet,

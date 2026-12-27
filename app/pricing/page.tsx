@@ -23,7 +23,7 @@ const PLANS = [
     period: "forever",
     tagline: "For humans, and communities getting started.",
     features: [
-      "Spiral Pass with Verified Human seal (50 points + human check)",
+      "Spiral Pass with Verified Human seal (50 points + fresh human check + wallet 90+ days old)",
       "Discord bot for 1 server",
       "Up to 100 verified members / month",
       "Public API — 60 requests / minute",
@@ -57,7 +57,6 @@ const PLANS = [
     tagline: "For growing communities that outgrew Community but don't need API scale yet.",
     features: [
       "Everything in Community",
-      "500,000 included API calls / month",
       "Email support",
     ],
     cta: "Start Growth",
@@ -74,7 +73,6 @@ const PLANS = [
     tagline: "For airdrops and promotions with a deadline.",
     features: [
       "Everything in Community, for a 30-day campaign window",
-      "One pass per person, enforced",
       "End-of-campaign verified count via /stats",
       "Email support",
     ],
@@ -116,7 +114,7 @@ const FAQ = [
   ],
   [
     "How do paid plans start?",
-    "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. After paying, the plan activates on that server right away. If you skip the server step, you point the plan at your server on the confirmation page instead."
+    "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the checkout session and the email used at checkout."
   ],
   [
     "Can I pay with Pix?",
@@ -141,7 +139,7 @@ export default function PricingPage() {
         </p>
         <div className="trust-row mechanism-row" aria-label="Pricing principles">
           <span><b>$0</b> for humans, always</span>
-          <span><b>50</b> points + a human check earns the seal</span>
+          <span><b>50</b> points, a fresh human check, and a wallet 90+ days old earn the seal</span>
           <span><b>No</b> seal for sale, ever</span>
         </div>
       </div>

@@ -27,6 +27,7 @@
  *   const { POST } = await import("../app/api/stripe/webhook/route");
  */
 import type { Pool } from "pg";
+import { hashSubject } from "../lib/auth-identity";
 
 export interface FakeStripeOrder {
   plan: string;
@@ -42,6 +43,22 @@ export interface FakePass {
   score: number;
   isVerified: boolean;
   updatedAt: Date;
+  /** When the wallet was first verified here (v2_users.created_at).
+   *  Decides grandfathering in computeVerificationState. */
+  createdAt: Date;
+}
+
+export interface FakeVerificationRow {
+  id: string;
+  identity_id: string;
+  method: string;
+  provider: string | null;
+  status: string;
+  evidence: Record<string, unknown> | null;
+  passed_at: Date;
+  expires_at: Date | null;
+  revoked_at: Date | null;
+  revoke_reason: string | null;
 }
 
 export interface FakeSocialPass {
@@ -93,6 +110,15 @@ export class FakePool {
   passes = new Map<string, FakePass>();
   socialPasses = new Map<string, FakeSocialPass>();
   socialLinks = new Map<string, { socialPassId: string }>();
+  /** Wallet address (lowercased) -> identity, for the verification
+   *  state read (lib/verification.ts): findIdentityByLinkedAccount
+   *  matches on the SHA-256 subject hash, getLinkedWalletAddress
+   *  returns the address as a legacy-plaintext secret_encrypted
+   *  (decryptField passes non-enc: values through unchanged). */
+  walletIdentities = new Map<string, { identityId: string; address: string }>();
+  identityWallets = new Map<string, string>();
+  /** v2_verifications rows per identity, newest first. */
+  verificationRows = new Map<string, FakeVerificationRow[]>();
   freeReservations = new Map<string, { reservedAt: Date }>();
   /** Every SQL string the handlers issued, in order. */
   queries: string[] = [];
@@ -103,14 +129,68 @@ export class FakePool {
 
   seedPass(
     passId: string,
-    pass: { address: string; score: number; isVerified: boolean; updatedAt?: Date },
+    pass: { address: string; score: number; isVerified: boolean; updatedAt?: Date; createdAt?: Date },
   ): void {
+    const updatedAt = pass.updatedAt ?? new Date();
     this.passes.set(passId, {
       address: pass.address,
       score: pass.score,
       isVerified: pass.isVerified,
-      updatedAt: pass.updatedAt ?? new Date(),
+      updatedAt,
+      createdAt: pass.createdAt ?? updatedAt,
     });
+  }
+
+  /**
+   * Seeds the verification state lib/verification.ts reads for a
+   * wallet: the wallet<->identity link plus the wallet + antibot
+   * rows. `ageDays` is the wallet-age evidence (null = unknown,
+   * caps the bar); `humanCheckExpiresAt` null/omitted means no
+   * human check row at all. A wallet seeded without this call has
+   * no identity and no human check — its Verified Human state is
+   * false unless grandfathered by an old v2_users.created_at.
+   */
+  seedWalletVerification(
+    address: string,
+    opts: { identityId: string; ageDays?: number | null; humanCheckExpiresAt?: Date | null },
+  ): void {
+    const normalized = address.trim().toLowerCase();
+    this.walletIdentities.set(hashSubject(normalized), {
+      identityId: opts.identityId,
+      address: normalized,
+    });
+    this.identityWallets.set(opts.identityId, normalized);
+    const now = new Date();
+    const rows: FakeVerificationRow[] = [
+      {
+        id: `ver-wallet-${opts.identityId}`,
+        identity_id: opts.identityId,
+        method: "wallet",
+        provider: "evm",
+        status: "passed",
+        evidence:
+          typeof opts.ageDays === "number" ? { ageDays: opts.ageDays } : {},
+        passed_at: now,
+        expires_at: null,
+        revoked_at: null,
+        revoke_reason: null,
+      },
+    ];
+    if (opts.humanCheckExpiresAt) {
+      rows.push({
+        id: `ver-antibot-${opts.identityId}`,
+        identity_id: opts.identityId,
+        method: "antibot",
+        provider: "turnstile",
+        status: "passed",
+        evidence: {},
+        passed_at: now,
+        expires_at: opts.humanCheckExpiresAt,
+        revoked_at: null,
+        revoke_reason: null,
+      });
+    }
+    this.verificationRows.set(opts.identityId, rows);
   }
 
   seedSocialPass(pass: FakeSocialPass): void {
@@ -740,6 +820,62 @@ export class FakePool {
       const [userId, socialPassId] = p as [string, string];
       this.socialLinks.set(userId, { socialPassId });
       return { rows: [], rowCount: 1 };
+    }
+
+    // --- Verification state (lib/verification.ts + lib/auth-identity.ts)
+    // The Discord grant reads the fresh Verified Human state for a
+    // wallet: identity by wallet subject hash, linked wallet
+    // address, verification rows, and the v2_users row. Seeded via
+    // seedWalletVerification() / seedPass(); unseeded wallets read
+    // as "no identity, no human check" (verifiedHuman false unless
+    // grandfathered by an old v2_users.created_at).
+    if (s.startsWith("SELECT i.id, i.created_at, i.updated_at FROM v2_identities i JOIN v2_linked_accounts l")) {
+      const [provider, subjectHash] = p as [string, string];
+      if (provider !== "wallet") return empty;
+      const link = this.walletIdentities.get(subjectHash);
+      if (!link) return empty;
+      return {
+        rows: [{ id: link.identityId, created_at: new Date(), updated_at: new Date() } as T],
+        rowCount: 1,
+      };
+    }
+    if (s.startsWith("SELECT secret_encrypted FROM v2_linked_accounts")) {
+      const address = this.identityWallets.get(String(p[0]));
+      if (!address) return empty;
+      return { rows: [{ secret_encrypted: address } as T], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT id, identity_id, method, provider, status, evidence, passed_at, expires_at, revoked_at, revoke_reason FROM v2_verifications WHERE identity_id")) {
+      const rows = [...(this.verificationRows.get(String(p[0])) ?? [])].sort(
+        (a, b) => b.passed_at.getTime() - a.passed_at.getTime(),
+      );
+      return { rows: rows as T[], rowCount: rows.length };
+    }
+    if (s.startsWith("SELECT score, is_verified, created_at, updated_at FROM v2_users WHERE address = $1")) {
+      const wanted = String(p[0]).toLowerCase();
+      for (const pass of this.passes.values()) {
+        if (pass.address.toLowerCase() === wanted) {
+          return {
+            rows: [
+              {
+                score: pass.score,
+                is_verified: pass.isVerified,
+                created_at: pass.createdAt,
+                updated_at: pass.updatedAt,
+              } as T,
+            ],
+            rowCount: 1,
+          };
+        }
+      }
+      return empty;
+    }
+    if (s.startsWith("SELECT address FROM v2_passes WHERE id = $1")) {
+      const pass = this.passes.get(String(p[0]));
+      if (!pass) return empty;
+      return { rows: [{ address: pass.address } as T], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT COUNT(*) AS n FROM v2_social_passes sp")) {
+      return { rows: [{ n: "0" } as T], rowCount: 1 };
     }
 
     throw new Error(`fake db: unhandled SQL: ${s.slice(0, 100)}`);

@@ -409,7 +409,11 @@ curl -X POST https://api.spiralid.com/api/zk/verify \\
               documents, no biometrics. A revoked verification never grants.
               Add it from the <Link href="/discord">Discord page</Link>, then
               an admin runs <code>/setup</code> to pick the role and the
-              minimum score (50 by default, the same bar as the seal).
+              minimum score (50 by default). The role is granted only to
+              members who hold the Verified Human seal — a linked wallet
+              with a score of 50 or more, a fresh human check, and a
+              wallet active 90+ days — not on score alone; paid plans can
+              set a higher minimum score.
             </p>
             <p>
               Members run <code>/verify</code>, get a private single-use
@@ -445,9 +449,11 @@ curl -X POST https://api.spiralid.com/api/zk/verify \\
               (re-verifies don&apos;t count twice) and keep the 50-point
               bar; Community and above are unlimited with a custom minimum
               score, shown in <code>/stats</code> with this month&apos;s
-              usage. Paid plans are assigned by hand after emailing{" "}
-              <a href="mailto:support@spiralid.com">support@spiralid.com</a> — there
-              is no checkout and no automatic billing yet.
+              usage. Paid plans check out securely with Stripe in USD —
+              monthly plans renew through Stripe and cancel anytime. If
+              you pay without picking your server first, claim the plan
+              on <code>/pricing/success</code> with the checkout session
+              and the email used at checkout.
             </p>
           </section>
 
@@ -464,7 +470,6 @@ curl -X POST https://api.spiralid.com/api/zk/verify \\
             <h2>Need Help?</h2>
             <p>Questions about integrating proof of humanity into your product?</p>
             <div className="btn-row">
-              <a className="btn btn-outline" href="https://github.com/Spiral-ID">GitHub Repository</a>
               <Link className="btn btn-outline" href="/pass">About Spiral Pass</Link>
             </div>
           </section>
