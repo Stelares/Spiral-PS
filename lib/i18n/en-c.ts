@@ -288,6 +288,8 @@ export const enC = {
     metaVerifiedC: ".",
     metaPlainDescription: "Proof of humanity, verified with Spiral ID.",
     metaOgAlt: "Spiral ID logo — Spiral Pass",
+    ogTagline: "Proof of humanity, without documents or biometrics.",
+    ogScoreLabel: "Humanity Score / 100",
   },
   passCard: {
     demoBadge: "Demo Pass",

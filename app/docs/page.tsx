@@ -179,6 +179,10 @@ export default async function DocsPage() {
               <code>basicVerified</code>
               {d.basicNoteC}
             </p>
+            <p>
+              <code>id</code>
+              {d.passIdNote}
+            </p>
           </section>
 
           <section id="how-the-score-works">

@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { WITHOUT_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary } from "@/lib/i18n-server";
 import { getPass, SITE_URL } from "@/lib/pass";
 import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
@@ -14,6 +14,12 @@ interface Props { params: Promise<{ id: string }> }
 
 export default async function OpenGraphImage({ params }: Props) {
   const { id } = await params;
+  // Locale-aware: a crawler fetching /pt-BR/…/opengraph-image (or
+  // /es/…) arrives via the proxy rewrite with x-spiral-locale set, so
+  // the image renders in the page locale; the unprefixed canonical
+  // URL has no header and stays English.
+  const dict = await getDictionary();
+  const d = dict.passPage;
   const pass = await getPass(id).catch(() => null);
   const visible = pass && (pass.isPublic || pass.demo);
   const scorePct = visible ? scoreToPct(pass.score) : null;
@@ -75,13 +81,11 @@ export default async function OpenGraphImage({ params }: Props) {
               SPIRAL PASS
             </div>
             <div style={{ fontSize: 72, fontWeight: 800, lineHeight: 1.02, letterSpacing: -2 }}>{state}</div>
-            <div style={{ color: "#c9cdd4", fontSize: 30, lineHeight: 1.4 }}>
-              Proof of humanity, {WITHOUT_DOCS_BIOMETRICS}.
-            </div>
+            <div style={{ color: "#c9cdd4", fontSize: 30, lineHeight: 1.4 }}>{d.ogTagline}</div>
             {scorePct !== null ? (
               <div style={{ display: "flex", alignItems: "baseline", gap: 18 }}>
                 <span style={{ color: "#bef264", fontSize: 96, fontWeight: 800, letterSpacing: -3 }}>{scorePct}</span>
-                <span style={{ color: "#9aa1ad", fontSize: 30 }}>Humanity Score / 100</span>
+                <span style={{ color: "#9aa1ad", fontSize: 30 }}>{d.ogScoreLabel}</span>
               </div>
             ) : null}
             <div style={{ color: "#bef264", fontSize: 28, fontWeight: 700 }}>

@@ -288,6 +288,8 @@ export const ptBRC = {
     metaVerifiedC: ".",
     metaPlainDescription: "Prova de humanidade, verificada com Spiral ID.",
     metaOgAlt: "Logotipo da Spiral ID — Spiral Pass",
+    ogTagline: "Prova de humanidade, sem documentos ou biometria.",
+    ogScoreLabel: "Pontuação de Humanidade / 100",
   },
   passCard: {
     demoBadge: "Passe de demonstração",

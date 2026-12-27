@@ -74,6 +74,8 @@ export const ptBRB = {
       " é o nível sem carteira: verdadeiro quando a identidade tem uma conta autenticada (login com Google ou passkey) mais um human check recente, válido por 30 dias. Significa exatamente isso — nunca o selo Verified Human, nunca uma identidade única. Use para portões de baixa fricção (uma conta autenticada que passou no check antibot); proteja qualquer coisa com valor real com ",
     basicNoteB: ". Um pass social nunca é ",
     basicNoteC: " — o Community Verified é seu próprio selo, mais fraco.",
+    passIdNote:
+      " é o identificador longo do passe (spiral_ + 32 caracteres hexadecimais). É um identificador público estável: a API sempre o retorna para um passe público, e você pode consultar um passe por ele, por @handle ou pelo código curto. Ele é público por design, não um segredo — mas para links, prefira o @handle ou o código curto. Ele pode ser descontinuado em uma versão futura da API, com aviso prévio; não há plano de removê-lo.",
     scoreTitle: "Como funciona a pontuação",
     scoreText:
       "A pontuação de humanidade (0–100 pontos) é calculada em nosso servidor a partir da atividade on-chain real de uma carteira, lida de endpoints públicos de blockchain — sem documentos, sem biometria, e o cliente nunca fornece uma pontuação.",
@@ -284,6 +286,8 @@ export const ptBRB = {
     privacyQuestionsA: "Dúvidas sobre seus dados? Escreva para ",
     privacyQuestionsB: " ou leia a ",
     privacyQuestionsC: ".",
+    passIdNote:
+      "O id do seu passe (spiral_…) é um identificador público: ele aparece na resposta da API pública do seu passe público. Não é um segredo, e não revela nada sobre a sua carteira — mas compartilhe o seu @handle ou código curto ao divulgar o seu passe.",
     platformsEyebrow: "Para plataformas",
     platformsTitle: "O que seus usuários abrem mão: nada",
     platformsTextA:

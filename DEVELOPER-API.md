@@ -73,6 +73,21 @@ exactly that — never the Verified Human seal, never a unique
 identity. Use it for low-friction gating; gate anything with real
 value on `"verifiedHuman": true`.
 
+### The long Pass id (`id`) is a stable public identifier
+
+Every pass response carries `"id": "spiral_…"` — the pass's long
+identifier (`spiral_` + 32 hex characters). It is a **stable public
+contract**: the API always returns it for a public pass, and you can
+look a pass up by it, by `@handle`, or by short code
+(`GET /api/verify/:id` accepts all three). It is public by design,
+not a secret — it is also the legacy pass URL (`/pass/spiral_…`,
+which redirects to the canonical short link) — and it reveals
+nothing beyond the public pass itself: no wallet, no private field.
+For links and display, prefer the `@handle` or short code; store the
+long id if you need a stable key for a pass. Deprecation or removal
+remains possible in a future API version, with notice here; there is
+no plan to remove it.
+
 ### The one rule integrators must follow
 
 Check **`verifiedHuman`**, not the raw score, for the strong proof.

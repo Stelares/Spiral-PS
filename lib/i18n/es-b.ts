@@ -74,6 +74,8 @@ export const esB = {
       " es el nivel sin billetera: verdadero cuando la identidad tiene una cuenta autenticada (inicio de sesión con Google o passkey) más una verificación humana reciente, válida por 30 días. Significa exactamente eso: nunca el sello Verified Human, nunca una identidad única. Úsalo para puertas de baja fricción (una cuenta autenticada que superó la comprobación antibot); protege cualquier cosa con valor real con ",
     basicNoteB: ". Un pass social nunca es ",
     basicNoteC: ": Community Verified es su propio sello, más débil.",
+    passIdNote:
+      " es el identificador largo del pase (spiral_ + 32 caracteres hexadecimales). Es un identificador público estable: la API siempre lo devuelve para un pase público, y puedes consultar un pase por él, por @handle o por código corto. Es público por diseño, no un secreto, pero para enlaces, prefiere el @handle o el código corto. Podría quedar obsoleto en una versión futura de la API, con aviso previo; no hay plan de eliminarlo.",
     scoreTitle: "Cómo funciona la puntuación",
     scoreText:
       "La puntuación de humanidad (0–100 puntos) se calcula en nuestro servidor a partir de la actividad on-chain real de una billetera, leída de endpoints públicos de blockchain: sin documentos, sin biometría, y el cliente nunca aporta una puntuación.",
@@ -284,6 +286,8 @@ export const esB = {
     privacyQuestionsA: "¿Preguntas sobre tus datos? Escríbenos a ",
     privacyQuestionsB: " o lee la ",
     privacyQuestionsC: ".",
+    passIdNote:
+      "El id de tu pase (spiral_…) es un identificador público: aparece en la respuesta de la API pública de tu pase público. No es un secreto y no revela nada sobre tu cartera, pero comparte tu @handle o código corto cuando enlaces tu pase.",
     platformsEyebrow: "Para plataformas",
     platformsTitle: "Lo que tus usuarios renuncian: nada",
     platformsTextA:

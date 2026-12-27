@@ -88,6 +88,7 @@ export default async function TrustPage() {
                   <Link href={loc("/privacy")}>{dict.common.privacy}</Link>
                   {d.privacyQuestionsC}
                 </p>
+                <p>{d.passIdNote}</p>
               </section>
               <section className="card">
                 <span className="eyebrow">{d.platformsEyebrow}</span>

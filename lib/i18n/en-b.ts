@@ -74,6 +74,8 @@ export const enB = {
       " is the wallet-free level: true when the identity holds an authenticated account (Google or passkey sign-in) plus a fresh human check, valid 30 days. It means exactly that — never the Verified Human seal, never a unique identity. Use it for low-friction gating (a signed-in account that passed the antibot check); gate anything with real value on ",
     basicNoteB: ". A social pass is never ",
     basicNoteC: " — Community Verified is its own, weaker seal.",
+    passIdNote:
+      " is the pass's long identifier (spiral_ + 32 hex characters). It is a stable public identifier: the API always returns it for a public pass, and you can look a pass up by it, by @handle, or by short code. It is public by design, not a secret — but for links, prefer the @handle or short code. It may be deprecated in a future API version, with notice; there is no plan to remove it.",
     scoreTitle: "How the Score Works",
     scoreText:
       "The humanity score (0–100 points) is computed on our server from a wallet's real on-chain activity, read from public blockchain endpoints — no documents, no biometrics, and the client never supplies a score.",
@@ -284,6 +286,8 @@ export const enB = {
     privacyQuestionsA: "Questions about your data? Write to ",
     privacyQuestionsB: " or read the ",
     privacyQuestionsC: ".",
+    passIdNote:
+      "Your pass id (spiral_…) is a public identifier: it appears in the public API response for your public pass. It is not a secret, and it reveals nothing about your wallet — but share your @handle or short code instead when you link your pass anywhere.",
     platformsEyebrow: "For Platforms",
     platformsTitle: "What your users give up: nothing",
     platformsTextA:

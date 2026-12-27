@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import PassCard from "./PassCard";
-import { getDictionary } from "@/lib/i18n-server";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
 import { getPass, passAssetPath, passUrl, SITE_URL } from "@/lib/pass";
 import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
@@ -30,7 +30,13 @@ export async function passMetadata(idOrCode: string): Promise<Metadata> {
   const description = verifiedHuman
     ? `${d.metaVerifiedA}${scorePct}${d.metaVerifiedB}${dict.common.withoutDocs}${d.metaVerifiedC}`
     : d.metaPlainDescription;
-  const ogImage = `${SITE_URL}${passAssetPath(pass)}/opengraph-image?v=2`;
+  // Localized OG image: a prefixed pass page (/pt-BR/…, /es/…) points
+  // crawlers at the same image route under the prefix, so the proxy
+  // rewrite carries x-spiral-locale and the image renders in the page
+  // locale. The canonical unprefixed URL keeps the English image.
+  // The canonical link itself never gets a prefix (see alternates).
+  const locale = await getLocale();
+  const ogImage = `${SITE_URL}${locale === "en" ? "" : `/${locale}`}${passAssetPath(pass)}/opengraph-image?v=2`;
   return {
     title,
     description,

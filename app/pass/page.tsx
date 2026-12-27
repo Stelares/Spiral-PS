@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import PassCard from "@/components/PassCard";
-import { getDictionary } from "@/lib/i18n-server";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
 import { hreflangAlternates } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { DEMO_PASS, SITE_URL } from "@/lib/pass";
@@ -10,6 +10,11 @@ import { APP_URL } from "@/lib/subdomains";
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
   const d = dict.passIndex;
+  // Same localized-image rule as passMetadata: a prefixed /pass page
+  // points crawlers at the demo OG image under the prefix; the
+  // canonical unprefixed page keeps the English image.
+  const locale = await getLocale();
+  const ogImagePath = `${locale === "en" ? "" : `/${locale}`}/pass/demo/opengraph-image`;
   return pageMeta({
     title: d.metaTitle,
     description: d.metaDescription,
@@ -17,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
     ogUrl: `${SITE_URL}/pass`,
     ogTitle: d.metaOgTitle,
     ogDescription: d.metaOgDescription,
-    image: { url: "/pass/demo/opengraph-image", width: 1200, height: 630, alt: d.metaOgAlt },
+    image: { url: ogImagePath, width: 1200, height: 630, alt: d.metaOgAlt },
     siteName: null,
     type: null,
     twitter: false,

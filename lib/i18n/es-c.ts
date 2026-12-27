@@ -288,6 +288,8 @@ export const esC = {
     metaVerifiedC: ".",
     metaPlainDescription: "Prueba de humanidad, verificada con Spiral ID.",
     metaOgAlt: "Logotipo de Spiral ID — Spiral Pass",
+    ogTagline: "Prueba de humanidad, sin documentos ni biometría.",
+    ogScoreLabel: "Puntuación de Humanidad / 100",
   },
   passCard: {
     demoBadge: "Pase de demostración",
