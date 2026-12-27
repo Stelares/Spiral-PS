@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PlanId } from "@/lib/plans";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 type GuildCheckData = {
   status: "verified" | "needs_link";
@@ -44,6 +46,7 @@ export function GuildStepDialog({
   planPeriod,
   href,
   primary,
+  dict = en,
   onClose,
 }: {
   plan: Exclude<PlanId, "free">;
@@ -52,6 +55,7 @@ export function GuildStepDialog({
   planPeriod: string;
   href: string;
   primary: boolean;
+  dict?: Dictionary;
   onClose: () => void;
 }) {
   const [guildId, setGuildId] = useState("");
@@ -97,19 +101,19 @@ export function GuildStepDialog({
       }
       if (json.success && json.data?.status === "needs_link") {
         setNotice(
-          "We couldn't tell which Discord account is yours — sign in and link your Discord account first (run /verify in your server), or continue without picking a server and choose it after paying.",
+          dict.guildDialog.needsLink,
         );
         return;
       }
       if (!json.success && json.error?.code === "DISCORD_UNAVAILABLE") {
         setNotice(
-          "The Discord check is unavailable right now. You can still check out — pick the server after paying.",
+          dict.guildDialog.discordUnavailable,
         );
         return;
       }
-      setError(json.error?.message ?? "Could not check that server");
+      setError(json.error?.message ?? dict.guildDialog.couldNotCheck);
     } catch {
-      setError("Network error — try again, or continue without picking a server.");
+      setError(dict.guildDialog.networkError);
     } finally {
       setBusy(false);
     }
@@ -132,14 +136,10 @@ export function GuildStepDialog({
           <p className="pricing-modal-plan">
             {planName} · {planPrice} {planPeriod}
           </p>
-          <h3 id="guild-step-title">Which server is this for?</h3>
-          <p>
-            Enter the Discord server ID — we check you&apos;re an admin before
-            checkout, so the plan lands on the right server. In Discord: turn
-            on Developer Mode, right-click the server, Copy Server ID.
-          </p>
+          <h3 id="guild-step-title">{dict.guildDialog.title}</h3>
+          <p>{dict.guildDialog.text}</p>
           <form onSubmit={verifyAndCheckout}>
-            <label htmlFor={`guild-${plan}`}>Discord server ID</label>
+            <label htmlFor={`guild-${plan}`}>{dict.guildDialog.label}</label>
             <input
               ref={inputRef}
               id={`guild-${plan}`}
@@ -157,11 +157,11 @@ export function GuildStepDialog({
             ) : null}
             {notice ? <p>{notice}</p> : null}
             <button className={primary ? "btn btn-primary pricing-cta" : "btn btn-outline pricing-cta"} type="submit" disabled={busy}>
-              {busy ? "Checking…" : "Verify & continue to Stripe"}
+              {busy ? dict.guildDialog.checking : dict.guildDialog.continueToStripe}
             </button>
           </form>
           <button className="btn btn-outline pricing-cta" type="button" onClick={continueWithoutGuild}>
-            Skip — pick the server later
+            {dict.guildDialog.skipLater}
           </button>
           <button
             type="button"
@@ -172,7 +172,7 @@ export function GuildStepDialog({
             }}
             style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", font: "inherit", textDecoration: "underline" }}
           >
-            Cancel
+            {dict.guildDialog.cancel}
           </button>
         </div>
       </div>

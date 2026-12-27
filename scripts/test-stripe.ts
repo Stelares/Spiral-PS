@@ -23,6 +23,7 @@ import {
   verifyStripeSignature,
 } from "../lib/stripe";
 import { hasAdminPermissions } from "../lib/discord";
+import { decryptField, discordDbHash } from "../lib/crypto";
 
 let passed = 0;
 let failed = 0;
@@ -175,12 +176,26 @@ class FakeStripeDb {
       return { rows: [], rowCount: 1 };
     }
     if (sql.includes("UPDATE v2_stripe_orders SET guild_id")) {
-      const [guildId, sessionId] = params as [string, string];
+      // tryClaimOrder (audit 2026-12-26 §2.6 item 6): params are now
+      // [guildCipher, guildHash, sessionId]; the fake stores the raw
+      // guild id, like a legacy plaintext row.
+      const [guildCipher, guildHash, sessionId] = params as [string, string, string];
       if (!this.orders.has(sessionId)) return { rows: [], rowCount: 0 };
       const current = this.orders.get(sessionId);
-      if (current !== null && current !== guildId) return { rows: [], rowCount: 0 };
-      this.orders.set(sessionId, guildId);
+      if (current !== null && current !== undefined && discordDbHash("guild", current) !== guildHash) {
+        return { rows: [], rowCount: 0 };
+      }
+      this.orders.set(sessionId, decryptField(guildCipher));
       return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes("SELECT guild_id_hash FROM v2_stripe_orders")) {
+      const sessionId = String(params?.[0]);
+      if (!this.orders.has(sessionId)) return { rows: [], rowCount: 0 };
+      const current = this.orders.get(sessionId);
+      return {
+        rows: [{ guild_id_hash: current ? discordDbHash("guild", current) : null } as T],
+        rowCount: 1,
+      };
     }
     if (sql.includes("SELECT guild_id FROM v2_stripe_orders")) {
       const sessionId = String(params?.[0]);
@@ -244,8 +259,11 @@ check(
   (await tryClaimOrder(fakeDb, "cs_live_missing", "222222222222222222")) === "not-found",
 );
 check(
-  "claim UPDATE is guarded by (guild_id IS NULL OR guild_id = $1)",
-  fakeDb.queries.some((q) => q.includes("guild_id IS NULL OR guild_id = $1")),
+  // Audit 2026-12-26 (§2.6 item 6): the claim guard now runs on the
+  // guild hash (the id column holds ciphertext), so a legacy row
+  // (NULL hash) still matches and a bound row still refuses others.
+  "claim UPDATE is guarded by (guild_id_hash IS NULL OR guild_id_hash = $2)",
+  fakeDb.queries.some((q) => q.includes("guild_id_hash IS NULL OR guild_id_hash = $2")),
 );
 
 // ---------- Signed guild-checkout token (guild_id decision, 2026-12-18) ----------

@@ -41,7 +41,12 @@ PROJECT = "code-id"
 BIN = "/opt/hatch/bin/vercel"
 
 EXCLUDE_DIRS = {".next", "node_modules", ".git", "brand"}
-EXCLUDE_FILES = {"bun.lock", "spiral-id-v2.tar.gz", "tsconfig.tsbuildinfo", "AGENTS.md", "spiral-human.wasm", "spiral-human.zkey", "deploy-manifest.json"}
+# ROADMAP-PROGRESS.md is a local progress log, never read by the site
+# (same as AGENTS.md). It must stay out of uploads: at 101 KB its
+# base64 upload arg (135,564 bytes) exceeds Linux MAX_ARG_STRLEN
+# (131,072) and execve fails with E2BIG ("Argument list too long") —
+# this blocked the 2026-12-27 preview deploy of the i18n/admin batch.
+EXCLUDE_FILES = {"bun.lock", "spiral-id-v2.tar.gz", "tsconfig.tsbuildinfo", "AGENTS.md", "ROADMAP-PROGRESS.md", "spiral-human.wasm", "spiral-human.zkey", "deploy-manifest.json"}
 MANIFEST = Path(__file__).resolve().parent / "deploy-manifest.json"
 
 

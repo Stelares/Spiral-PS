@@ -38,10 +38,29 @@ const ENTRIES: { url: string; priority: number }[] = [
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ENTRIES.map((entry) => ({
-    url: entry.url,
-    lastModified: LASTMOD,
-    changeFrequency: "weekly" as const,
-    priority: entry.priority,
-  }));
+  return ENTRIES.map((entry) => {
+    // hreflang alternates for www pages (en canonical, pt-BR, es,
+    // x-default). Subdomain surfaces (docs/support/status) have no
+    // locale-prefixed form, so they carry no alternates.
+    const isWww = entry.url.startsWith(SITE_URL);
+    const path = isWww ? entry.url.slice(SITE_URL.length) || "/" : null;
+    return {
+      url: entry.url,
+      lastModified: LASTMOD,
+      changeFrequency: "weekly" as const,
+      priority: entry.priority,
+      ...(path
+        ? {
+            alternates: {
+              languages: {
+                en: `${SITE_URL}${path}`,
+                "pt-BR": `${SITE_URL}/pt-BR${path === "/" ? "" : path}`,
+                es: `${SITE_URL}/es${path === "/" ? "" : path}`,
+                "x-default": `${SITE_URL}${path}`,
+              },
+            },
+          }
+        : {}),
+    };
+  });
 }

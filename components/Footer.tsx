@@ -1,66 +1,72 @@
 import Image from "next/image";
 import Link from "next/link";
-import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { DEFAULT_LOCALE, localizePath, type Dictionary, type Locale } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 import { APP_URL, DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
 
-const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
-  {
-    title: "Product",
-    links: [
-      { href: "/verify", label: "Get Verified" },
-      { href: "/sign-in", label: "Sign In" },
-      { href: "/sign-in?mode=create", label: "Create Account" },
-      { href: "/pass", label: "Spiral Pass" },
-      { href: "/discord", label: "Discord Bot" },
-      { href: "/pricing", label: "Pricing" },
-      { href: "/@demo", label: "Demo Pass" },
-      { href: APP_URL, label: "Dashboard" },
-    ],
-  },
-  {
-    title: "Developers",
-    links: [
-      { href: DOCS_URL, label: "Documentation" },
-      { href: `${DOCS_URL}/#quick-start`, label: "Quick Start" },
-      { href: `${DOCS_URL}/#api-reference`, label: "API Reference" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { href: "/about", label: "About" },
-      { href: "/transparency", label: "Transparency" },
-      { href: SUPPORT_URL, label: "Support" },
-      { href: STATUS_URL, label: "Status" },
-      { href: "/trust", label: "Trust & Safety" },
-      { href: "https://x.com/DevSpiralid", label: "X" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { href: "/terms", label: "Terms of Service" },
-      { href: "/privacy", label: "Privacy Policy" },
-      { href: "mailto:privacy@spiralid.com", label: "privacy@spiralid.com" },
-      { href: "mailto:legal@spiralid.com", label: "legal@spiralid.com" },
-    ],
-  },
-];
+export default function Footer({
+  locale = DEFAULT_LOCALE,
+  dict = en,
+}: {
+  locale?: Locale;
+  dict?: Dictionary;
+}) {
+  const L = (path: string) => localizePath(path, locale);
+  const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
+    {
+      title: dict.footer.product,
+      links: [
+        { href: L("/verify"), label: dict.footer.getVerified },
+        { href: L("/sign-in"), label: dict.footer.signIn },
+        { href: L("/sign-in?mode=create"), label: dict.footer.createAccount },
+        { href: L("/pass"), label: dict.footer.spiralPass },
+        { href: L("/discord"), label: dict.footer.discordBot },
+        { href: L("/pricing"), label: dict.footer.pricing },
+        { href: L("/@demo"), label: dict.footer.demoPass },
+        { href: APP_URL, label: dict.footer.dashboard },
+      ],
+    },
+    {
+      title: dict.footer.developers,
+      links: [
+        { href: DOCS_URL, label: dict.footer.documentation },
+        { href: `${DOCS_URL}/#quick-start`, label: dict.footer.quickStart },
+        { href: `${DOCS_URL}/#api-reference`, label: dict.footer.apiReference },
+      ],
+    },
+    {
+      title: dict.footer.company,
+      links: [
+        { href: L("/about"), label: dict.footer.about },
+        { href: L("/transparency"), label: dict.footer.transparency },
+        { href: SUPPORT_URL, label: dict.footer.support },
+        { href: STATUS_URL, label: dict.footer.status },
+        { href: L("/trust"), label: dict.footer.trustSafety },
+        { href: "https://x.com/DevSpiralid", label: "X" },
+      ],
+    },
+    {
+      title: dict.footer.legal,
+      links: [
+        { href: L("/terms"), label: dict.footer.terms },
+        { href: L("/privacy"), label: dict.footer.privacy },
+        { href: "mailto:privacy@spiralid.com", label: "privacy@spiralid.com" },
+        { href: "mailto:legal@spiralid.com", label: "legal@spiralid.com" },
+      ],
+    },
+  ];
 
-export default function Footer() {
   return (
     <footer className="site-footer">
       <div className="wrap">
         <div className="footer-grid">
           <div className="footer-brand">
-            <Link className="brand" href="/" aria-label="Spiral ID — home">
+            <Link className="brand" href={L("/")} aria-label={dict.footer.homeAria}>
               <Image src="/favicon.png" alt="" width={30} height={30} />
               <span>Spiral ID</span>
             </Link>
-            <p>
-              Proof of humanity for the age of AI. Prove you&apos;re human —
-              {NO_DOCS_BIOMETRICS}, no personal data.
-            </p>
+            <p>{dict.footer.tagline}</p>
           </div>
           {COLUMNS.map((col) => (
             <nav className="footer-col" key={col.title} aria-label={col.title}>
@@ -76,8 +82,9 @@ export default function Footer() {
           ))}
         </div>
         <div className="footer-bottom">
-          <span>© 2026 Spiral ID. All rights reserved.</span>
-          <span className="mono">spiralid.com — Verified Human</span>
+          <span>{dict.footer.rights}</span>
+          <span className="mono">{dict.footer.tag}</span>
+          <LanguageSwitcher locale={locale} />
         </div>
       </div>
     </footer>

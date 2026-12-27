@@ -3,27 +3,35 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton, PasskeySignupButton } from "@/components/PasskeyButtons";
-import { NOT_PROOF_OF_HUMAN, NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { isSafeConnectReturn } from "@/lib/oidc";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = {
-  // The root layout template appends " — Spiral ID": a title that
-  // already ends with it renders "Sign In — Spiral ID — Spiral ID"
-  // in the tab (mobile review 2026-12-19).
-  ...pageMeta({
-    title: "Sign In",
-    description:
-      "Sign in to Spiral ID with your wallet, Google, or a passkey. Signing in with Google creates a Spiral identity — it does not prove you are human.",
-    canonical: "/auth/sign-in",
-    openGraph: false,
-    twitter: false,
-  }),
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({ searchParams }: {
+  searchParams: Promise<{ mode?: string }>;
+}): Promise<Metadata> {
+  const { mode } = await searchParams;
+  const dict = await getDictionary();
+  const isCreate = mode === "create";
+  return {
+    // The root layout template appends " — Spiral ID": a title that
+    // already ends with it renders "Sign In — Spiral ID — Spiral ID"
+    // in the tab (mobile review 2026-12-19).
+    ...pageMeta({
+      title: isCreate ? dict.auth.metaCreateTitle : dict.auth.metaSignInTitle,
+      description: isCreate ? dict.auth.metaCreateDescription : dict.auth.metaSignInDescription,
+      canonical: "/auth/sign-in",
+      openGraph: false,
+      twitter: false,
+      languages: hreflangAlternates("/auth/sign-in"),
+    }),
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * Sign-in / create-account entry point.
@@ -43,16 +51,6 @@ export const metadata: Metadata = {
  *   gets the sign-in page (wallet / Google / passkey).
  * - `error` (from an OIDC callback failure) shows a plain message.
  */
-const ERROR_MESSAGES: Record<string, string> = {
-  state_mismatch: "That sign-in attempt expired or did not start here. Please try again.",
-  provider_error: "The provider did not complete the sign-in. Please try again.",
-  provider_taken: "That provider account is already linked to a different Spiral identity. Sign in with the other identity, or unlink it there first.",
-  code_exchange_failed: "We could not finish the sign-in with the provider. Please try again.",
-  invalid_token: "The provider returned a sign-in token we could not verify. Please try again.",
-  discovery_failed: "We could not reach the provider to start sign-in. Please try again later.",
-  identity_error: "We could not open or link your Spiral identity. Please try again.",
-  rate_limited: "Too many sign-in attempts. Please wait a minute and try again.",
-};
 
 /** Same-site post-login destinations. `/dashboard` is the app root.
  *  `/verify` is allowlisted too: the wallet-free card there links to
@@ -83,28 +81,28 @@ export default async function SignInPage({
   if (session) redirect("/dashboard");
   if (safeReturn) redirect(`/verify?next=${encodeURIComponent(safeReturn)}`);
 
-  const errorMessage = error ? ERROR_MESSAGES[error] ?? "Sign-in failed. Please try again." : null;
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.auth;
+  const errorMessage = error ? d.errors[error as keyof typeof d.errors] ?? d.errors.default : null;
 
   return (
     <div className="wrap page signature-page auth-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">{isCreate ? "Create Account" : "Sign In"}</span>
+        <span className="eyebrow">{isCreate ? d.createEyebrow : d.signInEyebrow}</span>
         <h1>
           {isCreate ? (
             <>
-              Create your <span className="accent">account.</span>
+              {d.createTitleA}<span className="accent">{d.createTitleB}</span>
             </>
           ) : (
             <>
-              Welcome <span className="accent">back.</span>
+              {d.signInTitleA}<span className="accent">{d.signInTitleB}</span>
             </>
           )}
         </h1>
-        <p className="lead">
-          {isCreate
-            ? "Create a Spiral identity with a passkey — no wallet, no email, no documents. You can link a wallet later to add on-chain evidence."
-            : "Sign in to your Spiral identity. Your wallet adds on-chain history as evidence — Google only opens the door."}
-        </p>
+        <p className="lead">{isCreate ? d.createLead : d.signInLead}</p>
       </div>
 
       <div className="card auth-card rise rise-1">
@@ -115,58 +113,43 @@ export default async function SignInPage({
         <div className="auth-methods">
           {isCreate ? (
             <>
-              <PasskeySignupButton returnTo={dashboardReturn ?? undefined} />
-              <p className="auth-method-note">
-                A passkey lives on this device — face, fingerprint or PIN.
-                No wallet, no email. You will get one-time recovery codes
-                to keep somewhere safe.
-              </p>
+              <PasskeySignupButton returnTo={dashboardReturn ?? undefined} dict={dict} />
+              <p className="auth-method-note">{d.passkeyNote}</p>
             </>
           ) : null}
 
-          <Link className="btn btn-primary auth-btn" href="/verify">
-            Continue with Wallet
+          <Link className="btn btn-primary auth-btn" href={loc("/verify")}>
+            {d.walletButton}
           </Link>
-          <p className="auth-method-note">
-            Connect your wallet and sign one free message. A wallet adds
-            on-chain history as evidence — one part of earning the
-            Verified Human seal, which also needs a fresh human check.
-          </p>
+          <p className="auth-method-note">{d.walletNote}</p>
 
           <GoogleSignInButton />
-          <p className="auth-method-note">
-            Signing in with Google creates a Spiral identity.
-          </p>
+          <p className="auth-method-note">{d.googleNote}</p>
 
-          <PasskeyLoginButton returnTo={dashboardReturn ?? undefined} />
-          <p className="auth-method-note">
-            A passkey signs you in on this device.
-          </p>
+          <PasskeyLoginButton returnTo={dashboardReturn ?? undefined} dict={dict} />
+          <p className="auth-method-note">{d.passkeyNoteShort}</p>
 
           {/* One shared note for both methods above (D8): signing in
               — with Google or a passkey — is not proof of humanity. */}
-          <p className="auth-method-note">{NOT_PROOF_OF_HUMAN}</p>
+          <p className="auth-method-note">{dict.common.notProofOfHuman}</p>
         </div>
 
         <p className="legal-note">
-          By signing in, you agree to our <Link href="/terms">Terms of Service</Link> and{" "}
-          <Link href="/privacy">Privacy Policy</Link>. We never see your Google
-          password, and we store only a hash of your provider
-          account — never your email address.
+          {d.legalPrefix}<Link href={loc("/terms")}>{dict.common.terms}</Link>{d.legalAnd}
+          <Link href={loc("/privacy")}>{dict.common.privacy}</Link>{d.legalSuffix}
         </p>
       </div>
 
       <p className="auth-alt">
         {isCreate ? (
           <>
-            Already have an account? <Link href="/sign-in">Sign in</Link> — or{" "}
-            <Link href="/verify">get verified</Link> with your wallet.
+            {d.altCreatePrefix}<Link href={loc("/sign-in")}>{d.altCreateSignIn}</Link>{d.altCreateMid}
+            <Link href={loc("/verify")}>{d.altCreateVerify}</Link>{d.altCreateSuffix}
           </>
         ) : (
           <>
-            New here? <Link href="/sign-in?mode=create">Create your account</Link> with a
-            passkey — no wallet needed. Or <Link href="/verify">get verified</Link> — one
-            signature, {NO_DOCS_BIOMETRICS}.
+            {d.altSignInPrefix}<Link href={loc("/sign-in?mode=create")}>{d.altSignInCreate}</Link>{d.altSignInMid}
+            <Link href={loc("/verify")}>{d.altSignInVerify}</Link>{d.altSignInSuffix}
           </>
         )}
       </p>

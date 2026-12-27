@@ -9,11 +9,16 @@
  *   bun scripts/set-guild-plan.ts 1582737720625860640 community
  *   bun scripts/set-guild-plan.ts 1582737720625860640 campaign 2027-01-31T00:00:00Z
  *
- * Or the equivalent SQL (see DESIGN.md):
- *   INSERT INTO v2_guild_plans (guild_id, plan, ends_at)
- *   VALUES ('<guildId>', 'community', NULL)
- *   ON CONFLICT (guild_id) DO UPDATE
+ * Or the equivalent SQL (see DESIGN.md) — guild_id is ciphertext at
+ * rest (audit 2026-12-26 §2.6 item 6), so the upsert keys on the hash:
+ *
+ *   INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at)
+ *   VALUES (encrypt('<guildId>'), sha256('<guildId>'), 'community', NULL)
+ *   ON CONFLICT (guild_id_hash) DO UPDATE
  *     SET plan = EXCLUDED.plan, ends_at = EXCLUDED.ends_at, updated_at = now();
+ *
+ * (encrypt()/sha256() stand for lib/crypto.ts encryptField() /
+ * discordDbHash("guild", …) — use this script instead of raw SQL.)
  */
 import { getGuildPlan, isPlanId, setGuildPlan, type PlanId } from "../lib/plans";
 

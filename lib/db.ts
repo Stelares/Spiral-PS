@@ -437,6 +437,47 @@ CREATE TABLE IF NOT EXISTS v2_health_samples (
   rpc_ms INTEGER,
   rate_limit_ms INTEGER
 );
+-- Audit 2026-12-26 (§2.2, §2.6 item 6) — Discord/social id
+-- hashing migration. The id columns below keep holding the id, but
+-- as AES-256-GCM ciphertext from lib/crypto.ts encryptField (the
+-- same in-place pattern as v2_stripe_orders.customer_email since
+-- P2-5; legacy plaintext rows keep working because decryptField
+-- passes non-"enc:v1:" values through). Every lookup and every
+-- uniqueness check runs against the *_hash column instead — a
+-- full SHA-256 (discordDbHash, scope "spiral-db:discord:*",
+-- unlinkable from the truncated log hashes). The old PKs stay on
+-- the id columns (they now constrain ciphertext, which is random
+-- per row); 1:1 dedup is enforced by the hash unique indexes, and
+-- ON CONFLICT targets them. No plaintext id is ever written by new
+-- code. Backfill + cutover runbook:
+-- scripts/migrate-hash-discord-ids.ts (hash-only first, deploy,
+-- then encrypt in place, then verify). v2_shield_decisions.guild_id
+-- and v2_social_guild_velocity.guild_id stay plaintext on purpose:
+-- aggregate/audit counters with no user id and no wallet linkage.
+ALTER TABLE v2_discord_guilds ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_discord_guilds_guild_hash_key ON v2_discord_guilds (guild_id_hash);
+ALTER TABLE v2_discord_links ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_discord_links_user_hash_key ON v2_discord_links (discord_user_id_hash);
+ALTER TABLE v2_identity_discord_links ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_identity_discord_links_user_hash_key ON v2_identity_discord_links (discord_user_id_hash);
+ALTER TABLE v2_social_discord_links ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_social_discord_links_user_hash_key ON v2_social_discord_links (discord_user_id_hash);
+ALTER TABLE v2_discord_link_codes ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+ALTER TABLE v2_discord_link_codes ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+CREATE INDEX IF NOT EXISTS v2_discord_link_codes_user_hash_idx ON v2_discord_link_codes (discord_user_id_hash);
+ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_discord_grants_hash_key ON v2_discord_grants (guild_id_hash, discord_user_id_hash);
+CREATE INDEX IF NOT EXISTS v2_discord_grants_user_hash_idx ON v2_discord_grants (discord_user_id_hash);
+ALTER TABLE v2_free_grant_reservations ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+ALTER TABLE v2_free_grant_reservations ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_free_grant_reservations_hash_key ON v2_free_grant_reservations (guild_id_hash, discord_user_id_hash, month);
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_guild_plans_guild_hash_key ON v2_guild_plans (guild_id_hash);
+ALTER TABLE v2_social_passes ADD COLUMN IF NOT EXISTS provider_user_id_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_social_passes_provider_hash_key ON v2_social_passes (provider, provider_user_id_hash);
+ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
+CREATE INDEX IF NOT EXISTS v2_stripe_orders_guild_hash_idx ON v2_stripe_orders (guild_id_hash);
 CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (sampled_at);
 `;
 

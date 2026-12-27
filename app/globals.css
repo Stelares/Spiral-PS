@@ -235,6 +235,13 @@ input {
 }
 input:focus { outline: none; border-color: var(--lime); box-shadow: 0 0 0 4px var(--lime-faint); }
 input::placeholder { color: var(--faint); }
+/* Admin panel plan picker: same treatment as inputs (no global select rule existed). */
+select {
+  width: 100%; min-height: 3.1rem; padding: 0.7rem 1rem; border-radius: var(--radius-s);
+  border: 1px solid var(--border); background: #050705; color: var(--text);
+  font: inherit;
+}
+select:focus { outline: none; border-color: var(--lime); box-shadow: 0 0 0 4px var(--lime-faint); }
 /* Checkboxes (e.g. Spiral Connect consent): the global input rule above
    would make them full-width bars — reset to a small lime check. */
 input[type="checkbox"] {
@@ -319,6 +326,13 @@ input[type="checkbox"] {
   border-top: 1px solid var(--hairline); color: var(--faint); font-size: 0.9rem;
 }
 .footer-bottom .mono { font-size: 0.85rem; }
+
+/* Language switcher (i18n): current locale in lime, others muted links. */
+.lang-switcher { font-size: 0.9rem; color: var(--faint); white-space: nowrap; }
+.lang-switcher a { color: var(--faint); }
+.lang-switcher a:hover { color: var(--lime); text-decoration: none; }
+.lang-switcher [aria-current="true"] { color: var(--lime); font-weight: 650; }
+.site-header .lang-switcher { margin-left: 0.25rem; }
 
 /* Home hero */
 .hero { position: relative; padding: 5.5rem 0 4.5rem; overflow: hidden; }

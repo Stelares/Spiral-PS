@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { discordIdHash, encryptField } from "@/lib/crypto";
+import { decryptField, discordDbHash, discordIdHash, encryptField } from "@/lib/crypto";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { setGuildPlan, type PlanId } from "@/lib/plans";
@@ -91,7 +91,9 @@ async function recordOrder(
   const row = rows[0];
   return {
     createdAt: row?.created_at ? new Date(row.created_at) : new Date(),
-    guildId: row?.guild_id ?? null,
+    // guild_id is ciphertext at rest (audit 2026-12-26 §2.6 item 6);
+    // decryptField passes legacy plaintext rows through.
+    guildId: row?.guild_id ? decryptField(row.guild_id) : null,
   };
 }
 
@@ -144,8 +146,8 @@ async function handleCheckoutCompleted(session: StripeSession): Promise<void> {
     const db = getDb();
     if (db) {
       await db.query(
-        "UPDATE v2_stripe_orders SET guild_id = $1, claimed_at = now() WHERE session_id = $2",
-        [guildId, sessionId],
+        "UPDATE v2_stripe_orders SET guild_id = $1, guild_id_hash = $2, claimed_at = now() WHERE session_id = $3",
+        [encryptField(guildId), discordDbHash("guild", guildId), sessionId],
       );
     }
   }
@@ -159,7 +161,7 @@ async function handleSubscriptionDeleted(subscriptionId: string): Promise<void> 
     "SELECT guild_id FROM v2_stripe_orders WHERE subscription_id = $1 AND guild_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
     [subscriptionId],
   );
-  const guildId = rows[0]?.guild_id;
+  const guildId = rows[0]?.guild_id ? decryptField(rows[0].guild_id) : undefined;
   if (guildId) {
     await setGuildPlan(guildId, "free", null);
   }

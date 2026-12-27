@@ -16,6 +16,7 @@
  * Run: bun scripts/test-social.ts
  */
 import { createHash } from "node:crypto";
+import { discordDbHash } from "../lib/crypto";
 import { meetsThreshold } from "../lib/discord";
 import {
   SOCIAL_GUILD_WAVE_DAY_LIMIT,
@@ -205,14 +206,14 @@ if (process.env.RUN_SOCIAL_DB_TESTS === "1") {
     // Age the last complete read past the grace period, then a
     // partial LOW read must replace the stored score (seal suspended
     // until a complete read lands).
-    await db.query("UPDATE v2_social_passes SET last_complete_at = now() - interval '10 days' WHERE provider_user_id = $1", [testUser]);
+    await db.query("UPDATE v2_social_passes SET last_complete_at = now() - interval '10 days' WHERE provider_user_id_hash = $1", [discordDbHash("user", testUser)]);
     const afterGrace = await getOrCreateSocialPass({ providerUserId: testUser, result: partialLow });
     check("db: partial read after the grace period CAN lower the score", afterGrace.score === 0.24 && !afterGrace.sealed);
   }
   const fetched = await getSocialPassByDiscordUser(testUser);
   check("db: social pass readable by discord user", fetched?.id === created.id);
   if (db) {
-    await db.query("DELETE FROM v2_social_passes WHERE provider_user_id = $1", [testUser]);
+    await db.query("DELETE FROM v2_social_passes WHERE provider_user_id_hash = $1", [discordDbHash("user", testUser)]);
     console.log("ok - db: test rows cleaned up");
   }
 } else {

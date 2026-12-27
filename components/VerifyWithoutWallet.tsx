@@ -1,7 +1,7 @@
 import Link from "next/link";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton } from "@/components/PasskeyButtons";
-import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary } from "@/lib/i18n-server";
 
 /**
  * Wallet-free verification entry point on /verify, for anonymous
@@ -29,27 +29,25 @@ import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
  * flow above stays untouched: it is the only path to the Verified
  * Human seal. No Apple anywhere (removed entirely by Dev's order).
  */
-export default function VerifyWithoutWallet() {
+export default async function VerifyWithoutWallet() {
+  const dict = await getDictionary();
+  const d = dict.verifyWithoutWallet;
   return (
-    <section className="card feature-card verify-without-wallet" aria-label="Verify without a wallet with Google or passkey">
-      <h3>No wallet? Verify without one.</h3>
+    <section className="card feature-card verify-without-wallet" aria-label={d.aria}>
+      <h3>{d.title}</h3>
       <p>
-        Sign in with Google or a passkey, then take a quick human check —
-        no wallet, {NO_DOCS_BIOMETRICS}. That earns{" "}
-        <strong>Basic Verified</strong>: your authenticated account plus a
-        passed antibot check, valid for 30 days. You can share it as a
-        signed credential or through Spiral Connect, and a server can
-        grant you its Basic Verified role for it. It is not the Verified
-        Human seal and never implies a unique identity — the seal needs a
-        wallet, 50+ points, and a wallet active 90+ days.
+        {d.textA}
+        <strong>{dict.common.basicVerified}</strong>
+        {d.textB}
       </p>
       <div className="btn-row" style={{ justifyContent: "center", marginBottom: "0.8rem" }}>
         <GoogleSignInButton next="/verify" />
-        <PasskeyLoginButton returnTo="/verify" />
+        <PasskeyLoginButton returnTo="/verify" dict={dict} />
       </div>
       <p className="small" style={{ textAlign: "center", marginBottom: 0 }}>
-        No passkey yet? <Link href="/sign-in?mode=create&return=/verify">Create one</Link> — no
-        wallet needed. After signing in you come right back here for the human check.
+        {d.noPasskeyPrefix}
+        <Link href="/sign-in?mode=create&return=/verify">{d.noPasskeyLink}</Link>
+        {d.noPasskeySuffix}
       </p>
     </section>
   );

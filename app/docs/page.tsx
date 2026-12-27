@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import DevTabs from "@/components/DevTabs";
-import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { APP_URL, DOCS_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = pageMeta({
-  title: "Documentation",
-  description: "Spiral ID developer documentation: add proof of humanity and the Verified Human seal to your product with a simple API.",
-  canonical: `${DOCS_URL}/`,
-  ogUrl: `${DOCS_URL}/`,
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.docs.metaTitle,
+    description: dict.docs.metaDescription,
+    canonical: `${DOCS_URL}/`,
+    ogUrl: `${DOCS_URL}/`,
+    languages: hreflangAlternates("/docs"),
+  });
+}
 
 const VERIFY_PASS = `curl https://api.spiralid.com/api/verify/YOUR_SHORT_CODE
 
@@ -58,207 +63,152 @@ function CodeWindow({ title, children }: { title: string; children: string }) {
   );
 }
 
-const TOC = [
-  { href: "#introduction", label: "Introduction" },
-  { href: "#quick-start", label: "Quick Start" },
-  { href: "#api-reference", label: "API Reference" },
-  { href: "#how-the-score-works", label: "How the Score Works" },
-  { href: "#api-keys", label: "API Keys" },
-  { href: "#spiral-pass", label: "Spiral Pass & Badge" },
-  { href: "#signed-credential", label: "Signed Credential" },
-  { href: "#zero-knowledge", label: "Zero-Knowledge Proofs" },
-  { href: "#discord-bot", label: "Discord Bot" },
-  { href: "#health", label: "Health" },
-  { href: "#need-help", label: "Need Help?" },
+const TOC_HREFS = [
+  "#introduction",
+  "#quick-start",
+  "#api-reference",
+  "#how-the-score-works",
+  "#api-keys",
+  "#spiral-pass",
+  "#signed-credential",
+  "#zero-knowledge",
+  "#discord-bot",
+  "#health",
+  "#need-help",
 ] as const;
 
-export default function DocsPage() {
+export default async function DocsPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.docs;
+  const TOC = TOC_HREFS.map((href, i) => ({ href, label: d.toc[i] }));
   return (
     <div className="wrap page signature-page docs-page">
       <div className="docs-hero rise">
-        <span className="eyebrow">Developer Resources</span>
-        <h1>Build with <span className="accent">Spiral ID.</span></h1>
-        <p className="lead">
-          Add proof of humanity to your
-          product — let real people prove they&apos;re human, {NO_DOCS_BIOMETRICS}.
-        </p>
+        <span className="eyebrow">{d.eyebrow}</span>
+        <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+        <p className="lead">{d.lead}</p>
         <div className="btn-row">
-          <a className="btn btn-primary" href="#quick-start">Quick Start</a>
-          <a className="btn btn-outline" href="#api-reference">API Reference</a>
+          <a className="btn btn-primary" href="#quick-start">{d.quickStartBtn}</a>
+          <a className="btn btn-outline" href="#api-reference">{d.apiRefBtn}</a>
         </div>
-        <div className="trust-row mechanism-row" aria-label="API facts">
-          <span><b>1</b> API call</span>
-          <span><b>60</b>/min without a key</span>
-          <span><b>600</b>/min with a key</span>
+        <div className="trust-row mechanism-row" aria-label={d.factsAria}>
+          <span><b>1</b>{d.fact1}</span>
+          <span><b>60</b>{d.fact2}</span>
+          <span><b>600</b>{d.fact3}</span>
         </div>
       </div>
 
       <div className="docs-layout">
         <aside className="docs-side">
-          <p className="docs-side-title">On this page</p>
+          <p className="docs-side-title">{d.tocTitle}</p>
           <ul>
             {TOC.map((item) => (
               <li key={item.href}><a href={item.href}>{item.label}</a></li>
             ))}
           </ul>
-          <p className="docs-side-title">Product</p>
+          <p className="docs-side-title">{d.tocProduct}</p>
           <ul>
-            <li><Link href="/verify">Get Verified</Link></li>
-            <li><Link href="/pass">Spiral Pass</Link></li>
-            <li><Link href="/@demo">Demo Pass</Link></li>
+            <li><Link href={loc("/verify")}>{d.productGetVerified}</Link></li>
+            <li><Link href={loc("/pass")}>{d.productPass}</Link></li>
+            <li><Link href={loc("/@demo")}>{d.productDemo}</Link></li>
           </ul>
         </aside>
 
         <div className="docs-body">
           <section id="introduction">
-            <h2>Introduction</h2>
-            <p>
-              In the age of AI, your product needs to know a real person is on
-              the other side. Spiral ID gives you that signal: a humanity
-              score computed on our server from on-chain activity, and the
-              Spiral Pass seal your users can share anywhere.
-              The public score is an activity signal computed on our
-              server — not a zero-knowledge proof by itself, and we say so
-              plainly. Zero-knowledge proofs are part of the Spiral ID
-              design; where they apply, we document it here.
-            </p>
+            <h2>{d.introTitle}</h2>
+            <p>{d.introText}</p>
             <div className="grid docs-intro-grid">
-              <section className="card feature-card">
-                <h3>One API call</h3>
-                <p>Check a Spiral Pass or a wallet over plain HTTP. No SDK install needed.</p>
-              </section>
-              <section className="card feature-card">
-                <h3>Nothing sensitive</h3>
-                <p>No documents or biometrics to collect, store, or leak. Ever.</p>
-              </section>
-              <section className="card feature-card">
-                <h3>A seal users know</h3>
-                <p>The spiral means Verified Human, in your product and everywhere else.</p>
-              </section>
+              {d.introCards.map((card) => (
+                <section className="card feature-card" key={card.title}>
+                  <h3>{card.title}</h3>
+                  <p>{card.text}</p>
+                </section>
+              ))}
             </div>
           </section>
 
           <section id="quick-start">
-            <h2>Quick Start</h2>
-            <p>One HTTP call checks a Spiral Pass or a wallet:</p>
+            <h2>{d.quickStartTitle}</h2>
+            <p>{d.quickStartText}</p>
             <DevTabs />
           </section>
 
           <section id="api-reference">
-            <h2>API Reference</h2>
+            <h2>{d.apiRefTitle}</h2>
 
             <p className="endpoint">
               <span className="method">GET</span>
               <span>/api/verify/&lt;passId or handle&gt;</span>
             </p>
-            <p>Returns the verification state of a public Spiral Pass. Private passes return 404.</p>
-            <CodeWindow title="Response">{VERIFY_PASS}</CodeWindow>
+            <p>{d.apiPassText}</p>
+            <CodeWindow title={d.response}>{VERIFY_PASS}</CodeWindow>
 
             <p className="endpoint">
               <span className="method">GET</span>
               <span>/api/verify/&lt;wallet address&gt;</span>
             </p>
-            <p>
-              Computes the live humanity score for any wallet address. A
-              wallet score is public on-chain data, so this works whether
-              or not that wallet has a public Spiral Pass; pass lookups by
-              id, handle, or short code only ever return public passes.
-            </p>
-            <CodeWindow title="Response">{VERIFY_WALLET}</CodeWindow>
+            <p>{d.apiWalletText}</p>
+            <CodeWindow title={d.response}>{VERIFY_WALLET}</CodeWindow>
 
-            <h3>Response fields</h3>
+            <h3>{d.responseFields}</h3>
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+                  <tr><th>{d.field}</th><th>{d.type}</th><th>{d.description}</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><code>score</code></td><td>number</td><td>Humanity score from 0 to 100, computed on our server.</td></tr>
-                  <tr><td><code>isVerified</code></td><td>boolean</td><td>Whether the wallet score is 50 or above (activity seal, legacy field).</td></tr>
-                  <tr><td><code>verifiedHuman</code></td><td>boolean</td><td>True when the identity holds the Verified Human seal: score 50+, a fresh human check, and a wallet active 90+ days — or the grandfathered legacy seal. The signal to gate on.</td></tr>
-                  <tr><td><code>verification</code></td><td>object</td><td>Each piece of evidence, explicitly: <code>accountVerified</code>, <code>walletLinked</code>, <code>humanCheckPassed</code>, <code>humanCheckExpiresAt</code>, <code>basicVerified</code>, <code>communityVerified</code>.</td></tr>
-                  <tr><td><code>passUrl</code></td><td>string</td><td>Public Spiral Pass page, when the pass is public.</td></tr>
+                  {d.fields.map(([field, type, desc]) => (
+                    <tr key={field}><td><code>{field}</code></td><td>{type}</td><td>{desc}</td></tr>
+                  ))}
                 </tbody>
               </table>
             </div>
             <p>
-              Rate limits for keyed calls are listed under{" "}
-              <a href="#api-keys">API Keys</a> below, and the response
-              contract does not change with score-engine updates.
+              {d.rateLimitsNoteA}
+              <a href="#api-keys">{d.toc[4]}</a>
+              {d.rateLimitsNoteB}
             </p>
             <p>
-              <code>verification.basicVerified</code> is the wallet-free
-              level: true when the identity holds an authenticated account
-              (Google or passkey sign-in) plus a fresh human check, valid
-              30 days. It means exactly that — never the Verified Human
-              seal, never a unique identity. Use it for low-friction
-              gating (a signed-in account that passed the antibot check);
-              gate anything with real value on{" "}
-              <code>verifiedHuman</code>. A social pass is never{" "}
-              <code>basicVerified</code> — Community Verified is its own,
-              weaker seal.
+              <code>verification.basicVerified</code>
+              {d.basicNote}
+              <code>verifiedHuman</code>
+              {d.basicNoteB}
+              <code>basicVerified</code>
+              {d.basicNoteC}
             </p>
           </section>
 
           <section id="how-the-score-works">
-            <h2>How the Score Works</h2>
-            <p>
-              The humanity score (0–100 points) is computed on
-              our server from a wallet&apos;s real on-chain activity, read
-              from public blockchain endpoints — {NO_DOCS_BIOMETRICS},
-              and the client never supplies a score.
-            </p>
+            <h2>{d.scoreTitle}</h2>
+            <p>{d.scoreText}</p>
             <ul>
-              <li>
-                <strong>Networks:</strong> Ethereum, Polygon, Base, Arbitrum
-                and Optimism count as mainnet signals; Polygon Amoy testnet
-                activity is worth only a few points.
-              </li>
-              <li>
-                <strong>Per-network caps with diminishing returns:</strong>{" "}
-                Ethereum up to 55 points, Polygon and Base up to 22 each,
-                Arbitrum and Optimism up to 18 each, Amoy up to 5. Each
-                additional transaction is worth less than the one before, so
-                farming one cheap network saturates far below the seal.
-              </li>
-              <li>
-                <strong>Bonuses:</strong> activity across multiple mainnets
-                adds up to 14 points, and holding a native balance adds up
-                to 6.
-              </li>
-              <li>
-                <strong>The seal:</strong> the Verified Human seal needs 50
-                points (score 50), a fresh human check (a browser check,
-                valid 30 days), and a wallet whose first activity is 90+
-                days old. A fresh or empty wallet scores near 0; a wallet
-                with real mainnet history — especially across networks —
-                reaches the score leg without touching a testnet. Wallets
-                first verified before this bar existed keep their seal while
-                their score is fresh; at the next 90-day revalidation, the
-                human check is required.
-              </li>
-              <li>
-                <strong>Honest limits:</strong> this is an activity signal,
-                not a zero-knowledge proof by itself, and not proof of
-                humanity on its own — a bought wallet carries its history.
-                Owners see the full per-network breakdown in their dashboard.
-              </li>
+              {d.scoreItems.map((item) => (
+                <li key={item.label}>
+                  <strong>{item.label}</strong>
+                  {item.text}
+                </li>
+              ))}
             </ul>
           </section>
 
           <section id="api-keys">
-            <h2>API Keys</h2>
+            <h2>{d.keysTitle}</h2>
             <p>
-              Communities and platforms can create API keys in the{" "}
-              <Link href={`${APP_URL}/#developers`}>dashboard</Link> (Developers section):
-              name the key, copy it when it is shown — it appears in full
-              exactly once — and revoke it anytime, effective immediately.
-              Keys look like <code>spiral_live_…</code> and are stored only
-              as a hash on our server.
+              {d.keysTextA}
+              <Link href={`${APP_URL}/#developers`}>dashboard</Link>
+              {d.keysTextB}
+              <code>spiral_live_…</code>
+              {d.keysTextC}
             </p>
             <p>
-              Send the key as <code>Authorization: Bearer spiral_live_…</code>{" "}
-              (or <code>x-api-key: spiral_live_…</code>):
+              {d.keysSend}
+              <code>Authorization: Bearer spiral_live_…</code>
+              {d.keysSendB}
+              <code>x-api-key: spiral_live_…</code>
+              {d.keysSendC}
             </p>
             <CodeWindow title="cURL">{`curl https://api.spiralid.com/api/verify/a1B2c3D4 \
   -H "Authorization: Bearer spiral_live_YOUR_KEY"`}</CodeWindow>
@@ -276,71 +226,55 @@ res = requests.get(
 data = res.json()["data"]
 if data["verifiedHuman"]:
     pass  # let them in`}</CodeWindow>
-            <h3>Limits and errors</h3>
+            <h3>{d.limitsTitle}</h3>
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Case</th><th>Limit / response</th></tr>
+                  <tr><th>{d.limitCase}</th><th>{d.limitResponse}</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>No key</td><td>60 requests/minute per IP</td></tr>
-                  <tr><td>Valid key</td><td>600 requests/minute per key and per IP</td></tr>
-                  <tr><td>Invalid or revoked key</td><td><code>401</code> with code <code>INVALID_API_KEY</code></td></tr>
-                  <tr><td>Over the limit</td><td><code>429</code> with code <code>RATE_LIMITED</code></td></tr>
-                  <tr><td>Private or unknown pass</td><td><code>404</code> — private passes never leak</td></tr>
+                  {d.limits.map(([c, r]) => (
+                    <tr key={c}><td>{c}</td><td>{r}</td></tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-            <p>
-              Each key shows its real usage (count and last use) in the
-              dashboard. Up to 10 active keys per wallet.
-            </p>
+            <p>{d.keysUsage}</p>
           </section>
 
           <section id="spiral-pass">
-            <h2>Spiral Pass &amp; Badge</h2>
+            <h2>{d.passTitle}</h2>
             <p>
-              Every verified person can publish a Spiral Pass at{" "}
-              <code>https://www.spiralid.com/@handle</code> — or the short
-              link <code>https://www.spiralid.com/p/&lt;code&gt;</code> when
-              no handle is set — with the Verified
-              Human seal, humanity score, and QR code. Visibility is opt-in
-              from the dashboard. See the <Link href="/@demo">demo pass</Link>.
+              {d.passTextA}
+              <code>https://www.spiralid.com/@handle</code>
+              {d.passTextB}
+              <code>https://www.spiralid.com/p/&lt;code&gt;</code>
+              {d.passTextC}
+              <Link href={loc("/@demo")}>{d.productDemo}</Link>
+              {d.passTextD}
             </p>
-            <h3>Embed the Verified Human badge</h3>
+            <h3>{d.badgeTitle}</h3>
             <CodeWindow title="badge.html">{BADGE}</CodeWindow>
           </section>
 
           <section id="signed-credential">
-            <h2>Signed Credential</h2>
+            <h2>{d.credentialTitle}</h2>
             <p>
-              A person can hand your community a <strong>signed humanity
-              credential</strong> instead of a public pass link: an
-              Ed25519-signed token (JWT) stating only{" "}
-              <code>verifiedHuman</code>, a coarse score band (
-              <code>below-50</code>, <code>50-74</code> or{" "}
-              <code>75-100</code>), an expiry (30 days) and a pseudonym
-              that is different for every audience — so it reveals no
-              wallet address, no handle and no exact score, and
-              credentials for two communities cannot be linked to each
-              other. Owners issue one in the dashboard (Developers
-              section), naming your community as the audience.
+              {d.credentialTextA}
+              <strong>{d.credentialStrong}</strong>
+              {d.credentialTextB}
+              <code>verifiedHuman</code>
+              {d.credentialTextC}
             </p>
+            <p>{d.credentialVerify}</p>
             <p>
-              Verify it offline against our public keys — no API call, and
-              we never learn where a credential was presented:
-            </p>
-            <p>
-              There is also a <strong>Basic Verified credential</strong>{" "}
-              for people without a wallet: an Ed25519-signed token stating
-              only <code>level: &quot;basic&quot;</code>,{" "}
-              <code>basicVerified: true</code>,{" "}
-              <code>verifiedHuman: false</code>, the human-check expiry,
-              and a pairwise pseudonym for one audience. It expires with
-              the human check (at most 30 days) and is revocable the same
-              way. Check <code>payload.level === &quot;basic&quot;</code>{" "}
-              and <code>payload.basicVerified</code> — never read it as
-              the Verified Human seal.
+              {d.basicCredentialTextA}
+              <strong>{d.basicCredentialStrong}</strong>
+              {d.basicCredentialTextB}
+              <code>payload.level === &quot;basic&quot;</code>
+              {d.basicCredentialTextC}
+              <code>payload.basicVerified</code>
+              {d.basicCredentialTextD}
             </p>
             <CodeWindow title="JavaScript">{`import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -354,35 +288,17 @@ const { payload } = await jwtVerify(credential, jwks, {
 });
 if (payload.verifiedHuman) { /* let them in */ }`}</CodeWindow>
             <p>
-              Honest scope: this is <strong>selective disclosure</strong>,
-              not a zero-knowledge proof — Spiral ID still computes the
-              score on its server and signs the result. The pseudonym (
-              <code>sub</code>) is stable for your audience, so you can
-              enforce one-account-per-person in your community without
-              learning who the person is. <code>verifiedHuman</code> in a
-              credential means the owner currently holds the Verified
-              Human seal (score 50+, fresh human check, wallet active
-              90+ days — or the grandfathered legacy seal). For a real
-              zero-knowledge proof instead, see the Zero-Knowledge Proofs
-              section below — the user proves they hold the seal with a
-              Groth16 proof and a per-audience nullifier, revealing even
-              less.
+              {d.credentialScopeA}
+              <strong>{d.selectiveDisclosure}</strong>
+              {d.credentialScopeB}
+              <code>verifiedHuman</code>
+              {d.credentialScopeC}
             </p>
           </section>
 
           <section id="zero-knowledge">
-            <h2>Zero-Knowledge Proofs</h2>
-            <p>
-              A Spiral ID ZK proof is a real Groth16 proof (bn128,
-              circuit <code>circuits/spiral-human.circom</code> in our
-              repo). The user registers a commitment{" "}
-              <code>Poseidon(secret, band)</code> after holding the
-              Verified Human seal, then proves in the browser that the
-              band meets your threshold — without revealing the wallet,
-              the exact score, or the secret. The proof carries a
-              nullifier <code>Poseidon(secret, audience)</code>, so it
-              cannot be reused for your community.
-            </p>
+            <h2>{d.zkTitle}</h2>
+            <p>{d.zkText}</p>
             <CodeWindow title="bash">{`# 1. Check the commitment is registered
 curl https://api.spiralid.com/api/zk/commitment/<commitment>
 
@@ -391,86 +307,35 @@ curl https://api.spiralid.com/api/zk/commitment/<commitment>
 curl -X POST https://api.spiralid.com/api/zk/verify \\
   -H 'Content-Type: application/json' \\
   -d '{"proof": {...}, "publicSignals": ["...", "...", "1", "..."], "audience": "my-discord"}'`}</CodeWindow>
-            <p>
-              Honest scope: the server is still the score oracle that
-              registers commitments, and the Groth16 trusted setup was
-              a single-operator local ceremony — a multi-party ceremony
-              is the production-grade next step. ZK hides{" "}
-              <em>which</em> wallet and score; it does not prove
-              uniqueness of the human behind several wallets.
-            </p>
+            <p>{d.zkScope}</p>
           </section>
 
           <section id="discord-bot">
-            <h2>Discord Bot</h2>
+            <h2>{d.discordTitle}</h2>
             <p>
-              The Spiral ID bot grants a <strong>Verified Human</strong> role
-              to members whose Spiral Pass meets the server&apos;s bar — no
-              documents, no biometrics. A revoked verification never grants.
-              Add it from the <Link href="/discord">Discord page</Link>, then
-              an admin runs <code>/setup</code> to pick the role and the
-              minimum score (50 by default). The role is granted only to
-              members who hold the Verified Human seal — a linked wallet
-              with a score of 50 or more, a fresh human check, and a
-              wallet active 90+ days — not on score alone; paid plans can
-              set a higher minimum score.
+              {d.discordTextA}
+              <Link href={loc("/discord")}>{d.discordPageLink}</Link>
+              {d.discordTextB}
             </p>
-            <p>
-              Members run <code>/verify</code>, get a private single-use
-              link (15 minutes, stored only as a hash), sign one free wallet
-              message, and the role is granted automatically when their
-              score meets your bar. Members without a wallet can verify
-              from their Discord account instead — but only if the admin
-              enabled it with <code>/setup social:true</code>: their
-              Discord account age, time in the server, roles and boosting
-              are scored live (max 40 points, Community Verified seal at
-              28, re-verified every 30 days), and the seal is labelled as
-              the weaker proof it is. A server can also pick a separate{" "}
-              <strong>Basic Verified</strong> role with{" "}
-              <code>/setup basic_role:@Basic-Verified</code> for members
-              whose signed-in account passed the human check — that role
-              is never the Verified Human role, and it is distinct from
-              Community Verified. <code>/check</code> shows a member their
-              status; <code>/unlink</code> removes the link and the role;
-              admins get <code>/stats</code> with the verified count.
-            </p>
-            <p>
-              Anti-Sybil: one Spiral Pass links to exactly one Discord
-              account, and one Discord account to exactly one pass. The bot
-              asks for <strong>Manage Roles</strong> only — never
-              Administrator — and cannot read messages. Its own role must
-              sit above the Verified Human role in Server Settings → Roles,
-              or Discord refuses the grant. Replies are ephemeral: scores
-              are never posted in your channels.
-            </p>
-            <p>
-              Plans are enforced in the bot, not just on the pricing page:
-              Free servers verify up to 100 members per calendar month
-              (re-verifies don&apos;t count twice) and keep the 50-point
-              bar; Community and above are unlimited with a custom minimum
-              score, shown in <code>/stats</code> with this month&apos;s
-              usage. Paid plans check out securely with Stripe in USD —
-              monthly plans renew through Stripe and cancel anytime. If
-              you pay without picking your server first, claim the plan
-              on <code>/pricing/success</code> with the checkout session
-              and the email used at checkout.
-            </p>
+            <p>{d.discordTextC}</p>
+            <p>{d.discordTextD}</p>
+            <p>{d.discordTextE}</p>
           </section>
 
           <section id="health">
-            <h2>Health</h2>
+            <h2>{d.healthTitle}</h2>
             <p className="endpoint">
               <span className="method">GET</span>
               <span>/api/health</span>
             </p>
-            <p>Reports database and RPC status for monitoring.</p>
+            <p>{d.healthText}</p>
           </section>
 
           <section id="need-help">
-            <h2>Need Help?</h2>
-            <p>Questions about integrating proof of humanity into your product?</p>
+            <h2>{d.helpTitle}</h2>
+            <p>{d.helpText}</p>
             <div className="btn-row">
-              <Link className="btn btn-outline" href="/pass">About Spiral Pass</Link>
+              <Link className="btn btn-outline" href={loc("/pass")}>{d.helpAboutPass}</Link>
             </div>
           </section>
         </div>

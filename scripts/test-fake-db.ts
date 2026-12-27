@@ -28,6 +28,7 @@
  */
 import type { Pool } from "pg";
 import { hashSubject } from "../lib/auth-identity";
+import { decryptField, discordDbHash, encryptField } from "../lib/crypto";
 
 export interface FakeStripeOrder {
   plan: string;
@@ -80,6 +81,34 @@ interface QueryResult<T> {
 }
 
 const norm = (sql: string) => sql.replace(/\s+/g, " ").trim();
+
+/**
+ * Audit 2026-12-26 (§2.6 item 6) — the fake stores Discord ids in
+ * PLAINTEXT (its maps are keyed by the raw id, exactly like the
+ * pre-migration database), while the lib code now passes ciphertext +
+ * hash. These helpers translate: a lookup by hash matches the stored
+ * key whose hash equals it, an insert decrypts the ciphertext param
+ * back to the key, and a read returns the id re-encrypted so the
+ * lib's decrypt path is exercised. Test scripts keep addressing the
+ * fake by raw id (e.g. fakeDb.discordLinks.get(USER_HIGH)).
+ */
+function keyByHash(
+  keys: Iterable<string>,
+  scope: "guild" | "user",
+  hash: string,
+  plain: string,
+): string | undefined {
+  for (const key of keys) {
+    if (key === plain || discordDbHash(scope, key) === hash) return key;
+  }
+  return undefined;
+}
+
+function clash(): Error {
+  const err = new Error("duplicate key value violates unique constraint") as Error & { code?: string };
+  err.code = "23505";
+  return err;
+}
 
 export class FakePool {
   stripeEvents = new Map<string, { eventType: string; receivedAt: Date }>();
@@ -320,25 +349,38 @@ export class FakePool {
       };
     }
     // Guarded atomic claim (tryClaimOrder) — check before the plain UPDATE.
+    // New params are [guildCipher, guildHash, sessionId]; the stored
+    // guild id stays plaintext in the fake (decryptField passes it
+    // through in the lib, same as a legacy row).
     if (
       s.startsWith("UPDATE v2_stripe_orders SET guild_id") &&
-      s.includes("guild_id IS NULL OR guild_id = $1")
+      s.includes("guild_id_hash IS NULL OR guild_id_hash = $2")
     ) {
-      const [guildId, sessionId] = p as [string, string];
+      const [guildCipher, guildHash, sessionId] = p as [string, string, string];
       const row = this.stripeOrders.get(sessionId);
       if (!row) return empty;
-      if (row.guildId !== null && row.guildId !== guildId) return empty;
+      const guildId = decryptField(guildCipher);
+      if (row.guildId !== null && discordDbHash("guild", row.guildId) !== guildHash) return empty;
       row.guildId = guildId;
       row.claimedAt = new Date();
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("UPDATE v2_stripe_orders SET guild_id")) {
-      const [guildId, sessionId] = p as [string, string];
+      const [guildCipher, , sessionId] = p as [string, string, string];
       const row = this.stripeOrders.get(sessionId);
       if (!row) return empty;
-      row.guildId = guildId;
+      row.guildId = decryptField(guildCipher);
       row.claimedAt = new Date();
       return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT guild_id_hash FROM v2_stripe_orders WHERE session_id")) {
+      const row = this.stripeOrders.get(String(p[0]));
+      return row
+        ? {
+            rows: [{ guild_id_hash: row.guildId ? discordDbHash("guild", row.guildId) : null } as T],
+            rowCount: 1,
+          }
+        : empty;
     }
     if (s.startsWith("SELECT guild_id FROM v2_stripe_orders WHERE session_id")) {
       const row = this.stripeOrders.get(String(p[0]));
@@ -377,67 +419,120 @@ export class FakePool {
     }
 
     // --- Guild plans (lib/plans.ts) --------------------------------------
+    // Adopt-then-insert: the adopt UPDATE (legacy plaintext row) comes
+    // first; params are [guildCipher, guildHash, plan, endsAt, plainGuildId].
+    if (s.startsWith("UPDATE v2_guild_plans SET guild_id")) {
+      const [, , plan, endsAt, plainGuildId] = p as [string, string, string, string | null, string];
+      const row = this.guildPlans.get(plainGuildId);
+      if (!row) return { rows: [], rowCount: 0 };
+      this.guildPlans.set(plainGuildId, { plan, endsAt });
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_guild_plans")) {
-      const [guildId, plan, endsAt] = p as [string, string, string | null];
+      const [guildCipher, , plan, endsAt] = p as [string, string, string, string | null];
+      const guildId = decryptField(guildCipher);
       this.guildPlans.set(guildId, { plan, endsAt });
       return { rows: [], rowCount: 1 };
     }
+    if (s.startsWith("SELECT guild_id, plan, ends_at, updated_at FROM v2_guild_plans")) {
+      const rows = [...this.guildPlans.entries()].map(([guildId, row]) => ({
+        guild_id: encryptField(guildId),
+        plan: row.plan,
+        ends_at: row.endsAt ? new Date(row.endsAt) : null,
+        updated_at: null,
+      }));
+      return { rows: rows as T[], rowCount: rows.length };
+    }
     if (s.startsWith("SELECT plan, ends_at FROM v2_guild_plans")) {
-      const row = this.guildPlans.get(String(p[0]));
+      const key = keyByHash(this.guildPlans.keys(), "guild", String(p[0]), String(p[1]));
+      const row = key ? this.guildPlans.get(key) : undefined;
       if (!row) return empty;
       return {
         rows: [{ plan: row.plan, ends_at: row.endsAt ? new Date(row.endsAt) : null } as T],
         rowCount: 1,
       };
     }
-    if (s.startsWith("SELECT count(DISTINCT discord_user_id)::text AS count FROM v2_discord_grants")) {
-      const [guildId, monthStart] = p as [string, Date];
+    if (s.startsWith("SELECT count(DISTINCT COALESCE(discord_user_id_hash, discord_user_id))::text AS count FROM v2_discord_grants")) {
+      const [guildHash, guildId, monthStart] = p as [string, string, Date];
       const users = new Set<string>();
       for (const [key, grant] of this.discordGrants) {
         const [g, user] = key.split(":");
-        if (g === guildId && grant.grantedAt >= monthStart) users.add(user);
+        if ((g === guildId || discordDbHash("guild", g) === guildHash) && grant.grantedAt >= monthStart) users.add(user);
       }
       return { rows: [{ count: String(users.size) } as T], rowCount: 1 };
     }
-    if (s.startsWith("SELECT count(*)::text AS count FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id")) {
-      const [guildId, userId, monthStart] = p as [string, string, Date];
-      const grant = this.discordGrants.get(`${guildId}:${userId}`);
-      const n = grant && grant.grantedAt >= monthStart ? 1 : 0;
+    if (s.startsWith("SELECT count(*)::text AS count FROM v2_discord_grants WHERE ((guild_id_hash")) {
+      const [guildHash, userHash, guildId, userId, monthStart] = p as [string, string, string, string, Date];
+      const grant = [...this.discordGrants.entries()].find(([key, g]) => {
+        const [gg, uu] = key.split(":");
+        return (
+          (discordDbHash("guild", gg) === guildHash || gg === guildId) &&
+          (discordDbHash("user", uu) === userHash || uu === userId) &&
+          g.grantedAt >= monthStart
+        );
+      });
+      const n = grant ? 1 : 0;
       return { rows: [{ count: String(n) } as T], rowCount: 1 };
     }
-    if (s.startsWith("SELECT count(*)::text AS count FROM v2_discord_grants WHERE guild_id = $1")) {
-      const guildId = String(p[0]);
+    if (s.startsWith("SELECT count(*)::text AS count FROM v2_discord_grants WHERE guild_id_hash = $1 OR")) {
+      const [guildHash, guildId] = p as [string, string];
       let n = 0;
       for (const key of this.discordGrants.keys()) {
-        if (key.split(":")[0] === guildId) n++;
+        const [g] = key.split(":");
+        if (g === guildId || discordDbHash("guild", g) === guildHash) n++;
       }
       return { rows: [{ count: String(n) } as T], rowCount: 1 };
     }
     // Free-cap reservation: count distinct used slots this month.
-    if (s.includes("FROM ( SELECT discord_user_id FROM v2_discord_grants") && s.includes("count(*)::text AS n")) {
-      const [guildId, month] = p as [string, string];
+    if (s.includes("FROM ( SELECT COALESCE(discord_user_id_hash, discord_user_id) AS who FROM v2_discord_grants") && s.includes("count(*)::text AS n")) {
+      const [guildHash, guildId, month] = p as [string, string, string, string];
       const monthStart = new Date(`${month}T00:00:00.000Z`);
       const users = new Set<string>();
       for (const [key, grant] of this.discordGrants) {
         const [g, user] = key.split(":");
-        if (g === guildId && grant.grantedAt >= monthStart) users.add(user);
+        if ((g === guildId || discordDbHash("guild", g) === guildHash) && grant.grantedAt >= monthStart) users.add(user);
       }
       for (const key of this.freeReservations.keys()) {
         const [g, user, m] = key.split(":");
-        if (g === guildId && m === month) users.add(user);
+        if ((g === guildId || discordDbHash("guild", g) === guildHash) && m === month) users.add(user);
       }
       return { rows: [{ n: String(users.size) } as T], rowCount: 1 };
     }
-    if (s.includes("FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id = $2 AND granted_at >= $3")) {
-      const [guildId, userId, month] = p as [string, string, string];
+    if (s.includes("FROM v2_discord_grants WHERE ((guild_id_hash = $1 AND discord_user_id_hash = $2)")) {
+      const [guildHash, userHash, guildId, userId, month] = p as [string, string, string, string, string, string];
       const monthStart = new Date(`${month}T00:00:00.000Z`);
-      const grant = this.discordGrants.get(`${guildId}:${userId}`);
-      const reserved = this.freeReservations.has(`${guildId}:${userId}:${month}`);
-      const hit = (grant && grant.grantedAt >= monthStart) || reserved;
+      const grant = [...this.discordGrants.entries()].find(([key, g]) => {
+        const [gg, uu] = key.split(":");
+        return (
+          (discordDbHash("guild", gg) === guildHash || gg === guildId) &&
+          (discordDbHash("user", uu) === userHash || uu === userId) &&
+          g.grantedAt >= monthStart
+        );
+      });
+      const reserved = [...this.freeReservations.keys()].some((key) => {
+        const [gg, uu, mm] = key.split(":");
+        return (
+          (discordDbHash("guild", gg) === guildHash || gg === guildId) &&
+          (discordDbHash("user", uu) === userHash || uu === userId) &&
+          mm === month
+        );
+      });
+      const hit = Boolean(grant) || reserved;
       return hit ? { rows: [{ "?column?": 1 } as T], rowCount: 1 } : empty;
     }
+    if (s.startsWith("UPDATE v2_free_grant_reservations SET guild_id")) {
+      // Adopt a legacy reservation row (params end with the plaintext
+      // guild/user/month triple); a missing row is rowCount 0.
+      const plainGuildId = String(p[4]);
+      const plainUserId = String(p[5]);
+      const month = String(p[6]);
+      const hit = this.freeReservations.has(`${plainGuildId}:${plainUserId}:${month}`);
+      return { rows: [], rowCount: hit ? 1 : 0 };
+    }
     if (s.startsWith("INSERT INTO v2_free_grant_reservations")) {
-      const [guildId, userId, month] = p as [string, string, string];
+      const [guildCipher, , userCipher, , month] = p as [string, string, string, string, string];
+      const guildId = decryptField(guildCipher);
+      const userId = decryptField(userCipher);
       this.freeReservations.set(`${guildId}:${userId}:${month}`, { reservedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
@@ -490,35 +585,63 @@ export class FakePool {
     }
 
     // --- Discord guild config --------------------------------------------
-    if (s.startsWith("SELECT guild_id, role_id, min_score, allow_social FROM v2_discord_guilds")) {
-      const row = this.discordGuilds.get(String(p[0]));
+    if (s.startsWith("SELECT guild_id, role_id, min_score, allow_social")) {
+      // Params are [guildHash, plainGuildId]; the full and legacy
+      // SELECTs share this prefix.
+      const key = keyByHash(this.discordGuilds.keys(), "guild", String(p[0]), String(p[1]));
+      const row = key ? this.discordGuilds.get(key) : undefined;
       if (!row) return empty;
       return {
         rows: [
           {
-            guild_id: String(p[0]),
-            role_id: row.roleId,
+            guild_id: encryptField(key as string),
+            role_id: encryptField(row.roleId),
             min_score: row.minScore,
             allow_social: row.allowSocial,
-            basic_role_id: row.basicRoleId ?? null,
+            basic_role_id: row.basicRoleId ? encryptField(row.basicRoleId) : null,
           } as T,
         ],
         rowCount: 1,
       };
     }
     if (s.startsWith("UPDATE v2_discord_guilds SET basic_role_id")) {
-      const [guildId, basicRoleId] = p as [string, string | null];
-      const prev = this.discordGuilds.get(guildId);
-      if (prev) this.discordGuilds.set(guildId, { ...prev, basicRoleId: basicRoleId ?? null });
+      const [guildHash, basicCipher] = p as [string, string | null];
+      const key = keyByHash(this.discordGuilds.keys(), "guild", guildHash, "");
+      const prev = key ? this.discordGuilds.get(key) : undefined;
+      if (prev) {
+        this.discordGuilds.set(key as string, {
+          ...prev,
+          basicRoleId: basicCipher ? decryptField(basicCipher) : null,
+        });
+      }
       return { rows: [], rowCount: prev ? 1 : 0 };
     }
+    if (s.startsWith("UPDATE v2_discord_guilds SET allow_social")) {
+      const [guildHash, allowSocial] = p as [string, boolean];
+      const key = keyByHash(this.discordGuilds.keys(), "guild", guildHash, "");
+      const prev = key ? this.discordGuilds.get(key) : undefined;
+      if (prev) this.discordGuilds.set(key as string, { ...prev, allowSocial });
+      return { rows: [], rowCount: prev ? 1 : 0 };
+    }
+    if (s.startsWith("UPDATE v2_discord_guilds SET guild_id")) {
+      // Adopt a legacy guild row (params end with the plaintext guild id).
+      const plainGuildId = String(p[4]);
+      const row = this.discordGuilds.get(plainGuildId);
+      if (!row) return { rows: [], rowCount: 0 };
+      const [, , roleCipher, minScore] = p as [string, string, string, number, string];
+      this.discordGuilds.set(plainGuildId, { ...row, roleId: decryptField(roleCipher), minScore });
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_discord_guilds")) {
-      const [guildId, roleId, minScore, allowSocial] = p as [
+      const [guildCipher, , roleCipher, minScore, allowSocial] = p as [
+        string,
         string,
         string,
         number,
         boolean | undefined,
       ];
+      const guildId = decryptField(guildCipher);
+      const roleId = decryptField(roleCipher);
       const prev = this.discordGuilds.get(guildId);
       this.discordGuilds.set(guildId, {
         roleId,
@@ -531,10 +654,11 @@ export class FakePool {
 
     // --- Discord links / link codes / grants ------------------------------
     if (s.startsWith("SELECT discord_user_id, pass_id, created_at FROM v2_discord_links WHERE discord_user_id")) {
-      const row = this.discordLinks.get(String(p[0]));
+      const key = keyByHash(this.discordLinks.keys(), "user", String(p[0]), String(p[1]));
+      const row = key ? this.discordLinks.get(key) : undefined;
       if (!row) return empty;
       return {
-        rows: [{ discord_user_id: String(p[0]), pass_id: row.passId, created_at: row.createdAt } as T],
+        rows: [{ discord_user_id: encryptField(key as string), pass_id: row.passId, created_at: row.createdAt } as T],
         rowCount: 1,
       };
     }
@@ -542,24 +666,35 @@ export class FakePool {
       for (const [userId, row] of this.discordLinks) {
         if (row.passId === String(p[0])) {
           return {
-            rows: [{ discord_user_id: userId, pass_id: row.passId, created_at: row.createdAt } as T],
+            rows: [{ discord_user_id: encryptField(userId), pass_id: row.passId, created_at: row.createdAt } as T],
             rowCount: 1,
           };
         }
       }
       return empty;
     }
+    if (s.startsWith("UPDATE v2_discord_links SET discord_user_id")) {
+      // Adopt a legacy link row (params end with plaintext user + pass).
+      const plainUserId = String(p[0]);
+      const passId = String(p[3]);
+      const row = this.discordLinks.get(plainUserId);
+      if (!row || row.passId !== passId) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_discord_links")) {
-      const [userId, passId] = p as [string, string];
+      const [userCipher, , passId] = p as [string, string, string];
+      const userId = decryptField(userCipher);
+      if (this.discordLinks.has(userId)) return { rows: [], rowCount: 0 };
       this.discordLinks.set(userId, { passId, createdAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     // --- Identity <-> Discord links (wallet-free Basic Verified) --------
     if (s.startsWith("SELECT discord_user_id, identity_id, created_at FROM v2_identity_discord_links WHERE discord_user_id")) {
-      const row = this.identityLinks.get(String(p[0]));
+      const key = keyByHash(this.identityLinks.keys(), "user", String(p[0]), String(p[1]));
+      const row = key ? this.identityLinks.get(key) : undefined;
       if (!row) return empty;
       return {
-        rows: [{ discord_user_id: String(p[0]), identity_id: row.identityId, created_at: row.createdAt } as T],
+        rows: [{ discord_user_id: encryptField(key as string), identity_id: row.identityId, created_at: row.createdAt } as T],
         rowCount: 1,
       };
     }
@@ -567,46 +702,55 @@ export class FakePool {
       for (const [userId, row] of this.identityLinks) {
         if (row.identityId === String(p[0])) {
           return {
-            rows: [{ discord_user_id: userId, identity_id: row.identityId, created_at: row.createdAt } as T],
+            rows: [{ discord_user_id: encryptField(userId), identity_id: row.identityId, created_at: row.createdAt } as T],
             rowCount: 1,
           };
         }
       }
       return empty;
     }
+    if (s.startsWith("UPDATE v2_identity_discord_links SET discord_user_id")) {
+      const plainUserId = String(p[0]);
+      const identityId = String(p[3]);
+      const row = this.identityLinks.get(plainUserId);
+      if (!row || row.identityId !== identityId) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_identity_discord_links")) {
-      const [userId, identityId] = p as [string, string];
+      const [userCipher, , identityId] = p as [string, string, string];
+      const userId = decryptField(userCipher);
       const byUser = this.identityLinks.get(userId);
       if (byUser && byUser.identityId !== identityId) {
-        const err = new Error("duplicate key value violates unique constraint") as Error & { code?: string };
-        err.code = "23505";
-        throw err;
+        throw clash();
       }
       for (const [otherUser, row] of this.identityLinks) {
         if (row.identityId === identityId && otherUser !== userId) {
-          const err = new Error("duplicate key value violates unique constraint") as Error & { code?: string };
-          err.code = "23505";
-          throw err;
+          throw clash();
         }
       }
+      if (byUser) return { rows: [], rowCount: 0 };
       this.identityLinks.set(userId, { identityId, createdAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("DELETE FROM v2_identity_discord_links WHERE discord_user_id")) {
-      const deleted = this.identityLinks.delete(String(p[0]));
+      const key = keyByHash(this.identityLinks.keys(), "user", String(p[0]), String(p[1]));
+      const deleted = key ? this.identityLinks.delete(key) : false;
       return { rows: [], rowCount: deleted ? 1 : 0 };
     }
-    if (s.startsWith("DELETE FROM v2_discord_link_codes WHERE discord_user_id = $1 AND used_at IS NULL")) {
+    if (s.startsWith("DELETE FROM v2_discord_link_codes") && s.includes("used_at IS NULL")) {
+      const [userHash, plainUserId] = p as [string, string];
       for (const [hash, row] of this.discordLinkCodes) {
-        if (row.discordUserId === String(p[0]) && !row.usedAt) this.discordLinkCodes.delete(hash);
+        if ((discordDbHash("user", row.discordUserId) === userHash || row.discordUserId === plainUserId) && !row.usedAt) {
+          this.discordLinkCodes.delete(hash);
+        }
       }
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("INSERT INTO v2_discord_link_codes")) {
-      const [hash, userId, guildId, expiresAt] = p as [string, string, string, Date];
+      const [hash, userCipher, , guildCipher, , expiresAt] = p as [string, string, string, string, string, Date];
       this.discordLinkCodes.set(hash, {
-        discordUserId: userId,
-        guildId,
+        discordUserId: decryptField(userCipher),
+        guildId: decryptField(guildCipher),
         expiresAt,
         usedAt: null,
       });
@@ -618,8 +762,8 @@ export class FakePool {
       return {
         rows: [
           {
-            discord_user_id: row.discordUserId,
-            guild_id: row.guildId,
+            discord_user_id: encryptField(row.discordUserId),
+            guild_id: encryptField(row.guildId),
             expires_at: row.expiresAt,
             used_at: row.usedAt,
           } as T,
@@ -634,8 +778,8 @@ export class FakePool {
         return {
           rows: [
             {
-              discord_user_id: row.discordUserId,
-              guild_id: row.guildId,
+              discord_user_id: encryptField(row.discordUserId),
+              guild_id: encryptField(row.guildId),
               expires_at: row.expiresAt,
               used_at: row.usedAt,
             } as T,
@@ -653,48 +797,91 @@ export class FakePool {
         rowCount: 1,
       };
     }
+    if (s.startsWith("UPDATE v2_discord_grants SET guild_id")) {
+      // Adopt a legacy grant row (params start with plaintext guild/user).
+      const plainGuildId = String(p[0]);
+      const plainUserId = String(p[1]);
+      const passId = String(p[6]);
+      const grant = this.discordGrants.get(`${plainGuildId}:${plainUserId}`);
+      if (!grant) return { rows: [], rowCount: 0 };
+      grant.passId = passId;
+      grant.grantedAt = new Date();
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_discord_grants")) {
-      const [guildId, userId, passId] = p as [string, string, string];
+      const [guildCipher, , userCipher, , passId] = p as [string, string, string, string, string];
+      const guildId = decryptField(guildCipher);
+      const userId = decryptField(userCipher);
       this.discordGrants.set(`${guildId}:${userId}`, { passId, grantedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
-    if (s.startsWith("DELETE FROM v2_discord_grants WHERE guild_id")) {
-      const deleted = this.discordGrants.delete(`${String(p[0])}:${String(p[1])}`);
-      return { rows: [], rowCount: deleted ? 1 : 0 };
+    if (s.startsWith("SELECT pass_id FROM v2_discord_grants")) {
+      const [guildHash, userHash, guildId, userId] = p as [string, string, string, string];
+      const hit = [...this.discordGrants.entries()].find(([key]) => {
+        const [g, u] = key.split(":");
+        return (
+          (discordDbHash("guild", g) === guildHash || g === guildId) &&
+          (discordDbHash("user", u) === userHash || u === userId)
+        );
+      });
+      if (!hit) return empty;
+      return { rows: [{ pass_id: hit[1].passId } as T], rowCount: 1 };
     }
-    if (s.startsWith("DELETE FROM v2_discord_grants WHERE discord_user_id")) {
+    if (s.startsWith("DELETE FROM v2_discord_grants WHERE (guild_id_hash")) {
+      const [guildHash, userHash, guildId, userId] = p as [string, string, string, string];
       let n = 0;
       for (const key of [...this.discordGrants.keys()]) {
-        if (key.split(":")[1] === String(p[0])) {
+        const [g, u] = key.split(":");
+        if (
+          (discordDbHash("guild", g) === guildHash || g === guildId) &&
+          (discordDbHash("user", u) === userHash || u === userId)
+        ) {
           this.discordGrants.delete(key);
           n++;
         }
       }
       return { rows: [], rowCount: n };
     }
-    if (s.startsWith("SELECT g.guild_id, cfg.role_id")) {
-      const userId = String(p[0]);
-      const rows: { guild_id: string; role_id: string; basic_role_id: string | null }[] = [];
-      for (const [key] of this.discordGrants) {
-        const [guildId, user] = key.split(":");
-        if (user !== userId) continue;
-        const cfg = this.discordGuilds.get(guildId);
-        if (cfg) rows.push({ guild_id: guildId, role_id: cfg.roleId, basic_role_id: cfg.basicRoleId ?? null });
+    if (s.startsWith("DELETE FROM v2_discord_grants WHERE discord_user_id")) {
+      const [userHash, plainUserId] = p as [string, string];
+      let n = 0;
+      for (const key of [...this.discordGrants.keys()]) {
+        const [, u] = key.split(":");
+        if (discordDbHash("user", u) === userHash || u === plainUserId) {
+          this.discordGrants.delete(key);
+          n++;
+        }
       }
+      return { rows: [], rowCount: n };
+    }
+    if (s.startsWith("SELECT guild_id FROM v2_discord_grants")) {
+      // deleteLink reads the grant guilds, then decrypts via getGuildConfig.
+      const [userHash, plainUserId] = p as [string, string];
+      const rows = [...this.discordGrants.keys()]
+        .filter((key) => {
+          const [, u] = key.split(":");
+          return discordDbHash("user", u) === userHash || u === plainUserId;
+        })
+        .map((key) => ({ guild_id: encryptField(key.split(":")[0]) }));
       return { rows: rows as T[], rowCount: rows.length };
     }
     if (s.startsWith("DELETE FROM v2_discord_links WHERE discord_user_id")) {
-      const deleted = this.discordLinks.delete(String(p[0]));
+      const key = keyByHash(this.discordLinks.keys(), "user", String(p[0]), String(p[1]));
+      const deleted = key ? this.discordLinks.delete(key) : false;
       return { rows: [], rowCount: deleted ? 1 : 0 };
     }
     if (s.startsWith("DELETE FROM v2_social_discord_links WHERE discord_user_id")) {
-      const deleted = this.socialLinks.delete(String(p[0]));
+      const key = keyByHash(this.socialLinks.keys(), "user", String(p[0]), String(p[1]));
+      const deleted = key ? this.socialLinks.delete(key) : false;
       return { rows: [], rowCount: deleted ? 1 : 0 };
     }
-    if (s.startsWith("DELETE FROM v2_discord_link_codes WHERE discord_user_id = $1")) {
-      // (handled above with the used_at variant; this is the unlink sweep)
+    if (s.startsWith("DELETE FROM v2_discord_link_codes WHERE discord_user_id")) {
+      // Unlink sweep (the used_at variant is handled above).
+      const [userHash, plainUserId] = p as [string, string];
       for (const [hash, row] of this.discordLinkCodes) {
-        if (row.discordUserId === String(p[0])) this.discordLinkCodes.delete(hash);
+        if (discordDbHash("user", row.discordUserId) === userHash || row.discordUserId === plainUserId) {
+          this.discordLinkCodes.delete(hash);
+        }
       }
       return { rows: [], rowCount: 1 };
     }
@@ -744,8 +931,13 @@ export class FakePool {
       return empty;
     }
     if (s.startsWith("SELECT id, provider, provider_user_id, score, is_sealed, signals, is_public, created_at, updated_at, last_complete_at FROM v2_social_passes WHERE provider")) {
-      const pass = this.socialPasses.get(String(p[1]));
-      if (!pass || pass.provider !== String(p[0])) return empty;
+      // Params are [provider, userHash, plainUserId]; match by hash or plaintext.
+      const pass = [...this.socialPasses.values()].find(
+        (row) =>
+          row.provider === String(p[0]) &&
+          (discordDbHash("user", row.providerUserId) === String(p[1]) || row.providerUserId === String(p[2])),
+      );
+      if (!pass) return empty;
       return { rows: [this.socialRow(pass) as T], rowCount: 1 };
     }
     if (s.startsWith("SELECT id, provider, provider_user_id, score, is_sealed, signals, is_public, created_at, updated_at, last_complete_at FROM v2_social_passes WHERE id")) {
@@ -756,8 +948,16 @@ export class FakePool {
       }
       return empty;
     }
+    if (s.startsWith("UPDATE v2_social_passes SET provider_user_id")) {
+      // Adopt a legacy social pass row (params: provider, cipher, hash, plaintext user).
+      const provider = String(p[0]);
+      const plainUserId = String(p[3]);
+      const prev = this.socialPasses.get(plainUserId);
+      if (!prev || prev.provider !== provider) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_social_passes")) {
-      const [id, provider, providerUserId, score, sealed, signals, complete] = p as [
+      const [id, provider, userCipher, score, sealed, signals, complete] = p as [
         string,
         string,
         string,
@@ -766,6 +966,7 @@ export class FakePool {
         string,
         boolean,
       ];
+      const providerUserId = decryptField(userCipher);
       const prev = this.socialPasses.get(providerUserId);
       const replace = s.includes("SET score = EXCLUDED.score");
       const now = new Date();
@@ -798,10 +999,11 @@ export class FakePool {
       return { rows: [this.socialRow(row) as T], rowCount: 1 };
     }
     if (s.startsWith("SELECT discord_user_id, social_pass_id, created_at FROM v2_social_discord_links WHERE discord_user_id")) {
-      const row = this.socialLinks.get(String(p[0]));
+      const key = keyByHash(this.socialLinks.keys(), "user", String(p[0]), String(p[1]));
+      const row = key ? this.socialLinks.get(key) : undefined;
       if (!row) return empty;
       return {
-        rows: [{ discord_user_id: String(p[0]), social_pass_id: row.socialPassId, created_at: new Date() } as T],
+        rows: [{ discord_user_id: encryptField(key as string), social_pass_id: row.socialPassId, created_at: new Date() } as T],
         rowCount: 1,
       };
     }
@@ -809,15 +1011,24 @@ export class FakePool {
       for (const [userId, row] of this.socialLinks) {
         if (row.socialPassId === String(p[0])) {
           return {
-            rows: [{ discord_user_id: userId, social_pass_id: row.socialPassId, created_at: new Date() } as T],
+            rows: [{ discord_user_id: encryptField(userId), social_pass_id: row.socialPassId, created_at: new Date() } as T],
             rowCount: 1,
           };
         }
       }
       return empty;
     }
+    if (s.startsWith("UPDATE v2_social_discord_links SET discord_user_id")) {
+      const plainUserId = String(p[0]);
+      const socialPassId = String(p[3]);
+      const row = this.socialLinks.get(plainUserId);
+      if (!row || row.socialPassId !== socialPassId) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    }
     if (s.startsWith("INSERT INTO v2_social_discord_links")) {
-      const [userId, socialPassId] = p as [string, string];
+      const [userCipher, , socialPassId] = p as [string, string, string];
+      const userId = decryptField(userCipher);
+      if (this.socialLinks.has(userId)) return { rows: [], rowCount: 0 };
       this.socialLinks.set(userId, { socialPassId });
       return { rows: [], rowCount: 1 };
     }
@@ -885,7 +1096,7 @@ export class FakePool {
     return {
       id: pass.id,
       provider: pass.provider,
-      provider_user_id: pass.providerUserId,
+      provider_user_id: encryptField(pass.providerUserId),
       score: pass.score,
       is_sealed: pass.sealed,
       signals: pass.signals,

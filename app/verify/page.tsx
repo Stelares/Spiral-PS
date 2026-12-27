@@ -3,26 +3,24 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import VerifyFlow from "@/components/VerifyFlow";
 import VerifyWithoutWallet from "@/components/VerifyWithoutWallet";
-import { NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { isSafeConnectReturn } from "@/lib/oidc";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
-export const metadata: Metadata = pageMeta({
-  title: "Get Verified",
-  description: `Prove you're human with Spiral ID: connect your wallet, sign one message, and get your Spiral Pass. ${NO_DOCS_BIOMETRICS_CAP}.`,
-  canonical: "/verify",
-  ogUrl: `${SITE_URL}/verify`,
-});
-
-const STEPS = [
-  ["Connect your wallet", "Any EVM wallet works. Nothing is installed and no funds move."],
-  ["Sign one message", "A free signature proves the wallet is yours. That is the whole sign-up."],
-  ["Get your humanity score", "We read your on-chain activity and compute your score on our server."],
-  ["Share your Spiral Pass", "Earn the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days — and share it anywhere with your link or QR code."],
-] as const;
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.verify.metaTitle,
+    description: dict.verify.metaDescription,
+    canonical: "/verify",
+    ogUrl: `${SITE_URL}/verify`,
+    languages: hreflangAlternates("/verify"),
+  });
+}
 
 /** Allowlist for post-sign-in destinations: Discord linking, or a
  * Spiral Connect authorize URL (same origin, known params only —
@@ -64,20 +62,20 @@ export default async function VerifyPage({
   // instead of replacing the session.
   const session = await getSession().catch(() => null);
   if (session?.address) redirect(nextPath ?? APP_URL);
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.verify;
   return (
     <div className="wrap page signature-page verify-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Proof of Humanity</span>
-        <h1>Prove you&apos;re <span className="accent">human.</span></h1>
-        <p className="lead">
-          In the age of AI, anyone can fake a person. Spiral ID gives real
-          people a seal that says otherwise — without documents and without
-          biometrics.
-        </p>
-        <div className="trust-row mechanism-row" aria-label="How the mechanism works">
-          <span><b>1</b> free signature</span>
-          <span><b>50</b> points + a human check + a 90-day wallet earns the seal</span>
-          <span><b>0</b> funds move</span>
+        <span className="eyebrow">{d.eyebrow}</span>
+        <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+        <p className="lead">{d.lead}</p>
+        <div className="trust-row mechanism-row" aria-label={d.mechanismAria}>
+          <span><b>1</b>{d.mechanism1}</span>
+          <span><b>50</b>{d.mechanism2}</span>
+          <span><b>0</b>{d.mechanism3}</span>
         </div>
       </div>
 
@@ -91,25 +89,23 @@ export default async function VerifyPage({
           page's "Link a wallet" flow is wallet-only by definition). */}
       <div className="verify-choices">
         <div className="rise rise-1">
-          <VerifyFlow nextPath={nextPath} mode={linkMode ? "link-wallet" : undefined} />
+          <VerifyFlow nextPath={nextPath} mode={linkMode ? "link-wallet" : undefined} dict={dict} />
         </div>
 
         {!session && !linkMode ? <VerifyWithoutWallet /> : null}
       </div>
 
-      <section className="card feature-card" aria-label="Verify with Discord">
-        <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>For Discord communities · Community Verified</span>
-        <h3>Verify with Discord</h3>
+      <section className="card feature-card" aria-label={d.discordTitle}>
+        <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>{d.discordEyebrow}</span>
+        <h3>{d.discordTitle}</h3>
         <p>
-          Gamers and members without a wallet can verify with their Discord
-          account alone: run <code>/verify</code> in a server with the bot,
-          open the private link, and choose <strong>Verify without a wallet</strong>.
-          We score what Discord itself can prove — account age, time in the
-          server, roles, and boosting — up to 40 points, with a separate{" "}
-          <strong>Community Verified</strong> seal at 28. It is never the
-          Verified Human seal, never reaches 50, and only works in servers
-          whose admin enabled it. A verification lasts 30 days, then you
-          re-verify. {NO_DOCS_BIOMETRICS_CAP}.
+          {d.discordTextA}
+          <code>/verify</code>
+          {d.discordTextB}
+          <strong>{d.discordChoice}</strong>
+          {d.discordTextC}
+          <strong>{dict.common.communityVerified}</strong>
+          {d.discordTextD}
         </p>
       </section>
 
@@ -122,7 +118,7 @@ export default async function VerifyPage({
           the first card lacked — sharing Basic as a credential or
           through Spiral Connect — moved into that card. */}
       <div className="grid signature-steps verify-steps">
-        {STEPS.map(([title, text], index) => (
+        {d.steps.map(([title, text], index) => (
           <section className="card feature-card" key={title}>
             <span className="step-num">0{index + 1}</span>
             <h3>{title}</h3>
@@ -132,7 +128,7 @@ export default async function VerifyPage({
       </div>
 
       <p className="verify-demo-link">
-        Curious first? <Link href="/@demo">See a demo Spiral Pass</Link>.
+        {d.demoPrefix}<Link href={loc("/@demo")}>{d.demoLink}</Link>{d.demoSuffix}
       </p>
     </div>
   );

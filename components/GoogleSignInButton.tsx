@@ -1,3 +1,4 @@
+import { getDictionary } from "@/lib/i18n-server";
 import { getProviderStatus } from "@/lib/oidc";
 
 /**
@@ -13,12 +14,13 @@ import { getProviderStatus } from "@/lib/oidc";
  * Server component: it reads the provider status itself, so callers
  * do not need their own `getProviderStatus("google")`.
  */
-export default function GoogleSignInButton({ next }: { next?: string }) {
+export default async function GoogleSignInButton({ next }: { next?: string }) {
   const google = getProviderStatus("google");
+  const dict = await getDictionary();
   if (!google.configured) {
     return (
       <button className="btn btn-outline auth-btn" type="button" disabled>
-        Continue with Google — not configured yet
+        {dict.googleButton.notConfigured}
       </button>
     );
   }
@@ -27,7 +29,7 @@ export default function GoogleSignInButton({ next }: { next?: string }) {
       className="btn btn-outline auth-btn"
       href={next ? `/api/auth/oidc/google/start?next=${next}` : "/api/auth/oidc/google/start"}
     >
-      Continue with Google
+      {dict.googleButton.continue}
     </a>
   );
 }

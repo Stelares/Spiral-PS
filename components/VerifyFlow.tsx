@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { NO_DOCS_BIOMETRICS, NO_DOCS_BIOMETRICS_CAP } from "@/lib/copy";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 import { APP_URL } from "@/lib/subdomains";
 import {
   connectAccount,
@@ -80,7 +81,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   ]);
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<T> {
+async function apiPost<T>(path: string, body: unknown, fail?: (status: number) => string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -92,7 +93,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<T> {
     });
     const json = await response.json().catch(() => null);
     if (!response.ok || !json?.success) {
-      throw new Error(json?.error?.message || `Request failed (${response.status}). Please try again.`);
+      throw new Error(json?.error?.message || (fail ? fail(response.status) : `Request failed (${response.status}). Please try again.`));
     }
     return json.data as T;
   } catch (err) {
@@ -156,7 +157,7 @@ type HumanCheckStatus = "loading" | "unavailable" | "ready" | "passed" | "failed
 /** Identity session without a wallet: the human-check branch of the
  *  /verify flow. Renders the Turnstile widget only when the server
  *  says it is configured; otherwise says so plainly. */
-function HumanCheckSection() {
+function HumanCheckSection({ dict }: { dict: Dictionary }) {
   const [status, setStatus] = useState<HumanCheckStatus>("loading");
   const [message, setMessage] = useState("");
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -186,10 +187,14 @@ function HumanCheckSection() {
     try {
       const result = await apiPost<{
         verification: { humanCheckPassed: boolean; expiresAt: string | null };
-      }>("/api/auth/human-check", {
-        turnstileToken: token,
-        ...(nonceRef.current ? { nonce: nonceRef.current } : {}),
-      });
+      }>(
+        "/api/auth/human-check",
+        {
+          turnstileToken: token,
+          ...(nonceRef.current ? { nonce: nonceRef.current } : {}),
+        },
+        (status) => `${dict.verifyFlow.requestFailedPrefix}${status}${dict.verifyFlow.requestFailedSuffix}`,
+      );
       if (!mountedRef.current) return;
       if (result.verification.humanCheckPassed) {
         setExpiresAt(result.verification.expiresAt);
@@ -200,7 +205,7 @@ function HumanCheckSection() {
         }
       } else {
         setStatus("failed");
-        setMessage("The human check did not pass. Try again, or verify with a wallet instead.");
+        setMessage(dict.verifyFlow.humanCheckFailed);
       }
     } catch (err) {
       if (!mountedRef.current) return;
@@ -208,7 +213,7 @@ function HumanCheckSection() {
       setStatus("failed");
       setMessage(
         text ||
-          "The human check is temporarily unavailable. Try again in a little while, or verify with a wallet instead.",
+          dict.verifyFlow.humanCheckUnavailable,
       );
       // A fresh attempt needs a fresh nonce; the Try Again button
       // below fetches one and re-renders the widget.
@@ -244,13 +249,13 @@ function HumanCheckSection() {
           nonceRef.current = null;
           if (mountedRef.current) {
             setStatus("failed");
-            setMessage("The challenge expired before it was used. Tap Try Again for a new one.");
+            setMessage(dict.verifyFlow.challengeExpired);
           }
         },
         "error-callback": () => {
           if (mountedRef.current) {
             setStatus("failed");
-            setMessage("The human check failed to load. Try again, or verify with a wallet instead.");
+            setMessage(dict.verifyFlow.humanCheckLoadFailed);
           }
         },
       });
@@ -258,7 +263,7 @@ function HumanCheckSection() {
     } catch {
       if (mountedRef.current) {
         setStatus("failed");
-        setMessage("The human check could not load. Try again, or verify with a wallet instead.");
+        setMessage(dict.verifyFlow.humanCheckCouldNotLoad);
       }
     }
   }, [submitToken]);
@@ -283,22 +288,17 @@ function HumanCheckSection() {
   if (status === "passed") {
     return (
       <div className="card" style={{ marginTop: "1.4rem" }}>
-        <h3 style={{ fontSize: "1.15rem" }}>Basic Verified</h3>
+        <h3 style={{ fontSize: "1.15rem" }}>{dict.verifyFlow.basicTitle}</h3>
         <p>
-          Your signed-in account passed the human check
+          {dict.verifyFlow.passedTextA}
           {expiresAt
-            ? ` — valid until ${new Date(expiresAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}.`
-            : "."}{" "}
-          That is what Basic Verified means: an authenticated account plus
-          a passed antibot check. It is not the Verified Human seal and
-          never implies a unique identity. Your dashboard can issue a
-          signed Basic Verified credential for one community — and
-          linking a wallet is optional, adding on-chain evidence toward
-          the Verified Human seal.
+            ? `${dict.verifyFlow.passedValidUntil}${new Date(expiresAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}.`
+            : "."}
+          {dict.verifyFlow.passedTextB}
         </p>
         <div className="btn-row" style={{ justifyContent: "center", marginBottom: 0 }}>
           <a className="btn btn-primary" href={APP_URL}>
-            Open Dashboard
+            {dict.common.openDashboard}
           </a>
         </div>
       </div>
@@ -307,29 +307,27 @@ function HumanCheckSection() {
 
   return (
     <div className="card" style={{ marginTop: "1.4rem" }}>
-      <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>Wallet-free · Basic Verified</span>
-      <h3 style={{ fontSize: "1.15rem" }}>Take the human check</h3>
+      <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>{dict.verifyFlow.basicEyebrow}</span>
+      <h3 style={{ fontSize: "1.15rem" }}>{dict.verifyFlow.humanCheckTitle}</h3>
       <p>
-        A quick browser check — {NO_DOCS_BIOMETRICS}. Passing it
-        earns <strong>Basic Verified</strong>: your signed-in account
-        plus a passed antibot check, valid for 30 days. It is not the
-        Verified Human seal and never implies a unique identity — the
-        seal needs a wallet, 50+ points, and a wallet active 90+ days.
+        {dict.verifyFlow.humanCheckIntroA}
+        {dict.verifyFlow.humanCheckTextA}
+        <strong>{dict.verifyFlow.basicTitle}</strong>
+        {dict.verifyFlow.humanCheckTextB}
       </p>
       {status === "unavailable" ? (
         <p className="small" role="status">
-          Human check isn&apos;t configured yet — verify with a wallet below
-          instead.
+          {dict.verifyFlow.humanCheckUnavailableNote}
         </p>
       ) : null}
       {status === "loading" ? (
-        <p className="small" role="status">Loading the human check…</p>
+        <p className="small" role="status">{dict.verifyFlow.loadingHumanCheck}</p>
       ) : null}
       <div
         ref={widgetRef}
         style={{ display: "flex", justifyContent: "center", minHeight: status === "ready" ? undefined : 0 }}
       />
-      {submitting ? <p className="status" aria-live="polite">Checking…</p> : null}
+      {submitting ? <p className="status" aria-live="polite">{dict.verifyFlow.checking}</p> : null}
       {status === "failed" && message ? (
         <p className="status status-error" role="alert">{message}</p>
       ) : null}
@@ -344,43 +342,39 @@ function HumanCheckSection() {
               void renderWidget();
             }}
           >
-            Try Again
+            {dict.verifyFlow.tryAgain}
           </button>
         </div>
       ) : null}
-      <p className="small">
-        The check runs in your browser via Cloudflare Turnstile. We only
-        receive whether it passed.
-      </p>
+      <p className="small">{dict.verifyFlow.turnstileNote}</p>
     </div>
   );
 }
 
 /** Stage-specific, honest errors: what failed, the wallet's own code/reason,
  *  and the concrete next step. Never one generic message for everything. */
-function friendlyError(err: unknown, stage: Stage, walletName: string): string {
+function friendlyError(err: unknown, stage: Stage, walletName: string, d: Dictionary): string {
   const code = errorCode(err);
   const detail = errorMessage(err).slice(0, 160);
   const suffix = code !== undefined ? ` (wallet error ${code}${detail ? `: ${detail}` : ""})` : "";
+  const f = d.verifyFlow;
   if (code === 4001) {
     return stage === "sign"
-      ? `You rejected the signature in ${walletName}. Tap Try Again and approve the free message to continue.`
-      : `You rejected the connection in ${walletName}. Tap Try Again and approve it to continue.`;
+      ? `${f.rejectedSignPrefix}${walletName}${f.rejectedSignSuffix}`
+      : `${f.rejectedConnectPrefix}${walletName}${f.rejectedConnectSuffix}`;
   }
   if (code === -32002) {
-    return `${walletName} already has a pending request. Open ${walletName}, approve or reject it there, then tap Try Again.`;
+    return `${walletName}${f.pendingPrefix}${walletName}${f.pendingSuffix}`;
   }
   if (stage === "connect") {
-    return `Could not connect to ${walletName}${suffix}. Unlock ${walletName}, select the account you want to verify, then tap Try Again.`;
+    return `${f.connectFailPrefix}${walletName}${suffix}${f.connectFailSuffix}${walletName}${f.connectFailSuffixB}`;
   }
   if (stage === "sign") {
-    return `${walletName} could not sign the message${suffix}. Make sure the account you connected is the active account in ${walletName}, then tap Try Again. Signing is free and works on any network — no network switch is needed.`;
+    return `${walletName}${f.signFailSuffix}${suffix}${f.signFailSuffixB}${walletName}${f.signFailSuffixC}`;
   }
   if (err instanceof Error && err.message) return err.message;
-  return `Verification failed at the ${stage} step${suffix}. Please tap Try Again.`;
+  return `${f.failedAtPrefix}${f.stageNames[stage]}${f.failedAtSuffix}${suffix}${f.failedAtSuffixB}`;
 }
-
-const STEPS = ["Connect", "Sign", "Score", "Seal"] as const;
 
 /** Connect wallet -> sign one message -> server computes the humanity score
  *  and issues the Spiral Pass. No documents, no biometrics, no funds moved,
@@ -395,7 +389,17 @@ const STEPS = ["Connect", "Sign", "Score", "Seal"] as const;
  *  `?return=app` is honoured by the page: the post-verification
  *  destination is the app dashboard (APP_URL) unless a `next`
  *  allowlist destination is present. */
-export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode?: string }) {
+export default function VerifyFlow({
+  nextPath,
+  mode,
+  dict = en,
+}: {
+  nextPath?: string;
+  mode?: string;
+  dict?: Dictionary;
+}) {
+  const STEPS = dict.verifyFlow.steps;
+  const fail = (status: number) => `${dict.verifyFlow.requestFailedPrefix}${status}${dict.verifyFlow.requestFailedSuffix}`;
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
@@ -425,7 +429,7 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
   }, []);
 
   async function verify(chosen?: WalletOption) {
-    setBusy(true); setError(""); setStatus("Looking for your wallet…"); setStep(1);
+    setBusy(true); setError(""); setStatus(dict.verifyFlow.lookingForWallet); setStep(1);
     let stage: Stage = "connect";
     let walletName = chosen?.name ?? "your wallet";
     try {
@@ -433,23 +437,21 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
       setWallets(options);
       if (options.length === 0) {
         throw new Error(
-          isMobile
-            ? "No wallet browser detected. Open this page inside your wallet app (button below) or install MetaMask."
-            : "No wallet found in this browser. Install a wallet extension such as MetaMask or Phantom, unlock it, then tap Try Again.",
+          isMobile ? dict.verifyFlow.noWalletInApp : dict.verifyFlow.noWalletBrowser,
         );
       }
       const wallet = chosen ?? options[0];
       walletName = wallet.name;
       const provider = wallet.provider;
       const timed = <T,>(p: Promise<T>) =>
-        withTimeout(p, 120_000, `${walletName} did not respond. Open ${walletName}, approve the request there, then tap Try Again.`);
+        withTimeout(p, 120_000, `${walletName}${dict.verifyFlow.walletNoResponseSuffix}${walletName}${dict.verifyFlow.walletNoResponseSuffixB}`);
 
-      setStatus(`Connecting ${walletName} — approve the request in your wallet…`);
+      setStatus(`${dict.verifyFlow.connecting}${walletName}${dict.verifyFlow.connectingSuffix}`);
       const rawAddress = await connectAccount(provider, timed);
       const address = rawAddress.toLowerCase();
 
       stage = "nonce";
-      setStatus("Preparing your verification…");
+      setStatus(dict.verifyFlow.preparing);
       // Identity session: the dedicated link endpoint (review §2.2).
       // Two phases on one endpoint: { address } -> { nonce, message }
       // to sign, then { address, signature } links the wallet — and
@@ -462,15 +464,17 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
         ? await apiPost<{ message: string; nonce: string }>(
             "/api/auth/link/wallet",
             { address },
+            fail,
           )
         : await apiPost<{ message: string; nonce: string }>(
             "/api/auth/nonce",
             { address },
+            fail,
           );
 
       stage = "sign";
       setStep(2);
-      setStatus(`Sign the free message in ${walletName} to prove it's you…`);
+      setStatus(`${dict.verifyFlow.signFreePrefix}${walletName}${dict.verifyFlow.signFreeSuffix}`);
       const { signature, method } = await signWithFallbacks(
         provider,
         message,
@@ -481,20 +485,20 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
 
       stage = "verify";
       setStep(3);
-      setStatus("Checking your humanity score…");
+      setStatus(dict.verifyFlow.checkingScore);
       const result = linkMode
         ? await apiPost<{
             score?: number;
             isVerified?: boolean;
             verification?: { verifiedHuman: boolean; missing?: string[] };
             pass?: { path: string };
-          }>("/api/auth/link/wallet", { address, signature, method })
+          }>("/api/auth/link/wallet", { address, signature, method }, fail)
         : await apiPost<{
             score: number;
             isVerified: boolean;
             verification?: { verifiedHuman: boolean; missing?: string[] };
             pass: { path: string };
-          }>("/api/auth/verify", { address, signature, method });
+          }>("/api/auth/verify", { address, signature, method }, fail);
       setStep(4);
       // The honest seal comes from the fresh verification state, not
       // the wallet score alone: score >= 50 is one leg of the bar
@@ -510,10 +514,10 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
       const needsHumanCheck = (result.verification?.missing ?? []).includes("human-check");
       setStatus(
         verifiedHuman
-          ? `Verified Human${scorePct !== null ? ` — score ${scorePct}/100` : ""}. ${nextPath ? "Back to Discord linking…" : "Opening your dashboard…"}`
+          ? `${dict.verifyFlow.verifiedHuman}${scorePct !== null ? ` — score ${scorePct}/100` : ""}. ${nextPath ? dict.verifyFlow.backToDiscord : dict.verifyFlow.openingDashboard}`
           : needsHumanCheck
-            ? `Wallet linked${scorePct !== null ? ` — score ${scorePct}/100` : ""}. Next: take the human check below to earn the Verified Human seal.`
-            : `Score ${scorePct !== null ? `${scorePct}/100` : "—"} so far. ${nextPath ? "Back to Discord linking…" : "Opening your dashboard…"}`,
+            ? `${dict.verifyFlow.walletLinked}${scorePct !== null ? ` — score ${scorePct}/100` : ""}${dict.verifyFlow.walletLinkedNext}`
+            : `${dict.verifyFlow.scoreSoFar}${scorePct !== null ? `${scorePct}/100` : "—"}${dict.verifyFlow.scoreSoFarSuffix}${nextPath ? dict.verifyFlow.backToDiscord : dict.verifyFlow.openingDashboard}`,
       );
       // Where to land after signing: Discord linking keeps its own
       // nextPath. `return=app` and the default both go to the app
@@ -539,7 +543,7 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
         window.location.assign(APP_URL);
       }
     } catch (err) {
-      setError(friendlyError(err, stage, walletName));
+      setError(friendlyError(err, stage, walletName, dict));
       setStatus("");
       setStep(0);
     } finally {
@@ -559,16 +563,13 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
     <>
     <div className="card verify-card">
       <Image className="verify-seal seal-breathe" src="/logo.png" alt="" width={140} height={209} priority />
-      <h2 style={{ fontSize: "1.7rem" }}>{linkMode ? "Link a wallet" : "Get your Spiral Pass"}</h2>
+      <h2 style={{ fontSize: "1.7rem" }}>{linkMode ? dict.verifyFlow.linkTitle : dict.verifyFlow.getPassTitle}</h2>
       <p style={{ maxWidth: 440, marginInline: "auto" }}>
-        {linkMode
-          ? "Linking a wallet adds your on-chain history as evidence to your profile. It is optional — it does not by itself prove you are human."
-          : `Connect your wallet and sign one free message. ${NO_DOCS_BIOMETRICS_CAP}, no funds move — ever.`}
+        {linkMode ? dict.verifyFlow.linkText : dict.verifyFlow.cardText}
       </p>
       {identityLinked ? (
         <p className="small" style={{ maxWidth: 440, marginInline: "auto" }}>
-          You&apos;re signed in — this wallet will be linked to your
-          account. Your login stays as it is.
+          {dict.verifyFlow.signedInNote}
         </p>
       ) : null}
 
@@ -586,7 +587,8 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
 
       {multiple ? (
         <p className="small" style={{ marginTop: "1.4rem" }}>
-          {wallets.length} wallets detected — choose the one to verify with:
+          {wallets.length}
+          {dict.verifyFlow.walletsDetectedSuffix}
         </p>
       ) : null}
       <div className="btn-row" style={{ justifyContent: "center", marginBottom: 0 }}>
@@ -600,35 +602,31 @@ export default function VerifyFlow({ nextPath, mode }: { nextPath?: string; mode
               onClick={() => verify(wallet)}
             >
               {busy ? <span className="spinner" aria-hidden="true" /> : null}
-              {busy ? "Verifying…" : `Verify with ${wallet.name}`}
+              {busy ? dict.verifyFlow.verifying : `${dict.verifyFlow.verifyWith}${wallet.name}`}
             </button>
           ))
         ) : (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => verify()}>
             {busy ? <span className="spinner" aria-hidden="true" /> : null}
-            {busy ? "Verifying…" : error ? "Try Again" : linkMode ? "Link Wallet" : "Connect Wallet & Verify"}
+            {busy ? dict.verifyFlow.verifying : error ? dict.verifyFlow.tryAgain : linkMode ? dict.verifyFlow.linkWallet : dict.verifyFlow.connectVerify}
           </button>
         )}
         {noWallet && isMobile ? (
           <a className="btn btn-outline" href="https://metamask.app.link/dapp/www.spiralid.com/verify">
-            Open in MetaMask App
+            {dict.verifyFlow.openInMetaMask}
           </a>
         ) : null}
         {noWallet && !isMobile ? (
           <a className="btn btn-outline" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
-            Install MetaMask
+            {dict.verifyFlow.installMetaMask}
           </a>
         ) : null}
       </div>
       <p className="status" aria-live="polite" style={{ textAlign: "center" }}>{status}</p>
       {error ? <p className="status status-error" role="alert">{error}</p> : null}
-      <p className="small" style={{ marginTop: "1.2rem" }}>
-        Signing is free, moves no funds, and works on any network. We will
-        never ask for your seed phrase or password. Your pass only ever shows
-        a score and a masked wallet.
-      </p>
+      <p className="small" style={{ marginTop: "1.2rem" }}>{dict.verifyFlow.footerNote}</p>
     </div>
-    {identityLinked ? <HumanCheckSection /> : null}
+    {identityLinked ? <HumanCheckSection dict={dict} /> : null}
     </>
   );
 }

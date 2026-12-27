@@ -62,6 +62,8 @@ export interface PageMetaOptions {
   /** Default "website". null = omit type. */
   type?: "website" | "profile" | null;
   robots?: Metadata["robots"];
+  /** hreflang map, e.g. { en, "pt-BR", es, "x-default" }. Sets alternates.languages. */
+  languages?: Record<string, string>;
   /** false = omit openGraph entirely. */
   openGraph?: false;
   /** false = omit twitter entirely. */
@@ -84,7 +86,7 @@ export function pageMeta(opts: PageMetaOptions): Metadata {
     title: opts.title,
     description: opts.description,
   };
-  if (canonical) meta.alternates = { canonical };
+  if (canonical) meta.alternates = { canonical, ...(opts.languages ? { languages: opts.languages } : {}) };
   if (opts.robots) meta.robots = opts.robots;
 
   if (opts.openGraph !== false) {

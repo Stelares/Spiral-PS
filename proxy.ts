@@ -47,6 +47,32 @@ export function proxy(request: NextRequest) {
       : null;
   const rootPath = subdomain ? SUBDOMAIN_ROOTS[subdomain] : undefined;
   const pathname = request.nextUrl.pathname;
+  // i18n: /pt-BR/* and /es/* are rewritten to the same unprefixed
+  // page, with the locale in the x-spiral-locale request header
+  // (lib/i18n getLocale() reads it). English is the canonical
+  // unprefixed URL, so /en/* redirects to the stripped path.
+  // Locale prefixes only apply on www/spiralid.com/localhost —
+  // subdomain hosts keep their existing single-page rules. ("www"
+  // is not a single-page host — SUBDOMAIN_ROOTS has no entry for
+  // it — so it counts as a locale host, not a subdomain host.
+  // The old `!subdomain` guard excluded www and the locale URLs
+  // 404'd in production while working on preview, whose hostname
+  // has no subdomain at all.)
+  const isLocaleHost = !subdomain || subdomain === "www";
+  const localeSeg = pathname.split("/")[1];
+  const isLocalePrefix = localeSeg === "pt-BR" || localeSeg === "es" || localeSeg === "en";
+  let localeRewrite: string | null = null;
+  let locale: string | null = null;
+  if (isLocalePrefix && isLocaleHost) {
+    const stripped = pathname.slice(localeSeg.length + 1) || "/";
+    if (localeSeg === "en") {
+      const target = new URL(request.url);
+      target.pathname = stripped;
+      return NextResponse.redirect(target, 308);
+    }
+    localeRewrite = stripped;
+    locale = localeSeg;
+  }
   // The dashboard lives on app.spiralid.com — www.spiralid.com/dashboard
   // is the old address and redirects there. Without this, a sign-in
   // that landed on www/dashboard showed the logged-out empty state
@@ -110,9 +136,18 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  if (locale) requestHeaders.set("x-spiral-locale", locale);
 
   // A subdomain root rewrites to its page internally (URL stays "/"),
   // but still goes through the same CSP/nonce path as every page.
+  // A locale prefix rewrites to the unprefixed page the same way.
+  if (localeRewrite) {
+    const response = NextResponse.rewrite(new URL(localeRewrite, request.url), {
+      request: { headers: requestHeaders },
+    });
+    response.headers.set("Content-Security-Policy", csp);
+    return response;
+  }
   const response = isSubdomainRoot
     ? NextResponse.rewrite(new URL(rootPath as string, request.url), {
         request: { headers: requestHeaders },

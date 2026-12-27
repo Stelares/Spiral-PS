@@ -99,7 +99,10 @@ export async function POST(request: Request) {
     }
     // P1-6: when the webhook already bound this order to a guild
     // (signed guild token at checkout), the claim must match it.
-    if (order.guild_id && order.guild_id !== body.guild_id) {
+    // guild_id is ciphertext at rest (audit 2026-12-26 §2.6 item 6);
+    // decryptField passes legacy plaintext rows through.
+    const orderGuildId = order.guild_id ? decryptField(order.guild_id) : null;
+    if (orderGuildId && orderGuildId !== body.guild_id) {
       console.error("[stripe] claim guild mismatch", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
       return fail(
         "This payment was made for a different server. Email support@spiralid.com to move it.",
@@ -107,7 +110,7 @@ export async function POST(request: Request) {
         "GUILD_MISMATCH",
       );
     }
-    if (order.claimed_at && order.guild_id && order.guild_id !== body.guild_id) {
+    if (order.claimed_at && orderGuildId && orderGuildId !== body.guild_id) {
       return fail(
         "This payment is already active on another server. Email support@spiralid.com to move it.",
         409,

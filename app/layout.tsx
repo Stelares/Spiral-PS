@@ -4,6 +4,8 @@ import Footer from "@/components/Footer";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localeTag } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { maskAddress, SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
@@ -16,36 +18,44 @@ import "./discord.css";
 import "./pricing.css";
 import "./auth.css";
 
-export const metadata: Metadata = {
-  ...pageMeta({
-    title: "Spiral ID — Prove You're Human",
-    description: "Prove you're human in the age of AI. Proof of humanity without documents, biometrics, or personal data — and a Spiral Pass seal you can share anywhere.",
-    ogTitle: "Spiral ID — Prove You're Human",
-    ogDescription: `Proof of humanity in the age of AI — ${NO_DOCS_BIOMETRICS}.`,
-    ogUrl: SITE_URL,
-  }),
-  metadataBase: new URL(SITE_URL),
-  title: { default: "Spiral ID — Prove You're Human", template: "%s — Spiral ID" },
-  // iOS home-screen app: standalone, black status bar over the black UI.
-  appleWebApp: {
-    capable: true,
-    title: "Spiral ID",
-    statusBarStyle: "black-translucent",
-  },
-  other: {
-    // Next emits mobile-web-app-capable; older iOS Safari still reads
-    // the apple- prefixed name for home-screen standalone mode.
-    "apple-mobile-web-app-capable": "yes",
-  },
-  icons: {
-    icon: [
-      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
-    ],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Per-locale title/description + hreflang (en, pt-BR, es, x-default).
+  // English stays the canonical unprefixed URL.
+  const locale = await getLocale();
+  const dict = await getDictionary(locale);
+  return {
+    ...pageMeta({
+      title: dict.home.metaTitle,
+      description: dict.home.metaDescription,
+      ogTitle: dict.home.metaTitle,
+      ogDescription: `Proof of humanity in the age of AI — ${NO_DOCS_BIOMETRICS}.`,
+      ogUrl: SITE_URL,
+      canonical: "/",
+      languages: hreflangAlternates("/"),
+    }),
+    metadataBase: new URL(SITE_URL),
+    title: { default: dict.home.metaTitle, template: "%s — Spiral ID" },
+    // iOS home-screen app: standalone, black status bar over the black UI.
+    appleWebApp: {
+      capable: true,
+      title: "Spiral ID",
+      statusBarStyle: "black-translucent",
+    },
+    other: {
+      // Next emits mobile-web-app-capable; older iOS Safari still reads
+      // the apple- prefixed name for home-screen standalone mode.
+      "apple-mobile-web-app-capable": "yes",
+    },
+    icons: {
+      icon: [
+        { url: "/favicon.png", sizes: "32x32", type: "image/png" },
+        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+        { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      ],
+      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
+  };
+}
 
 // Per-request CSP nonce (proxy.ts) requires dynamic rendering so Next
 // can stamp the nonce on the scripts/styles it emits.
@@ -96,18 +106,21 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const headerSession = session
     ? { maskedWallet: maskAddress(session.address) }
     : null;
+  const locale = await getLocale();
+  const dict = await getDictionary(locale);
+  const jsonLd = { ...JSON_LD, "@graph": JSON_LD["@graph"].map((node) => node["@type"] === "WebSite" ? { ...node, inLanguage: localeTag(locale) } : node) };
   return (
-    <html lang="en">
+    <html lang={localeTag(locale)}>
       <body>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        <a className="skip-link" href="#main">Skip to content</a>
-        <Header initialSession={headerSession} />
+        <a className="skip-link" href="#main">{dict.common.skipToContent}</a>
+        <Header initialSession={headerSession} locale={locale} dict={dict} />
         <ServiceWorkerRegister />
         <main id="main">{children}</main>
-        <Footer />
+        <Footer locale={locale} dict={dict} />
       </body>
     </html>
   );

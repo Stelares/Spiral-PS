@@ -1,179 +1,83 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import FaqSection from "@/components/FaqSection";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 import { stripePaymentLink } from "@/lib/stripe";
 import PricingGrid from "./pricing-grid";
 
-export const metadata: Metadata = pageMeta({
-  title: "Pricing",
-  description:
-    "Proving you're human is always free. Communities and platforms that suffer from bots pay launch pricing from $9/month.",
-  canonical: "/pricing",
-  ogUrl: `${SITE_URL}/pricing`,
-  ogTitle: "Spiral ID Pricing — Humans are free",
-  twitterDescription: "Humans never pay to prove they're human. Communities pay from $9/month to keep bots out.",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.pricing.metaTitle,
+    description: dict.pricing.metaDescription,
+    canonical: "/pricing",
+    ogUrl: `${SITE_URL}/pricing`,
+    ogTitle: dict.pricing.metaOgTitle,
+    twitterDescription: dict.pricing.metaTwitterDescription,
+    languages: hreflangAlternates("/pricing"),
+  });
+}
 
-const PLANS = [
-  {
-    name: "Free",
-    price: "$0",
-    period: "forever",
-    tagline: "For humans, and communities getting started.",
-    features: [
-      "Spiral Pass with Verified Human seal (50 points + fresh human check + wallet 90+ days old)",
-      "Discord bot for 1 server",
-      "Up to 100 verified members / month",
-      "Public API — 60 requests / minute",
-    ],
-    cta: "Add the Discord Bot",
-    href: "/discord",
-    primary: false,
-  },
-  {
-    name: "Community",
-    price: "$9",
-    period: "/ month",
-    tagline: "For Discord communities that live on giveaways and whitelists.",
-    features: [
-      "Unlimited verified members",
-      "Custom minimum score for your server",
-      "/stats — see who actually verified",
-      "Email support",
-    ],
-    cta: "Start Community",
+export default async function PricingPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.pricing;
+  // Plan structure (prices, Stripe links, checkout logic) is unchanged;
+  // only the user-visible copy comes from the dictionary.
+  const PLANS = d.plans.map((plan, i) => ({
+    ...plan,
     href:
-      stripePaymentLink("community") ??
-      "mailto:support@spiralid.com?subject=Spiral%20ID%20Community%20plan",
-    planId: "community",
-    primary: true,
-  },
-  {
-    name: "Growth",
-    price: "$19",
-    period: "/ month",
-    tagline: "For growing communities that outgrew Community but don't need API scale yet.",
-    features: [
-      "Everything in Community",
-      "Email support",
-    ],
-    cta: "Start Growth",
-    href:
-      stripePaymentLink("growth") ??
-      "mailto:support@spiralid.com?subject=Spiral%20ID%20Growth%20plan",
-    planId: "growth",
-    primary: false,
-  },
-  {
-    name: "Campaign",
-    price: "$29",
-    period: "/ campaign",
-    tagline: "For airdrops and promotions with a deadline.",
-    features: [
-      "Everything in Community, for a 30-day campaign window",
-      "End-of-campaign verified count via /stats",
-      "Email support",
-    ],
-    cta: "Run a Campaign",
-    href:
-      stripePaymentLink("campaign") ??
-      "mailto:support@spiralid.com?subject=Spiral%20ID%20Campaign%20plan",
-    planId: "campaign",
-    primary: false,
-  },
-  {
-    name: "Platform",
-    price: "$49",
-    period: "/ month",
-    tagline: "For games, marketplaces, and voting that need proof at API scale.",
-    features: [
-      "API key — 600 requests / minute",
-      "Signed selective-disclosure credentials",
-      "Verified Human checks without seeing wallets",
-      "Priority support",
-    ],
-    cta: "Start Platform",
-    href:
-      stripePaymentLink("platform") ??
-      "mailto:support@spiralid.com?subject=Spiral%20ID%20Platform%20plan",
-    planId: "platform",
-    primary: false,
-  },
-] as const;
+      i === 0
+        ? "/discord"
+        : (stripePaymentLink(plan.name.toLowerCase() as "community" | "growth" | "campaign" | "platform") ??
+          `mailto:support@spiralid.com?subject=Spiral%20ID%20${plan.name}%20plan`),
+    planId: i === 0 ? undefined : plan.name.toLowerCase(),
+    primary: i === 1,
+  }));
 
-const FAQ = [
-  [
-    "Do humans ever pay?",
-    "No. Proving you're human is free, and the Spiral Pass is free. The people who pay are the ones with a bot problem — communities and platforms.",
-  ],
-  [
-    "Can I buy the seal or a higher score?",
-    "No, and you never will. The seal is earned by real on-chain history. Selling it would destroy the only thing we sell: trust.",
-  ],
-  [
-    "How do paid plans start?",
-    "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the checkout session and the email used at checkout."
-  ],
-  [
-    "Can I pay with Pix?",
-    "Pix doesn't apply to these prices: Pix only works in Brazilian reais, and our prices are in USD. Our Stripe account already has Pix enabled — it would only show up with BRL pricing, which we don't offer yet. Card checkout in USD for now."
-  ],
-  [
-    "Is there a Telegram bot?",
-    "Not yet — the bot is for Discord today. Telegram is a later phase, not something you can buy now.",
-  ],
-] as const;
-
-export default function PricingPage() {
   return (
     <div className="wrap page signature-page pricing-page">
       <div className="page-hero page-hero-left rise">
-        <span className="eyebrow">Pricing</span>
-        <h1>Humans are free. <span className="accent">Bots pay the price.</span></h1>
-        <p className="lead">
-          Nobody should pay to prove they&apos;re a person. Communities and
-          platforms pay a little to make fake people expensive — launch
-          pricing while we grow with our first servers.
-        </p>
-        <div className="trust-row mechanism-row" aria-label="Pricing principles">
-          <span><b>$0</b> for humans, always</span>
-          <span><b>50</b> points, a fresh human check, and a wallet 90+ days old earn the seal</span>
-          <span><b>No</b> seal for sale, ever</span>
+        <span className="eyebrow">{d.eyebrow}</span>
+        <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+        <p className="lead">{d.lead}</p>
+        <div className="trust-row mechanism-row" aria-label={d.mechanismAria}>
+          <span><b>$0</b>{d.mechanism1}</span>
+          <span><b>50</b>{d.mechanism2}</span>
+          <span><b>{d.mechanism3Bold}</b>{d.mechanism3}</span>
         </div>
       </div>
 
-      <PricingGrid plans={PLANS} />
+      <PricingGrid plans={PLANS} dict={dict} />
 
       <p className="pricing-note">
-        Paid plans check out securely with Stripe in USD — monthly plans
-        renew through Stripe and cancel anytime. Questions? Write to{" "}
-        <a href="mailto:support@spiralid.com">support@spiralid.com</a>. No checkout
-        theater, no invented customer logos.
+        {d.noteA}
+        <a href="mailto:support@spiralid.com">support@spiralid.com</a>
+        {d.noteB}
       </p>
 
       <section className="signature-section pricing-faq">
         <div className="section-head compact-head">
-          <span className="eyebrow">Straight answers</span>
-          <h2>What money can&apos;t buy here.</h2>
+          <span className="eyebrow">{d.faqEyebrow}</span>
+          <h2>{d.faqTitle}</h2>
         </div>
-        <FaqSection items={FAQ} variant="rows" />
+        <FaqSection items={d.faq} variant="rows" />
       </section>
 
       <section className="section section-compact">
         <div className="home-strip">
           <div>
-            <span className="eyebrow">Start free</span>
-            <h2>Be expensive to fake.</h2>
-            <p>
-              Get your Spiral Pass in one free signature, or add the bot to
-              your server and watch the first real humans verify.
-            </p>
+            <span className="eyebrow">{d.stripEyebrow}</span>
+            <h2>{d.stripTitle}</h2>
+            <p>{d.stripText}</p>
           </div>
           <div className="btn-row home-strip-ctas">
-            <Link className="btn btn-primary" href="/discord">Add to Discord</Link>
-            <Link className="btn btn-outline" href="/verify">Get Verified</Link>
+            <Link className="btn btn-primary" href={loc("/discord")}>{d.addDiscord}</Link>
+            <Link className="btn btn-outline" href={loc("/verify")}>{dict.common.getVerified}</Link>
           </div>
         </div>
       </section>

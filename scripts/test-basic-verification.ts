@@ -58,6 +58,7 @@ const {
 // revokeCredential lives in lib/credential, not lib/verification.
 const { revokeCredential } = await import("../lib/credential");
 const { createIdentity } = await import("../lib/auth-identity");
+const { discordDbHash } = await import("../lib/crypto");
 const { getDb } = await import("../lib/db");
 const {
   BASIC_VERIFIED_ROLE_NAME,
@@ -374,18 +375,88 @@ await check("B5: social user unchanged — Community Verified stays separate", (
 });
 
 // --- B6: copy honesty ------------------------------------------------------------------
-await check("B6: every surface naming Basic Verified also says it is not the Verified Human seal", () => {
+// The user-visible copy moved into the i18n dictionaries (lib/i18n/*) in
+// the i18n build, so grepping components for the literal string no longer
+// proves anything — VerifyFlow, VerifyWithoutWallet, /trust and /docs
+// all render dictionary keys now. B6 therefore asserts on the RESOLVED
+// dictionary copy (the exact strings the user sees, in all three
+// locales) plus a source seam proving each surface renders those keys.
+// That is stronger than the old grep: it checks the rendered words,
+// not the source text. Surfaces that still carry literal copy in
+// source keep the literal check.
+await check("B6: every surface naming Basic Verified also says it is not the Verified Human seal", async () => {
   const root = process.cwd();
-  const files = [
+  const { en } = await import("../lib/i18n/en");
+  const { ptBR } = await import("../lib/i18n/pt-BR");
+  const { es } = await import("../lib/i18n/es");
+  // The disclaimer phrasing differs per locale; each regex covers every
+  // observed form in that locale's dictionary.
+  const locales = [
+    {
+      label: "en",
+      dict: en,
+      disclaimer:
+        /never the Verified Human seal|not the Verified Human seal|never read it as the Verified Human seal/i,
+    },
+    {
+      label: "pt-BR",
+      dict: ptBR,
+      disclaimer:
+        /nunca o selo Verified Human|não (é )?o selo Verified Human|nunca leia isso como o selo Verified Human/i,
+    },
+    {
+      label: "es",
+      dict: es,
+      disclaimer:
+        /nunca el sello Verified Human|no es el sello Verified Human|nunca lo leas como el sello Verified Human/i,
+    },
+  ];
+
+  // 1. Resolved dictionary copy: the exact strings the user sees.
+  for (const { label, dict, disclaimer } of locales) {
+    // The level name is a proper noun, identical in every locale.
+    assert(dict.common.basicVerified.includes("Basic Verified"), `${label}: common.basicVerified names the level`);
+    // /verify human-check flow (VerifyFlow.tsx renders these keys).
+    assert(dict.verifyFlow.basicTitle.includes("Basic Verified"), `${label}: verifyFlow.basicTitle names the level`);
+    assert(disclaimer.test(dict.verifyFlow.humanCheckTextB), `${label}: verifyFlow.humanCheckTextB disclaims the seal`);
+    assert(disclaimer.test(dict.verifyFlow.passedTextB), `${label}: verifyFlow.passedTextB disclaims the seal`);
+    // Wallet-free card (VerifyWithoutWallet.tsx renders textA +
+    // common.basicVerified + textB as one sentence).
+    assert(dict.verifyWithoutWallet.textA.length > 0, `${label}: verifyWithoutWallet.textA present`);
+    assert(disclaimer.test(dict.verifyWithoutWallet.textB), `${label}: verifyWithoutWallet.textB disclaims the seal`);
+    // /trust renders the scorePoints entry (title + text).
+    const trustPoint = dict.trust.scorePoints.find((p) => p.title.includes("Basic Verified"));
+    assert(trustPoint !== undefined, `${label}: trust.scorePoints names the level`);
+    assert(disclaimer.test(trustPoint.text), `${label}: trust score point disclaims the seal`);
+    // /docs renders basicNote + the credential strings.
+    assert(disclaimer.test(dict.docs.basicNote), `${label}: docs.basicNote disclaims the seal`);
+    assert(dict.docs.basicCredentialStrong.includes("Basic Verified"), `${label}: docs.basicCredentialStrong names the level`);
+    assert(disclaimer.test(dict.docs.basicCredentialTextD), `${label}: docs.basicCredentialTextD disclaims the seal`);
+  }
+
+  // 2. Source seams: each surface actually renders those dictionary keys.
+  const verifyFlow = readFileSync(join(root, "components/VerifyFlow.tsx"), "utf8");
+  assert(verifyFlow.includes("dict.verifyFlow.basicTitle"), "VerifyFlow renders verifyFlow.basicTitle");
+  assert(verifyFlow.includes("dict.verifyFlow.passedTextB"), "VerifyFlow renders verifyFlow.passedTextB");
+  assert(verifyFlow.includes("dict.verifyFlow.humanCheckTextB"), "VerifyFlow renders verifyFlow.humanCheckTextB");
+  const withoutWallet = readFileSync(join(root, "components/VerifyWithoutWallet.tsx"), "utf8");
+  assert(withoutWallet.includes("dict.common.basicVerified"), "VerifyWithoutWallet renders common.basicVerified");
+  assert(withoutWallet.includes("d.textB"), "VerifyWithoutWallet renders verifyWithoutWallet.textB");
+  const trust = readFileSync(join(root, "app/trust/page.tsx"), "utf8");
+  assert(trust.includes("d.scorePoints.map"), "trust renders trust.scorePoints");
+  assert(trust.includes("{point.title}") && trust.includes("{point.text}"), "trust renders the point title and text");
+  const docs = readFileSync(join(root, "app/docs/page.tsx"), "utf8");
+  assert(docs.includes("d.basicNote"), "docs renders docs.basicNote");
+  assert(docs.includes("d.basicCredentialStrong"), "docs renders docs.basicCredentialStrong");
+  assert(docs.includes("d.basicCredentialTextD"), "docs renders docs.basicCredentialTextD");
+
+  // 3. Surfaces that still carry literal copy in source keep the old check.
+  const literalFiles = [
     "components/DashboardClient.tsx",
-    "components/VerifyFlow.tsx",
-    "components/VerifyWithoutWallet.tsx",
-    "app/trust/page.tsx",
-    "app/docs/page.tsx",
     "DEVELOPER-API.md",
     "SPIRAL-CONNECT.md",
   ];
-  for (const file of files) {
+  for (const file of literalFiles) {
     const text = readFileSync(join(root, file), "utf8").replace(/\s+/g, " ");
     assert(text.includes("Basic Verified"), `${file} names the level`);
     assert(
@@ -399,11 +470,28 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
   // only a line that states the equivalence ("Basic Verified ...
   // is the Verified Human"), not a line that merely mentions both
   // levels (e.g. "link a wallet toward the Verified Human seal").
-  for (const file of files) {
+  for (const file of literalFiles) {
     const text = readFileSync(join(root, file), "utf8");
     for (const line of text.split("\n")) {
       if (/Basic Verified[^.]{0,80}is (the )?Verified Human/.test(line)) {
         throw new Error(`${file}: line conflates the levels: ${line.trim()}`);
+      }
+    }
+  }
+  // Same conflation guard over the resolved dictionary copy in every
+  // locale: no rendered string may state the equivalence either.
+  const collectStrings = (value: unknown, out: string[]): void => {
+    if (typeof value === "string") out.push(value);
+    else if (Array.isArray(value)) for (const item of value) collectStrings(item, out);
+    else if (value && typeof value === "object") for (const item of Object.values(value)) collectStrings(item, out);
+  };
+  for (const { label, dict } of locales) {
+    const strings: string[] = [];
+    collectStrings(dict, strings);
+    assert(strings.length > 700, `${label}: dictionary walk found its strings (${strings.length})`);
+    for (const s of strings) {
+      if (/Basic Verified[^.]{0,80}is (the )?Verified Human/.test(s)) {
+        throw new Error(`${label} dictionary conflates the levels: ${s.slice(0, 120)}`);
       }
     }
   }
@@ -430,8 +518,9 @@ if (!db) {
       await db.query("DELETE FROM v2_identities WHERE id = $1", [id]).catch(() => null);
     }
     for (const guildId of createdGuildIds) {
-      await db.query("DELETE FROM v2_discord_grants WHERE guild_id = $1", [guildId]).catch(() => null);
-      await db.query("DELETE FROM v2_discord_guilds WHERE guild_id = $1", [guildId]).catch(() => null);
+      const guildHash = discordDbHash("guild", guildId);
+      await db.query("DELETE FROM v2_discord_grants WHERE guild_id_hash = $1", [guildHash]).catch(() => null);
+      await db.query("DELETE FROM v2_discord_guilds WHERE guild_id_hash = $1", [guildHash]).catch(() => null);
     }
   };
 

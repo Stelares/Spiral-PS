@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import PassMock from "@/components/PassMock";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 // Seal bar, in points (0-100). Mirrors lib/score.ts VERIFIED_THRESHOLD
 // (0.5 -> 50) as a literal on purpose: importing lib/score.ts from a
@@ -17,7 +19,7 @@ const THRESHOLD = 50;
  * Interactive Spiral Pass demo. Drag the score and watch the seal light up
  * past the threshold. Demo data only — nothing here is a real person.
  */
-export default function PassDemo({ qrDataUrl }: { qrDataUrl: string }) {
+export default function PassDemo({ qrDataUrl, dict = en }: { qrDataUrl: string; dict?: Dictionary }) {
   const [score, setScore] = useState(24);
   const [touched, setTouched] = useState(false);
   const raf = useRef<number | null>(null);
@@ -64,15 +66,14 @@ export default function PassDemo({ qrDataUrl }: { qrDataUrl: string }) {
       </div>
 
       <div className="demo-controls">
-        <h3>Try the seal yourself</h3>
+        <h3>{dict.passDemo.title}</h3>
         <p>
-          Your humanity score is computed on our server from on-chain
-          activity. Reach <strong>{THRESHOLD}</strong> and the seal lights up
-          in this demo — a real seal also needs a fresh human check and a
-          wallet active 90+ days. Drag the score and see the moment it happens.
+          {dict.passDemo.textA}
+          <strong>{THRESHOLD}</strong>
+          {dict.passDemo.textB}
         </p>
         <label className="demo-label" htmlFor="demo-score">
-          Humanity score <span className="mono">{score} / 100</span>
+          {dict.passDemo.label} <span className="mono">{score} / 100</span>
         </label>
         <input
           id="demo-score"
@@ -89,17 +90,17 @@ export default function PassDemo({ qrDataUrl }: { qrDataUrl: string }) {
         />
         <div className="demo-scale" aria-hidden="true">
           <span>0</span>
-          <span className="demo-threshold-mark">Seal at {THRESHOLD}</span>
+          <span className="demo-threshold-mark">{dict.passDemo.sealAt}{THRESHOLD}</span>
           <span>100</span>
         </div>
         <p className="small" id="demo-threshold">
           {verified
-            ? "Seal earned. This is what communities check before letting you in."
-            : "Below the threshold, the seal stays dark — bots and fresh wallets land here."}
+            ? dict.passDemo.earned
+            : dict.passDemo.below}
         </p>
         <div className="btn-row">
-          <Link className="btn btn-primary" href="/verify">Get Your Real Score</Link>
-          <Link className="btn btn-outline" href="/@demo">Open the Demo Pass</Link>
+          <Link className="btn btn-primary" href="/verify">{dict.passDemo.getRealScore}</Link>
+          <Link className="btn btn-outline" href="/@demo">{dict.passDemo.openDemoPass}</Link>
         </div>
       </div>
     </div>

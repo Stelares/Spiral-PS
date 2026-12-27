@@ -13,5 +13,8 @@ import { NextResponse, type NextRequest } from "next/server";
 export function GET(request: NextRequest) {
   const url = new URL("/auth/sign-in", request.url);
   url.search = request.nextUrl.search;
+  // Keep the visitor in their locale: /pt-BR/sign-in -> /pt-BR/auth/sign-in.
+  const locale = request.headers.get("x-spiral-locale");
+  if (locale === "pt-BR" || locale === "es") url.pathname = `/${locale}/auth/sign-in`;
   return NextResponse.redirect(url, 307);
 }

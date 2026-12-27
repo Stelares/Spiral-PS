@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import type { PlanId } from "@/lib/plans";
 import { GuildStepDialog } from "./checkout-step";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 export type PricingPlanView = {
   name: string;
@@ -25,7 +27,7 @@ export type PricingPlanView = {
  * card column. The dialog now lives once, at the end of the grid,
  * as a centered viewport overlay.
  */
-export default function PricingGrid({ plans }: { plans: readonly PricingPlanView[] }) {
+export default function PricingGrid({ plans, dict = en }: { plans: readonly PricingPlanView[]; dict?: Dictionary }) {
   const [activePlan, setActivePlan] = useState<PricingPlanView | null>(null);
 
   return (
@@ -36,7 +38,7 @@ export default function PricingGrid({ plans }: { plans: readonly PricingPlanView
             className={plan.primary ? "card pricing-card pricing-card-featured" : "card pricing-card"}
             key={plan.name}
           >
-            {plan.primary ? <span className="pricing-badge">Most communities</span> : null}
+            {plan.primary ? <span className="pricing-badge">{dict.pricing.featuredBadge}</span> : null}
             <h2 className="pricing-name">{plan.name}</h2>
             <p className="pricing-price">
               {plan.price} <span>{plan.period}</span>
@@ -75,6 +77,7 @@ export default function PricingGrid({ plans }: { plans: readonly PricingPlanView
           planPeriod={activePlan.period}
           href={activePlan.href}
           primary={activePlan.primary}
+          dict={dict}
           onClose={() => setActivePlan(null)}
         />
       ) : null}

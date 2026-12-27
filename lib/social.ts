@@ -1,4 +1,5 @@
 import { ensureSchema, getDb } from "./db";
+import { decryptId, discordDbHash, encryptField } from "./crypto";
 import { bytesToHex } from "./hex";
 
 /**
@@ -403,11 +404,15 @@ function rowToSocialPass(row: {
   created_at: Date;
   updated_at: Date;
   last_complete_at: Date | null;
-}): SocialPassRow {
+}): SocialPassRow | null {
+  // provider_user_id is ciphertext at rest (decryptField passes
+  // legacy plaintext through); an undecryptable row is unusable.
+  const providerUserId = decryptId(row.provider_user_id);
+  if (!providerUserId) return null;
   return {
     id: row.id,
     provider: row.provider,
-    providerUserId: row.provider_user_id,
+    providerUserId,
     score: Number(row.score) || 0,
     sealed: Boolean(row.is_sealed),
     signals: row.signals,
@@ -443,6 +448,16 @@ export async function getOrCreateSocialPass(input: {
     input.result.complete ||
     !existing ||
     partialReadLowers(existing.lastCompleteAt);
+  const userHash = discordDbHash("user", input.providerUserId);
+  const userCipher = encryptField(input.providerUserId);
+  // Adopt a legacy (pre-migration, plaintext, hash NULL) pass row
+  // for this same user instead of inserting a second one.
+  await db.query(
+    `UPDATE v2_social_passes
+     SET provider_user_id = $2, provider_user_id_hash = $3
+     WHERE provider = $1 AND provider_user_id = $4 AND provider_user_id_hash IS NULL`,
+    [SOCIAL_PROVIDER, userCipher, userHash, input.providerUserId],
+  ).catch(() => null);
   const { rows } = await db.query<{
     id: string;
     provider: string;
@@ -456,19 +471,21 @@ export async function getOrCreateSocialPass(input: {
     last_complete_at: Date | null;
   }>(
     replace
-      ? `INSERT INTO v2_social_passes (id, provider, provider_user_id, score, is_sealed, signals, last_complete_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, CASE WHEN $7 THEN now() ELSE NULL END)
-         ON CONFLICT (provider, provider_user_id) DO UPDATE
-           SET score = EXCLUDED.score,
+      ? `INSERT INTO v2_social_passes (id, provider, provider_user_id, provider_user_id_hash, score, is_sealed, signals, last_complete_at)
+         VALUES ($1, $2, $3, $8, $4, $5, $6::jsonb, CASE WHEN $7 THEN now() ELSE NULL END)
+         ON CONFLICT (provider, provider_user_id_hash) DO UPDATE
+           SET provider_user_id = EXCLUDED.provider_user_id,
+               score = EXCLUDED.score,
                is_sealed = EXCLUDED.is_sealed,
                signals = EXCLUDED.signals,
                last_complete_at = CASE WHEN $7 THEN now() ELSE v2_social_passes.last_complete_at END,
                updated_at = now()
          RETURNING id, provider, provider_user_id, score, is_sealed, signals, is_public, created_at, updated_at, last_complete_at`
-      : `INSERT INTO v2_social_passes (id, provider, provider_user_id, score, is_sealed, signals, last_complete_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, CASE WHEN $7 THEN now() ELSE NULL END)
-         ON CONFLICT (provider, provider_user_id) DO UPDATE
-           SET score = GREATEST(v2_social_passes.score, EXCLUDED.score),
+      : `INSERT INTO v2_social_passes (id, provider, provider_user_id, provider_user_id_hash, score, is_sealed, signals, last_complete_at)
+         VALUES ($1, $2, $3, $8, $4, $5, $6::jsonb, CASE WHEN $7 THEN now() ELSE NULL END)
+         ON CONFLICT (provider, provider_user_id_hash) DO UPDATE
+           SET provider_user_id = EXCLUDED.provider_user_id,
+               score = GREATEST(v2_social_passes.score, EXCLUDED.score),
                is_sealed = v2_social_passes.is_sealed OR EXCLUDED.is_sealed,
                signals = CASE WHEN EXCLUDED.score >= v2_social_passes.score THEN EXCLUDED.signals ELSE v2_social_passes.signals END,
                updated_at = now()
@@ -476,15 +493,18 @@ export async function getOrCreateSocialPass(input: {
     [
       newSocialPassId(),
       SOCIAL_PROVIDER,
-      input.providerUserId,
+      userCipher,
       input.result.score,
       input.result.sealed,
       JSON.stringify(input.result.breakdown),
       input.result.complete,
+      userHash,
     ],
   );
   if (!rows[0]) throw new Error("Could not create social pass");
-  return rowToSocialPass(rows[0]);
+  const pass = rowToSocialPass(rows[0]);
+  if (!pass) throw new Error("Could not create social pass");
+  return pass;
 }
 
 export async function getSocialPassById(id: string): Promise<SocialPassRow | null> {
@@ -529,8 +549,8 @@ export async function getSocialPassByDiscordUser(
     last_complete_at: Date | null;
   }>(
     `SELECT id, provider, provider_user_id, score, is_sealed, signals, is_public, created_at, updated_at, last_complete_at
-     FROM v2_social_passes WHERE provider = $1 AND provider_user_id = $2 LIMIT 1`,
-    [SOCIAL_PROVIDER, discordUserId],
+     FROM v2_social_passes WHERE provider = $1 AND (provider_user_id_hash = $2 OR (provider_user_id = $3 AND provider_user_id_hash IS NULL)) LIMIT 1`,
+    [SOCIAL_PROVIDER, discordDbHash("user", discordUserId), discordUserId],
   );
   return rows[0] ? rowToSocialPass(rows[0]) : null;
 }

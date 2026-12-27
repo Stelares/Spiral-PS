@@ -10,3 +10,24 @@ declare module "bun:test" {
     module(path: string, factory: () => Record<string, unknown>): void;
   };
 }
+
+/** Minimal ambient types for Bun.spawn / Bun.sleep used by
+ * scripts/test-admin-auth.ts (plain `bun` runs). */
+declare module "bun" {
+  export interface Subprocess {
+    kill(): void;
+  }
+  export function spawn(
+    cmd: string[],
+    opts?: {
+      cwd?: string;
+      env?: Record<string, string | undefined>;
+      stdout?: "ignore" | "inherit" | "pipe";
+      stderr?: "ignore" | "inherit" | "pipe";
+    },
+  ): Subprocess;
+}
+
+declare namespace Bun {
+  function sleep(ms: number): Promise<void>;
+}

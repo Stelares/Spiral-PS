@@ -67,6 +67,35 @@ export function discordIdHash(scope: "guild" | "user" | "role", id: string): str
 }
 
 /**
+ * Audit 2026-12-26 (§2.2, §2.6 item 6) — database lookup hash for a
+ * Discord id. Full 64-hex SHA-256 (never truncated: this is a
+ * uniqueness/lookup key, not a log mask), under a DIFFERENT scope
+ * prefix (`spiral-db:discord:`) from the log hashes above, so a
+ * database hash can never be matched against a log line. The id
+ * columns themselves hold the AES-256-GCM ciphertext from
+ * encryptField (legacy plaintext passes through decryptField), and
+ * every lookup/uniqueness check runs against this hash column.
+ */
+export function discordDbHash(scope: "guild" | "user" | "role", id: string): string {
+  return sha256Hex(`spiral-db:discord:${scope}:${id}`);
+}
+
+/**
+ * Decrypts a database id column (ciphertext from encryptField, or a
+ * legacy plaintext row — decryptField passes those through). Null
+ * when the value is missing or undecryptable: callers treat that as
+ * "no such id" (fail-closed) instead of crashing the request.
+ */
+export function decryptId(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    return decryptField(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Constant-time hash comparison helper — the single timing-safe
  * comparison for the codebase (M3). Accepts strings (hex digests,
  * state/nonce values) or Buffers (e.g. the WebAuthn rpIdHash in

@@ -4,7 +4,7 @@ export { discordConfig, verifyDiscordSignature, DISCORD_APPLICATION_ID, DEFAULT_
 export type { DiscordConfig } from "./discord-light";
 import { ensureSchema, getDb } from "./db";
 import { getPass, getPassForAddress, SITE_URL } from "./pass";
-import { discordIdHash, sha256Scoped } from "./crypto";
+import { decryptId, discordDbHash, discordIdHash, encryptField, sha256Scoped } from "./crypto";
 import { scoreToPct } from "./score";
 import { scoreBandFromPoints, type WebhookEventType } from "./webhooks";
 import { emitWebhookEventDb, type WebhookQueueDbLike } from "./webhooks-queue-db";
@@ -98,6 +98,38 @@ export function meetsThreshold(score: number, minScore: number): boolean {
 
 /* ---------------- guild config & links (DB) ---------------- */
 
+/**
+ * Audit 2026-12-26 (§2.2, §2.6 item 6) — Discord ids at rest.
+ *
+ * Id columns in the v2_discord_* tables hold the AES-256-GCM
+ * ciphertext from encryptField (the same in-place pattern as
+ * v2_stripe_orders.customer_email since P2-5); legacy plaintext
+ * rows keep working because decryptField passes non-"enc:v1:"
+ * values through. Every lookup and uniqueness check runs against
+ * the *_hash column (discordDbHash — full SHA-256, unlinkable from
+ * the truncated log hashes). Raw ids MUST stay recoverable: the
+ * Discord REST API only accepts real guild/user/role ids
+ * (grantRole, getGuildMemberProfile, getGuildAdminStatus), and the
+ * social score decodes the account age from the raw snowflake —
+ * so this is hash-for-lookup + encrypted-at-rest, never hash-only.
+ * Readers below match `hash = $1 OR (plain = $1 AND hash IS NULL)`
+ * so rows written between the pre-deploy backfill and the deploy
+ * still resolve; writers "adopt" such legacy rows (UPDATE them to
+ * hash + ciphertext) instead of inserting a duplicate. Backfill +
+ * runbook: scripts/migrate-hash-discord-ids.ts.
+ */
+
+/** A 23505-shaped error, for writers that use ON CONFLICT DO NOTHING
+ *  and must still report a Sybil clash to the route (which checks
+ *  error.code === "23505"). */
+function sybilClash(): Error & { code?: string } {
+  const error = new Error(
+    "duplicate key value violates unique constraint",
+  ) as Error & { code?: string };
+  error.code = "23505";
+  return error;
+}
+
 export interface GuildConfig {
   guildId: string;
   roleId: string;
@@ -133,23 +165,30 @@ export async function getGuildConfig(guildId: string): Promise<GuildConfig | nul
   if (!db) return null;
   await ensureSchema(db);
   await ensureBasicRoleColumn();
+  const hash = discordDbHash("guild", guildId);
   type FullRow = { guild_id: string; role_id: string; min_score: number; allow_social: boolean; basic_role_id: string | null };
   type LegacyRow = { guild_id: string; role_id: string; min_score: number; allow_social: boolean };
   const full = await db.query<FullRow>(
-    "SELECT guild_id, role_id, min_score, allow_social, basic_role_id FROM v2_discord_guilds WHERE guild_id = $1",
-    [guildId],
+    "SELECT guild_id, role_id, min_score, allow_social, basic_role_id FROM v2_discord_guilds WHERE guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)",
+    [hash, guildId],
   ).catch(() => null);
   const rows: (FullRow | LegacyRow)[] = full?.rows ?? (await db.query<LegacyRow>(
-    "SELECT guild_id, role_id, min_score, allow_social FROM v2_discord_guilds WHERE guild_id = $1",
-    [guildId],
+    "SELECT guild_id, role_id, min_score, allow_social FROM v2_discord_guilds WHERE guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)",
+    [hash, guildId],
   ).catch(() => ({ rows: [] as LegacyRow[] }))).rows;
   if (!rows[0]) return null;
+  // The role id is what grantRole/removeRole send to Discord, so it
+  // must decrypt — an undecryptable row is unusable (fail-closed).
+  const roleId = decryptId(rows[0].role_id);
+  if (!roleId) return null;
   return {
-    guildId: rows[0].guild_id,
-    roleId: rows[0].role_id,
+    guildId,
+    roleId,
     minScore: rows[0].min_score,
     allowSocial: Boolean(rows[0].allow_social),
-    basicRoleId: "basic_role_id" in rows[0] ? (rows[0].basic_role_id ?? null) : null,
+    basicRoleId: "basic_role_id" in rows[0] && rows[0].basic_role_id
+      ? decryptId(rows[0].basic_role_id)
+      : null,
   };
 }
 
@@ -164,22 +203,42 @@ export async function setGuildConfig(
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
   await ensureBasicRoleColumn();
-  if (allowSocial === undefined) {
+  const hash = discordDbHash("guild", guildId);
+  const guildCipher = encryptField(guildId);
+  const roleCipher = encryptField(roleId);
+  // Adopt a legacy (pre-migration, plaintext, hash NULL) row instead
+  // of inserting a second one for the same guild.
+  const adopted = await db.query(
+    `UPDATE v2_discord_guilds
+     SET guild_id = $1, guild_id_hash = $2, role_id = $3, min_score = $4, updated_at = now()
+     WHERE guild_id = $5 AND guild_id_hash IS NULL`,
+    [guildCipher, hash, roleCipher, minScore, guildId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) === 0) {
+    if (allowSocial === undefined) {
+      await db.query(
+        `INSERT INTO v2_discord_guilds (guild_id, guild_id_hash, role_id, min_score)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (guild_id_hash) DO UPDATE
+           SET guild_id = EXCLUDED.guild_id, role_id = EXCLUDED.role_id,
+               min_score = EXCLUDED.min_score, updated_at = now()`,
+        [guildCipher, hash, roleCipher, minScore],
+      );
+    } else {
+      await db.query(
+        `INSERT INTO v2_discord_guilds (guild_id, guild_id_hash, role_id, min_score, allow_social)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (guild_id_hash) DO UPDATE
+           SET guild_id = EXCLUDED.guild_id, role_id = EXCLUDED.role_id,
+               min_score = EXCLUDED.min_score,
+               allow_social = EXCLUDED.allow_social, updated_at = now()`,
+        [guildCipher, hash, roleCipher, minScore, allowSocial],
+      );
+    }
+  } else if (allowSocial !== undefined) {
     await db.query(
-      `INSERT INTO v2_discord_guilds (guild_id, role_id, min_score)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (guild_id) DO UPDATE
-         SET role_id = EXCLUDED.role_id, min_score = EXCLUDED.min_score, updated_at = now()`,
-      [guildId, roleId, minScore],
-    );
-  } else {
-    await db.query(
-      `INSERT INTO v2_discord_guilds (guild_id, role_id, min_score, allow_social)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (guild_id) DO UPDATE
-         SET role_id = EXCLUDED.role_id, min_score = EXCLUDED.min_score,
-             allow_social = EXCLUDED.allow_social, updated_at = now()`,
-      [guildId, roleId, minScore, allowSocial],
+      "UPDATE v2_discord_guilds SET allow_social = $2, updated_at = now() WHERE guild_id_hash = $1",
+      [hash, allowSocial],
     );
   }
   if (basicRoleId !== undefined) {
@@ -190,8 +249,8 @@ export async function setGuildConfig(
       throw new Error("The Basic Verified role must differ from the Verified Human role");
     }
     await db.query(
-      `UPDATE v2_discord_guilds SET basic_role_id = $2, updated_at = now() WHERE guild_id = $1`,
-      [guildId, basicRoleId],
+      `UPDATE v2_discord_guilds SET basic_role_id = $2, updated_at = now() WHERE guild_id_hash = $1`,
+      [hash, basicRoleId === null ? null : encryptField(basicRoleId)],
     ).catch(() => null);
   }
   const config = await getGuildConfig(guildId);
@@ -539,12 +598,14 @@ export async function getLinkByDiscordUser(discordUserId: string): Promise<Disco
   if (!db) return null;
   await ensureSchema(db);
   const { rows } = await db.query<{ discord_user_id: string; pass_id: string; created_at: Date }>(
-    "SELECT discord_user_id, pass_id, created_at FROM v2_discord_links WHERE discord_user_id = $1",
-    [discordUserId],
+    "SELECT discord_user_id, pass_id, created_at FROM v2_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [discordDbHash("user", discordUserId), discordUserId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     passId: rows[0].pass_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -559,8 +620,10 @@ export async function getLinkByPass(passId: string): Promise<DiscordLink | null>
     [passId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     passId: rows[0].pass_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -575,14 +638,21 @@ export async function createLinkCode(
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
   await db.query(
-    "DELETE FROM v2_discord_link_codes WHERE discord_user_id = $1 AND used_at IS NULL",
-    [discordUserId],
+    "DELETE FROM v2_discord_link_codes WHERE (discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)) AND used_at IS NULL",
+    [discordDbHash("user", discordUserId), discordUserId],
   );
   const code = newLinkCode();
   await db.query(
-    `INSERT INTO v2_discord_link_codes (code_hash, discord_user_id, guild_id, expires_at)
-     VALUES ($1, $2, $3, $4)`,
-    [hashLinkCode(code), discordUserId, guildId, new Date(Date.now() + LINK_CODE_TTL_MS)],
+    `INSERT INTO v2_discord_link_codes (code_hash, discord_user_id, discord_user_id_hash, guild_id, guild_id_hash, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      hashLinkCode(code),
+      encryptField(discordUserId),
+      discordDbHash("user", discordUserId),
+      encryptField(guildId),
+      discordDbHash("guild", guildId),
+      new Date(Date.now() + LINK_CODE_TTL_MS),
+    ],
   );
   return code;
 }
@@ -612,7 +682,10 @@ export async function peekLinkCode(
   if (!rows[0]) return { ok: false, reason: "invalid" };
   if (rows[0].used_at) return { ok: false, reason: "used" };
   if (new Date(rows[0].expires_at).getTime() <= Date.now()) return { ok: false, reason: "expired" };
-  return { ok: true, discordUserId: rows[0].discord_user_id, guildId: rows[0].guild_id };
+  const discordUserId = decryptId(rows[0].discord_user_id);
+  const guildId = decryptId(rows[0].guild_id);
+  if (!discordUserId || !guildId) return { ok: false, reason: "invalid" };
+  return { ok: true, discordUserId, guildId };
 }
 
 /** Atomically consumes a link code (single use). */
@@ -632,7 +705,10 @@ export async function consumeLinkCode(code: string): Promise<ConsumeResult> {
     [hashLinkCode(code)],
   );
   if (rows[0]) {
-    return { ok: true, discordUserId: rows[0].discord_user_id, guildId: rows[0].guild_id };
+    const discordUserId = decryptId(rows[0].discord_user_id);
+    const guildId = decryptId(rows[0].guild_id);
+    if (!discordUserId || !guildId) return { ok: false, reason: "invalid" };
+    return { ok: true, discordUserId, guildId };
   }
   const { rows: existing } = await db.query<{ expires_at: Date; used_at: Date | null }>(
     "SELECT expires_at, used_at FROM v2_discord_link_codes WHERE code_hash = $1",
@@ -648,10 +724,23 @@ export async function createLink(discordUserId: string, passId: string): Promise
   const db = getDb();
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
-  await db.query(
-    "INSERT INTO v2_discord_links (discord_user_id, pass_id) VALUES ($1, $2)",
-    [discordUserId, passId],
+  const hash = discordDbHash("user", discordUserId);
+  // Adopt a legacy (pre-migration, plaintext, hash NULL) row for
+  // this same user + pass instead of inserting a duplicate.
+  const adopted = await db.query(
+    `UPDATE v2_discord_links
+     SET discord_user_id = $2, discord_user_id_hash = $3
+     WHERE discord_user_id = $1 AND discord_user_id_hash IS NULL AND pass_id = $4`,
+    [discordUserId, encryptField(discordUserId), hash, passId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) > 0) return;
+  const inserted = await db.query(
+    `INSERT INTO v2_discord_links (discord_user_id, discord_user_id_hash, pass_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (discord_user_id_hash) DO NOTHING`,
+    [encryptField(discordUserId), hash, passId],
   );
+  if ((inserted.rowCount ?? 0) === 0) throw sybilClash();
 }
 
 /* ---------------- identity links (wallet-free Basic Verified) ---------------- */
@@ -670,12 +759,14 @@ export async function getIdentityLinkByDiscordUser(
   if (!db) return null;
   await ensureSchema(db);
   const { rows } = await db.query<{ discord_user_id: string; identity_id: string; created_at: Date }>(
-    "SELECT discord_user_id, identity_id, created_at FROM v2_identity_discord_links WHERE discord_user_id = $1",
-    [discordUserId],
+    "SELECT discord_user_id, identity_id, created_at FROM v2_identity_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [discordDbHash("user", discordUserId), discordUserId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     identityId: rows[0].identity_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -692,8 +783,10 @@ export async function getIdentityLinkByIdentity(
     [identityId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     identityId: rows[0].identity_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -704,10 +797,21 @@ export async function createIdentityLink(discordUserId: string, identityId: stri
   const db = getDb();
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
-  await db.query(
-    "INSERT INTO v2_identity_discord_links (discord_user_id, identity_id) VALUES ($1, $2)",
-    [discordUserId, identityId],
+  const hash = discordDbHash("user", discordUserId);
+  const adopted = await db.query(
+    `UPDATE v2_identity_discord_links
+     SET discord_user_id = $2, discord_user_id_hash = $3
+     WHERE discord_user_id = $1 AND discord_user_id_hash IS NULL AND identity_id = $4`,
+    [discordUserId, encryptField(discordUserId), hash, identityId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) > 0) return;
+  const inserted = await db.query(
+    `INSERT INTO v2_identity_discord_links (discord_user_id, discord_user_id_hash, identity_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (discord_user_id_hash) DO NOTHING`,
+    [encryptField(discordUserId), hash, identityId],
   );
+  if ((inserted.rowCount ?? 0) === 0) throw sybilClash();
 }
 
 /* ---------------- social links (no-wallet passes) ---------------- */
@@ -725,12 +829,14 @@ export async function getSocialLinkByDiscordUser(
   if (!db) return null;
   await ensureSchema(db);
   const { rows } = await db.query<{ discord_user_id: string; social_pass_id: string; created_at: Date }>(
-    "SELECT discord_user_id, social_pass_id, created_at FROM v2_social_discord_links WHERE discord_user_id = $1",
-    [discordUserId],
+    "SELECT discord_user_id, social_pass_id, created_at FROM v2_social_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [discordDbHash("user", discordUserId), discordUserId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     socialPassId: rows[0].social_pass_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -747,8 +853,10 @@ export async function getSocialLinkByPass(
     [socialPassId],
   );
   if (!rows[0]) return null;
+  const userId = decryptId(rows[0].discord_user_id);
+  if (!userId) return null;
   return {
-    discordUserId: rows[0].discord_user_id,
+    discordUserId: userId,
     socialPassId: rows[0].social_pass_id,
     createdAt: new Date(rows[0].created_at).toISOString(),
   };
@@ -762,10 +870,21 @@ export async function createSocialLink(
   const db = getDb();
   if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
-  await db.query(
-    "INSERT INTO v2_social_discord_links (discord_user_id, social_pass_id) VALUES ($1, $2)",
-    [discordUserId, socialPassId],
+  const hash = discordDbHash("user", discordUserId);
+  const adopted = await db.query(
+    `UPDATE v2_social_discord_links
+     SET discord_user_id = $2, discord_user_id_hash = $3
+     WHERE discord_user_id = $1 AND discord_user_id_hash IS NULL AND social_pass_id = $4`,
+    [discordUserId, encryptField(discordUserId), hash, socialPassId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) > 0) return;
+  const inserted = await db.query(
+    `INSERT INTO v2_social_discord_links (discord_user_id, discord_user_id_hash, social_pass_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (discord_user_id_hash) DO NOTHING`,
+    [encryptField(discordUserId), hash, socialPassId],
   );
+  if ((inserted.rowCount ?? 0) === 0) throw sybilClash();
 }
 
 export async function recordGrant(
@@ -776,13 +895,28 @@ export async function recordGrant(
   const db = getDb();
   if (!db) return;
   await ensureSchema(db);
-  await db.query(
-    `INSERT INTO v2_discord_grants (guild_id, discord_user_id, pass_id)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (guild_id, discord_user_id)
-     DO UPDATE SET pass_id = EXCLUDED.pass_id, granted_at = now()`,
-    [guildId, discordUserId, passId],
-  );
+  const guildHash = discordDbHash("guild", guildId);
+  const userHash = discordDbHash("user", discordUserId);
+  // Adopt a legacy (pre-migration, plaintext, hash NULL) grant row
+  // for this same guild + member instead of inserting a duplicate.
+  const adopted = await db.query(
+    `UPDATE v2_discord_grants
+     SET guild_id = $3, guild_id_hash = $4, discord_user_id = $5, discord_user_id_hash = $6,
+         pass_id = $7, granted_at = now()
+     WHERE guild_id = $1 AND discord_user_id = $2
+       AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL`,
+    [guildId, discordUserId, encryptField(guildId), guildHash, encryptField(discordUserId), userHash, passId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) === 0) {
+    await db.query(
+      `INSERT INTO v2_discord_grants (guild_id, guild_id_hash, discord_user_id, discord_user_id_hash, pass_id)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (guild_id_hash, discord_user_id_hash)
+       DO UPDATE SET guild_id = EXCLUDED.guild_id, discord_user_id = EXCLUDED.discord_user_id,
+                     pass_id = EXCLUDED.pass_id, granted_at = now()`,
+      [encryptField(guildId), guildHash, encryptField(discordUserId), userHash, passId],
+    );
+  }
   // Phase 5 — webhook emission (fail-open logging only; never blocks
   // the grant). The role grant mirrors the seal being granted.
   // Phase 6: the db handle is threaded through so the event is also
@@ -831,13 +965,19 @@ export async function removeGrant(guildId: string, discordUserId: string): Promi
   // webhook can name the pass. A failed read just skips emission.
   const { rows } = await db
     .query<{ pass_id: string }>(
-      "SELECT pass_id FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id = $2",
-      [guildId, discordUserId],
+      `SELECT pass_id FROM v2_discord_grants
+       WHERE (guild_id_hash = $1 AND discord_user_id_hash = $2)
+          OR (guild_id = $3 AND discord_user_id = $4
+              AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL)`,
+      [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId],
     )
     .catch(() => ({ rows: [] as { pass_id: string }[] }));
   await db.query(
-    "DELETE FROM v2_discord_grants WHERE guild_id = $1 AND discord_user_id = $2",
-    [guildId, discordUserId],
+    `DELETE FROM v2_discord_grants
+     WHERE (guild_id_hash = $1 AND discord_user_id_hash = $2)
+        OR (guild_id = $3 AND discord_user_id = $4
+            AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL)`,
+    [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId],
   );
   // Phase 5 — webhook emission (fail-open logging only). The grant
   // going away mirrors the seal being revoked.
@@ -1151,8 +1291,8 @@ export async function guildStats(guildId: string): Promise<{ granted: number }> 
   if (!db) return { granted: 0 };
   await ensureSchema(db);
   const { rows } = await db.query<{ count: string }>(
-    "SELECT count(*)::text AS count FROM v2_discord_grants WHERE guild_id = $1",
-    [guildId],
+    "SELECT count(*)::text AS count FROM v2_discord_grants WHERE guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)",
+    [discordDbHash("guild", guildId), guildId],
   );
   return { granted: Number(rows[0]?.count ?? 0) };
 }
@@ -1166,23 +1306,46 @@ export async function deleteLink(
   const db = getDb();
   if (!db) return [];
   await ensureSchema(db);
-  const { rows } = await db.query<{ guild_id: string; role_id: string; basic_role_id: string | null }>(
-    `SELECT g.guild_id, cfg.role_id, cfg.basic_role_id
-     FROM v2_discord_grants g
-     JOIN v2_discord_guilds cfg ON cfg.guild_id = g.guild_id
-     WHERE g.discord_user_id = $1`,
-    [discordUserId],
+  const userHash = discordDbHash("user", discordUserId);
+  // Guild ids first (decrypted — removeRole needs the RAW guild id),
+  // then the role ids come from each guild's config (also decrypted
+  // there). A join on the hash columns would miss legacy rows, so
+  // the guild list is read separately.
+  const { rows: grantRows } = await db.query<{ guild_id: string }>(
+    `SELECT guild_id FROM v2_discord_grants
+     WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)`,
+    [userHash, discordUserId],
+  ).catch(() => ({ rows: [] as { guild_id: string }[] }));
+  const guildIds = [...new Set(
+    grantRows.map((row) => decryptId(row.guild_id)).filter((id): id is string => id !== null),
+  )];
+  await db.query(
+    "DELETE FROM v2_discord_grants WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [userHash, discordUserId],
   );
-  await db.query("DELETE FROM v2_discord_grants WHERE discord_user_id = $1", [discordUserId]);
-  await db.query("DELETE FROM v2_discord_links WHERE discord_user_id = $1", [discordUserId]);
-  await db.query("DELETE FROM v2_social_discord_links WHERE discord_user_id = $1", [discordUserId]);
-  await db.query("DELETE FROM v2_identity_discord_links WHERE discord_user_id = $1", [discordUserId]);
-  await db.query("DELETE FROM v2_discord_link_codes WHERE discord_user_id = $1", [discordUserId]);
+  await db.query(
+    "DELETE FROM v2_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [userHash, discordUserId],
+  );
+  await db.query(
+    "DELETE FROM v2_social_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [userHash, discordUserId],
+  );
+  await db.query(
+    "DELETE FROM v2_identity_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [userHash, discordUserId],
+  );
+  await db.query(
+    "DELETE FROM v2_discord_link_codes WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
+    [userHash, discordUserId],
+  );
   const out: { guildId: string; roleId: string }[] = [];
-  for (const row of rows) {
-    out.push({ guildId: row.guild_id, roleId: row.role_id });
-    if (row.basic_role_id && row.basic_role_id !== row.role_id) {
-      out.push({ guildId: row.guild_id, roleId: row.basic_role_id });
+  for (const guildId of guildIds) {
+    const config = await getGuildConfig(guildId).catch(() => null);
+    if (!config) continue;
+    out.push({ guildId, roleId: config.roleId });
+    if (config.basicRoleId && config.basicRoleId !== config.roleId) {
+      out.push({ guildId, roleId: config.basicRoleId });
     }
   }
   return out;

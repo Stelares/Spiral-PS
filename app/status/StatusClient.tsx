@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { API_URL, SUPPORT_URL } from "@/lib/subdomains";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 interface Health {
   status: "healthy" | "degraded";
@@ -16,13 +18,18 @@ interface Health {
   responseTime: string;
 }
 
-const SERVICES = [
-  { key: "database", label: "Database", text: "Passes, scores, sessions and plans." },
-  { key: "rpc", label: "Blockchain RPCs", text: "On-chain history behind the score." },
-  { key: "rateLimit", label: "Rate limiting", text: "Abuse protection on verify and the API." },
-] as const;
-
-export default function StatusClient({ initialHealth }: { initialHealth?: Health | null }) {
+export default function StatusClient({
+  initialHealth,
+  dict = en,
+}: {
+  initialHealth?: Health | null;
+  dict?: Dictionary;
+}) {
+  const SERVICES = dict.statusClient.services.map((service, i) => ({
+    key: (["database", "rpc", "rateLimit"] as const)[i],
+    label: service.label,
+    text: service.text,
+  }));
   // First paint comes from the server (app/status/page.tsx runs the
   // same health check): no-JS visitors and crawlers see the real
   // state in the HTML, not "Checking…". The client refresh below
@@ -54,23 +61,29 @@ export default function StatusClient({ initialHealth }: { initialHealth?: Health
     return () => clearInterval(timer);
   }, [load]);
 
-  const overall = error ? "Unreachable" : health ? (health.status === "healthy" ? "All systems operational" : "Degraded") : "Checking…";
+  const overall = error
+    ? dict.statusClient.unreachable
+    : health
+      ? health.status === "healthy"
+        ? dict.statusClient.allOperational
+        : dict.statusClient.degraded
+      : dict.statusClient.checking;
 
   return (
     <div>
       <section className="card feature-card">
-        <span className="eyebrow">Live Status</span>
+        <span className="eyebrow">{dict.statusClient.liveEyebrow}</span>
         <h3>{overall}</h3>
         <p>
           {error
-            ? "The health endpoint did not answer. The site may be down — try reloading, or write to support@spiralid.com."
+            ? dict.statusClient.unreachableText
             : health
-              ? `${checkedAt ? `Checked ${checkedAt} · ` : ""}server time ${new Date(health.timestamp).toLocaleTimeString("en-US", { hour12: false })} · responded in ${health.responseTime}. Refreshes every 30 seconds.`
-              : "Asking /api/health…"}
+              ? `${checkedAt ? `${dict.statusClient.checkedPrefix}${checkedAt} · ` : ""}${dict.statusClient.serverTimePrefix}${new Date(health.timestamp).toLocaleTimeString("en-US", { hour12: false })} · ${dict.statusClient.respondedIn}${health.responseTime}${dict.statusClient.refreshNote}`
+              : dict.statusClient.asking}
         </p>
         <div className="btn-row">
-          <button type="button" className="btn btn-outline" onClick={load}>Refresh now</button>
-          <a className="btn btn-outline" href={`${API_URL}/api/health`}>Raw JSON: /api/health</a>
+          <button type="button" className="btn btn-outline" onClick={load}>{dict.statusClient.refreshNow}</button>
+          <a className="btn btn-outline" href={`${API_URL}/api/health`}>{dict.statusClient.rawJson}</a>
         </div>
       </section>
 
@@ -82,7 +95,7 @@ export default function StatusClient({ initialHealth }: { initialHealth?: Health
             <section className="card feature-card" key={service.key}>
               <h3>
                 <span aria-hidden="true">{up ? "● " : error ? "● " : "○ "}</span>
-                {service.label} — {error ? "unknown" : check ? check.status : "…"}
+                {service.label} — {error ? dict.statusClient.unknown : check ? check.status : "…"}
               </h3>
               <p>{service.text}</p>
               <p className="mono">{check?.latencyMs != null ? `${check.latencyMs} ms` : "—"}</p>
@@ -90,15 +103,17 @@ export default function StatusClient({ initialHealth }: { initialHealth?: Health
           );
         })}
         <section className="card feature-card">
-          <h3>Discord bot</h3>
+          <h3>{dict.statusClient.discordTitle}</h3>
           <p>
-            The bot answers through the same app. Its live state is{" "}
-            <a href={`${API_URL}/api/discord/status`}>/api/discord/status</a> —{" "}
-            <code>configured: true</code> means it can take commands.
+            {dict.statusClient.discordTextA}
+            <a href={`${API_URL}/api/discord/status`}>/api/discord/status</a>
+            {dict.statusClient.discordTextB}
+            <code>configured: true</code>
+            {dict.statusClient.discordTextC}
           </p>
           <p>
-            <Link href="/discord">Install the bot</Link> ·{" "}
-            <Link href={SUPPORT_URL}>Support</Link>
+            <Link href="/discord">{dict.statusClient.installBot}</Link> ·{" "}
+            <Link href={SUPPORT_URL}>{dict.statusClient.support}</Link>
           </p>
         </section>
       </div>

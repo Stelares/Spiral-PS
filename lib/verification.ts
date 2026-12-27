@@ -758,7 +758,7 @@ async function readCommunityVerified(walletAddress: string | null): Promise<bool
     .query<{ n: string }>(
       `SELECT COUNT(*) AS n FROM v2_social_passes sp
        JOIN v2_social_discord_links sdl ON sdl.social_pass_id = sp.id
-       JOIN v2_discord_links dl ON dl.discord_user_id = sdl.discord_user_id
+       JOIN v2_discord_links dl ON dl.discord_user_id_hash = sdl.discord_user_id_hash
        JOIN v2_passes p ON p.id = dl.pass_id
        WHERE p.address = $1 AND sp.is_sealed`,
       [normalizeAddress(walletAddress)],

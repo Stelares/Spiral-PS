@@ -216,6 +216,35 @@ export async function revokeApiKey(address: string, id: string): Promise<boolean
 }
 
 /**
+ * Owner/admin revocation: revokes any key by id, regardless of which
+ * wallet address owns it. Call only behind the admin gate
+ * (lib/admin.ts) — the address-scoped revokeApiKey above is the one
+ * for owner self-service.
+ */
+export async function revokeApiKeyById(id: string): Promise<boolean | null> {
+  const db = getDb();
+  if (!db) return null;
+  await ensureSchema(db);
+  const { rowCount } = await db.query(
+    `UPDATE v2_api_keys SET revoked_at = now()
+     WHERE id = $1 AND revoked_at IS NULL`,
+    [id],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/** Owner/admin listing: every issued key, all owners, newest first. Full keys are never stored or shown. */
+export async function listAllApiKeys(): Promise<ApiKeyInfo[] | null> {
+  const db = getDb();
+  if (!db) return null;
+  await ensureSchema(db);
+  const { rows } = await db.query<ApiKeyRow>(
+    `SELECT ${COLUMNS} FROM v2_api_keys ORDER BY created_at DESC`,
+  );
+  return rows.map(rowToInfo);
+}
+
+/**
  * Authenticates a presented key. Returns the key id when valid and active,
  * null when invalid/revoked/unknown. Records minimal usage on success.
  * The stored hash is compared in constant time.

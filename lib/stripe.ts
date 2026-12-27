@@ -1,6 +1,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import { isPlanId, type PlanId } from "./plans";
 import { hashesEqual } from "./auth-identity";
+import { discordDbHash, encryptField } from "./crypto";
 
 /**
  * Stripe billing for Spiral ID — honest state, 2026-12-16.
@@ -276,14 +277,19 @@ export async function tryClaimOrder(
   sessionId: string,
   guildId: string,
 ): Promise<ClaimOutcome> {
+  // Audit 2026-12-26 (§2.2, §2.6 item 6): the bound guild id is
+  // ciphertext at rest (encryptField) and the claim guard runs on
+  // its hash — a legacy row (plaintext guild_id, NULL hash) still
+  // matches the IS NULL branch and is healed by this same UPDATE.
+  const guildHash = discordDbHash("guild", guildId);
   const claimed = await db.query(
-    `UPDATE v2_stripe_orders SET guild_id = $1, claimed_at = now()
-     WHERE session_id = $2 AND (guild_id IS NULL OR guild_id = $1)`,
-    [guildId, sessionId],
+    `UPDATE v2_stripe_orders SET guild_id = $1, guild_id_hash = $2, claimed_at = now()
+     WHERE session_id = $3 AND (guild_id_hash IS NULL OR guild_id_hash = $2)`,
+    [encryptField(guildId), guildHash, sessionId],
   );
   if ((claimed.rowCount ?? 0) > 0) return "claimed";
-  const { rows } = await db.query<{ guild_id: string | null }>(
-    "SELECT guild_id FROM v2_stripe_orders WHERE session_id = $1",
+  const { rows } = await db.query<{ guild_id_hash: string | null }>(
+    "SELECT guild_id_hash FROM v2_stripe_orders WHERE session_id = $1",
     [sessionId],
   );
   if (!rows[0]) return "not-found";

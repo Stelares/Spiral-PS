@@ -6,17 +6,23 @@ import { getDb } from "@/lib/db";
 import { runHealthCheck } from "@/lib/health-check";
 import { getHealthHistory, type HealthHistory } from "@/lib/health-samples";
 import { DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, type Dictionary } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = pageMeta({
-  title: "Status",
-  description: "Live status of Spiral ID: database, blockchain RPCs, rate limiting and the Discord bot.",
-  canonical: `${STATUS_URL}/`,
-  ogUrl: `${STATUS_URL}/`,
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.status.metaTitle,
+    description: dict.status.metaDescription,
+    canonical: `${STATUS_URL}/`,
+    ogUrl: `${STATUS_URL}/`,
+    languages: hreflangAlternates("/status"),
+  });
+}
 
-function formatUtc(iso: string): string {
-  return new Date(iso).toLocaleString("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" });
+function formatUtc(iso: string, locale: string): string {
+  return new Date(iso).toLocaleString(locale === "en" ? "en-US" : locale, { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" });
 }
 
 /**
@@ -25,45 +31,45 @@ function formatUtc(iso: string): string {
  * No samples yet means sampling just started — the page says so
  * instead of inventing a percentage.
  */
-function HistorySection({ history }: { history: HealthHistory | null }) {
+function HistorySection({ history, dict, locale }: { history: HealthHistory | null; dict: Dictionary; locale: string }) {
+  const d = dict.status;
   return (
     <section className="card feature-card" aria-label="Uptime history">
-      <span className="eyebrow">History · Last 30 days</span>
+      <span className="eyebrow">{d.historyEyebrow}</span>
       <h3>
         {history && history.uptimePercent !== null
-          ? `${history.uptimePercent}% uptime`
-          : "Uptime history"}
+          ? `${history.uptimePercent}${d.historyUptimeSuffix}`
+          : d.historyTitle}
       </h3>
       {history === null ? (
-        <p>
-          History is unavailable right now (no database connected in this
-          environment). The live status above still works.
-        </p>
+        <p>{d.historyUnavailable}</p>
       ) : history.samples === 0 ? (
-        <p>
-          No health samples recorded yet — sampling started with this
-          release, so uptime and incidents appear here as samples
-          accumulate (one sample per health probe, at most every 5 minutes).
-        </p>
+        <p>{d.historyEmpty}</p>
       ) : (
         <>
           <p>
-            {history.uptimePercent}% of {history.samples} sampled health
-            checks in the last {history.windowDays} days reported healthy.
-            Samples run from {formatUtc(history.oldestSampleAt ?? "")} to{" "}
-            {formatUtc(history.newestSampleAt ?? "")} UTC.
+            {history.uptimePercent}
+            {d.historyTextA}
+            {history.samples}
+            {d.historyTextB}
+            {history.windowDays}
+            {d.historyTextC}
+            {formatUtc(history.oldestSampleAt ?? "", locale)}{d.historyTextD}
+            {formatUtc(history.newestSampleAt ?? "", locale)}
+            {d.historyTextE}
           </p>
           {history.incidents.length === 0 ? (
-            <p>No incidents in the last {history.windowDays} days.</p>
+            <p>{d.noIncidents}{history.windowDays}{d.noIncidentsSuffix}</p>
           ) : (
             <ul>
               {history.incidents.map((incident) => (
                 <li key={incident.startedAt}>
-                  {formatUtc(incident.startedAt)} UTC —{" "}
+                  {formatUtc(incident.startedAt, locale)} UTC —{" "}
                   {incident.endedAt
-                    ? `recovered ${formatUtc(incident.endedAt)} UTC`
-                    : "still ongoing"}{" "}
-                  ({incident.samples} degraded sample{incident.samples === 1 ? "" : "s"})
+                    ? `${d.incidentRecovered}${formatUtc(incident.endedAt, locale)} UTC`
+                    : d.incidentOngoing}{" "}
+                  ({incident.samples}
+                  {incident.samples === 1 ? d.incidentSamples : d.incidentSamplesPlural})
                 </li>
               ))}
             </ul>
@@ -83,43 +89,42 @@ export default async function StatusPage() {
     runHealthCheck().catch(() => null),
     getHealthHistory(getDb()).catch(() => null),
   ]);
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const d = dict.status;
   return (
     <div className="page signature-page">
       <div className="wrap">
         <div className="page-hero rise">
           <div>
-            <span className="eyebrow">Status</span>
-            <h1>Is Spiral ID <span className="accent">up?</span></h1>
-            <p className="lead">
-              Live, from the same health check our uptime monitor uses —
-              database, blockchain RPCs and rate limiting, plus the Discord
-              bot. No green lights faked by a static page.
-            </p>
+            <span className="eyebrow">{d.eyebrow}</span>
+            <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+            <p className="lead">{d.lead}</p>
           </div>
         </div>
 
         <Reveal>
           <section className="trust-section">
-            <StatusClient initialHealth={health} />
+            <StatusClient initialHealth={health} dict={dict} />
           </section>
         </Reveal>
 
         <Reveal>
-          <HistorySection history={history} />
+          <HistorySection history={history} dict={dict} locale={locale} />
         </Reveal>
 
         <Reveal>
           <div className="cta-band">
-            <span className="eyebrow">Something Down?</span>
-            <h2>Tell us.</h2>
+            <span className="eyebrow">{d.ctaEyebrow}</span>
+            <h2>{d.ctaTitle}</h2>
             <p className="lead">
-              If this page says degraded and you can&apos;t verify, write to{" "}
-              <a href="mailto:support@spiralid.com">support@spiralid.com</a> with
-              what you tried and what you saw.
+              {d.ctaTextA}
+              <a href="mailto:support@spiralid.com">support@spiralid.com</a>
+              {d.ctaTextB}
             </p>
             <div className="btn-row">
-              <Link className="btn btn-primary" href={SUPPORT_URL}>Support</Link>
-              <Link className="btn btn-outline" href={DOCS_URL}>Docs</Link>
+              <Link className="btn btn-primary" href={SUPPORT_URL}>{d.ctaSupport}</Link>
+              <Link className="btn btn-outline" href={DOCS_URL}>{d.ctaDocs}</Link>
             </div>
           </div>
         </Reveal>

@@ -1,116 +1,40 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
-import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { pageMeta } from "@/lib/page-meta";
 
-export const metadata: Metadata = pageMeta({
-  title: "Support",
-  description:
-    "How verification and the score work, plans and checkout, the Discord bot, and who to contact — support@, legal@ and privacy@spiralid.com.",
-  canonical: `${SUPPORT_URL}/`,
-  ogUrl: `${SUPPORT_URL}/`,
-  twitterDescription:
-    "How verification and the score work, plans and checkout, the Discord bot, and who to contact.",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getDictionary();
+  return pageMeta({
+    title: dict.support.metaTitle,
+    description: dict.support.metaDescription,
+    canonical: `${SUPPORT_URL}/`,
+    ogUrl: `${SUPPORT_URL}/`,
+    twitterDescription: dict.support.metaTwitterDescription,
+    languages: hreflangAlternates("/support"),
+  });
+}
 
-const STEPS = [
-  {
-    title: "01 — Connect your wallet",
-    text: `Open /verify and connect the wallet with your on-chain history. No account form, no password, ${NO_DOCS_BIOMETRICS}.`,
-  },
-  {
-    title: "02 — Sign one free message",
-    text: "You sign a single message with a one-time nonce. Signing is free and moves no funds; the nonce can't be replayed.",
-  },
-  {
-    title: "03 — Get your score and seal",
-    text: "Our server reads your wallet's history on Ethereum, Polygon, Base, Arbitrum and Optimism. Score 50 or above, a fresh human check and a wallet active 90+ days earn the Verified Human seal — testnet activity is worth only a few points, so farming one cheap network never reaches it.",
-  },
-] as const;
-
-const PLANS = [
-  {
-    title: "Free — $0, forever",
-    text: "Humans never pay. Your Spiral Pass is free, and the Discord bot covers 1 server with up to 100 verified members a month.",
-  },
-  {
-    title: "Community — $9 / month",
-    text: "Unlimited verified members and a custom minimum score for your server. Checkout is by card in USD on Stripe.",
-  },
-  {
-    title: "Campaign — $29 / campaign",
-    text: "Everything in Community for a 30-day campaign window — airdrops and promotions with a deadline. It returns to Free when the window ends.",
-  },
-  {
-    title: "Platform — $49 / month",
-    text: "Unlimited members, custom score, and the public API at 600 requests a minute. API keys are issued by hand — write to support@spiralid.com to request one.",
-  },
-] as const;
-
-const CONTACTS = [
-  {
-    title: "General & billing",
-    email: "support@spiralid.com",
-    text: "Questions about verification, plans, checkout, or a payment that hasn't activated a plan yet.",
-  },
-  {
-    title: "Legal",
-    email: "legal@spiralid.com",
-    text: "Terms of Service, takedowns, and anything legal — see also the Terms page.",
-  },
-  {
-    title: "Privacy",
-    email: "privacy@spiralid.com",
-    text: "Questions about your data, what we collect (almost nothing), and what we never ask for.",
-  },
-] as const;
-
-const FAQ = [
-  {
-    q: "My score is below 50. What do I do?",
-    a: "The score reads real mainnet history, so it grows with real activity — transactions across several networks help more than farming one cheap one, and testnet activity is worth only a few points. Open your dashboard, check the per-network breakdown, and use Recheck Score after new activity.",
-  },
-  {
-    q: "I paid but my server plan didn't activate.",
-    a: "After checkout, open /pricing/success and claim the plan with your server ID and the email used at checkout — the plan is linked there. If the claim fails, email support@spiralid.com with the server ID and the email from the receipt and we'll sort it out.",
-  },
-  {
-    q: "The Discord bot didn't give me the Verified Human role.",
-    a: "Run /check in the server first: it tells you whether your pass is linked and whether your score meets the server's minimum (50 on Free). If your score is below it, verify again after more on-chain activity; if it says you're linked and above the bar, ask an admin to run /setup again and check the bot role sits above the Verified Human role.",
-  },
-  {
-    q: "My Spiral Pass isn't showing up / is private.",
-    a: "Passes are private by default. In your dashboard, under Spiral Pass, turn visibility on and set a handle — then it lives at spiralid.com/@yourhandle. Turning it off again hides it immediately.",
-  },
-  {
-    q: "I changed wallets. Can I move my pass?",
-    a: "A Spiral Pass belongs to one wallet — the score is that wallet's history. Verify with the new wallet to create its own pass; the old one stays with the old wallet. If you linked the old pass to Discord, run /unlink there first.",
-  },
-  {
-    q: "Do you take documents or biometrics?",
-    a: "No. Verification is one wallet signature plus on-chain history. We never ask for a government document, a face scan, or a fingerprint — and no paid plan ever buys a seal or a score.",
-  },
-] as const;
-
-export default function SupportPage() {
+export default async function SupportPage() {
+  const dict = await getDictionary();
+  const locale = await getLocale();
+  const loc = (path: string) => localizePath(path, locale);
+  const d = dict.support;
   return (
     <div className="page signature-page">
       <div className="wrap">
         <div className="page-hero rise">
           <div>
-            <span className="eyebrow">Support</span>
-            <h1>Help, <span className="accent">fast.</span></h1>
-            <p className="lead">
-              How verification works, what each plan covers, how the Discord
-              bot behaves — and a real inbox for everything else. No ticket
-              queue, no chatbot pretending to be a person.
-            </p>
-            <div className="trust-row mechanism-row" aria-label="Support facts">
-              <span>seal at <b>50</b> / 100</span>
-              <span><b>0</b> documents</span>
-              <span><b>0</b> biometrics</span>
+            <span className="eyebrow">{d.eyebrow}</span>
+            <h1>{d.heroTitleA}<span className="accent">{d.heroTitleB}</span></h1>
+            <p className="lead">{d.lead}</p>
+            <div className="trust-row mechanism-row" aria-label={d.factsAria}>
+              <span>{d.factSeal}<b>50</b> / 100</span>
+              <span><b>0</b>{d.factDocs}</span>
+              <span><b>0</b>{d.factBio}</span>
             </div>
           </div>
         </div>
@@ -118,30 +42,28 @@ export default function SupportPage() {
         <Reveal>
           <section className="trust-section">
             <div className="section-head">
-              <span className="eyebrow">Verification &amp; Score</span>
-              <h2>How it works</h2>
+              <span className="eyebrow">{d.howEyebrow}</span>
+              <h2>{d.howTitle}</h2>
             </div>
             <div className="grid grid-2 signature-grid">
-              {STEPS.map((step) => (
+              {d.steps.map((step) => (
                 <section className="card feature-card" key={step.title}>
                   <h3>{step.title}</h3>
                   <p>{step.text}</p>
                 </section>
               ))}
               <section className="card feature-card">
-                <h3>Your dashboard</h3>
+                <h3>{d.dashboardTitle}</h3>
                 <p>
-                  Score by network, Spiral Pass visibility and handle, API
-                  keys, and security — all in one place at{" "}
-                  <Link href={APP_URL}>your dashboard</Link>. Signed out, it
-                  shows the same &ldquo;Prove you&apos;re human&rdquo; entry
-                  — never a dead end.
+                  {d.dashboardTextA}
+                  <Link href={APP_URL}>{d.dashboardLink}</Link>
+                  {d.dashboardTextB}
                 </p>
               </section>
             </div>
             <p>
-              Full detail: <Link href="/trust">Trust &amp; Safety</Link> and{" "}
-              <Link href={DOCS_URL}>the Docs</Link>.
+              {d.detailPrefix}<Link href={loc("/trust")}>{dict.footer.trustSafety}</Link>{d.detailAnd}
+              <Link href={DOCS_URL}>{dict.footer.documentation}</Link>{d.detailSuffix}
             </p>
           </section>
         </Reveal>
@@ -149,11 +71,11 @@ export default function SupportPage() {
         <Reveal>
           <section className="trust-section">
             <div className="section-head">
-              <span className="eyebrow">Plans &amp; Checkout</span>
-              <h2>What you pay for — and what you don&apos;t</h2>
+              <span className="eyebrow">{d.plansEyebrow}</span>
+              <h2>{d.plansTitle}</h2>
             </div>
             <div className="grid grid-2 signature-grid">
-              {PLANS.map((plan) => (
+              {d.plans.map((plan) => (
                 <section className="card feature-card" key={plan.title}>
                   <h3>{plan.title}</h3>
                   <p>{plan.text}</p>
@@ -161,12 +83,11 @@ export default function SupportPage() {
               ))}
             </div>
             <p>
-              Checkout is Stripe, in USD, by card. Pix only works in BRL, so
-              it doesn&apos;t appear on USD checkout — that&apos;s a Stripe
-              currency rule, not a bug. After paying, claim your plan at{" "}
-              <Link href="/pricing/success">/pricing/success</Link> with your
-              server ID and checkout email. Full prices on{" "}
-              <Link href="/pricing">/pricing</Link>.
+              {d.checkoutNoteA}
+              <Link href={loc("/pricing/success")}>/pricing/success</Link>
+              {d.checkoutNoteB}
+              <Link href={loc("/pricing")}>/pricing</Link>
+              {d.checkoutNoteC}
             </p>
           </section>
         </Reveal>
@@ -174,37 +95,32 @@ export default function SupportPage() {
         <Reveal>
           <section className="trust-section">
             <div className="section-head">
-              <span className="eyebrow">Discord Bot</span>
-              <h2>Verified Human, in your server</h2>
+              <span className="eyebrow">{d.discordEyebrow}</span>
+              <h2>{d.discordTitle}</h2>
             </div>
             <div className="split signature-split">
               <section className="card">
-                <span className="eyebrow">Setup</span>
-                <h3>Two commands</h3>
+                <span className="eyebrow">{d.setupEyebrow}</span>
+                <h3>{d.setupTitle}</h3>
                 <p>
-                  An admin installs the bot from{" "}
-                  <Link href="/discord">/discord</Link> and runs{" "}
-                  <code>/setup</code> to pick the Verified Human role and the
-                  minimum score (50 on Free). Members run{" "}
-                  <code>/verify</code>, sign once, and the role lands
-                  automatically. <code>/stats</code> shows the plan and how
-                  many members verified this month.
+                  {d.setupTextA}
+                  <Link href={loc("/discord")}>/discord</Link>
+                  {d.setupTextB}
+                  <code>/setup</code>
+                  {d.setupTextC}
+                  <code>/verify</code>
+                  {d.setupTextD}
+                  <code>/stats</code>
+                  {d.setupTextE}
                 </p>
-                <p>
-                  The bot asks for one permission only — Manage Roles — and
-                  never reads your messages.
-                </p>
+                <p>{d.setupTextF}</p>
               </section>
               <section className="card">
-                <span className="eyebrow">Community</span>
-                <h3>Talk to us on Discord</h3>
-                <p>
-                  The official Spiral ID server is where the bot lives and
-                  where we answer fastest. Join it, run{" "}
-                  <code>/verify</code> in #verify, and say hi in #general.
-                </p>
+                <span className="eyebrow">{d.communityEyebrow}</span>
+                <h3>{d.communityTitle}</h3>
+                <p>{d.communityText}</p>
                 <div className="btn-row">
-                  <a className="btn btn-outline" href="https://discord.com/channels/1582737720625860640">Open the Discord server</a>
+                  <a className="btn btn-outline" href="https://discord.com/channels/1582737720625860640">{d.openDiscord}</a>
                 </div>
               </section>
             </div>
@@ -214,11 +130,11 @@ export default function SupportPage() {
         <Reveal>
           <section className="trust-section">
             <div className="section-head">
-              <span className="eyebrow">Contact</span>
-              <h2>Write to a human</h2>
+              <span className="eyebrow">{d.contactEyebrow}</span>
+              <h2>{d.contactTitle}</h2>
             </div>
             <div className="grid grid-2 signature-grid">
-              {CONTACTS.map((contact) => (
+              {d.contacts.map((contact) => (
                 <section className="card feature-card" key={contact.email}>
                   <h3>{contact.title}</h3>
                   <p>{contact.text}</p>
@@ -234,11 +150,11 @@ export default function SupportPage() {
         <Reveal>
           <section className="trust-section">
             <div className="section-head">
-              <span className="eyebrow">FAQ</span>
-              <h2>Short answers</h2>
+              <span className="eyebrow">{d.faqEyebrow}</span>
+              <h2>{d.faqTitle}</h2>
             </div>
             <div className="faq">
-              {FAQ.map((item) => (
+              {d.faq.map((item) => (
                 <details key={item.q}>
                   <summary>{item.q}</summary>
                   <p>{item.a}</p>
@@ -250,15 +166,12 @@ export default function SupportPage() {
 
         <Reveal>
           <div className="cta-band">
-            <span className="eyebrow">Still Stuck?</span>
-            <h2>Write to us.</h2>
-            <p className="lead">
-              Tell us what you tried and what you saw — wallet, server, or
-              plan — and we&apos;ll answer from a real inbox.
-            </p>
+            <span className="eyebrow">{d.ctaEyebrow}</span>
+            <h2>{d.ctaTitle}</h2>
+            <p className="lead">{d.ctaText}</p>
             <div className="btn-row">
               <a className="btn btn-primary" href="mailto:support@spiralid.com">support@spiralid.com</a>
-              <Link className="btn btn-outline" href="/verify">Get Verified</Link>
+              <Link className="btn btn-outline" href={loc("/verify")}>{dict.common.getVerified}</Link>
             </div>
           </div>
         </Reveal>

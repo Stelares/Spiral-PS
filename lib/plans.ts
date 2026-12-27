@@ -1,4 +1,5 @@
 import { ensureSchema, getDb } from "./db";
+import { decryptId, discordDbHash, encryptField } from "./crypto";
 
 /**
  * Guild plans — manual assignment by Dev, or Stripe fulfillment.
@@ -62,6 +63,39 @@ export interface GuildPlan {
   endsAt: string | null;
 }
 
+export interface GuildPlanRow extends GuildPlan {
+  updatedAt: string | null;
+}
+
+/** Owner/admin listing: every stored guild plan, most recently updated first. */
+export async function listGuildPlans(): Promise<GuildPlanRow[] | null> {
+  const db = getDb();
+  if (!db) return null;
+  await ensureSchema(db);
+  const { rows } = await db.query<{
+    guild_id: string;
+    plan: string;
+    ends_at: Date | null;
+    updated_at: Date | null;
+  }>(
+    "SELECT guild_id, plan, ends_at, updated_at FROM v2_guild_plans ORDER BY updated_at DESC",
+  );
+  return rows
+    .map((row) => {
+      // guild_id is ciphertext at rest; an undecryptable row cannot
+      // be shown to the admin (fail-closed — skip it, don't leak it).
+      const guildId = decryptId(row.guild_id);
+      if (!guildId) return null;
+      return {
+        guildId,
+        plan: isPlanId(row.plan) ? row.plan : "free",
+        endsAt: row.ends_at ? new Date(row.ends_at).toISOString() : null,
+        updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+      };
+    })
+    .filter((row): row is GuildPlanRow => row !== null);
+}
+
 export function planIsActive(plan: PlanId, endsAt: Date | null): boolean {
   if (plan === "free") return true;
   if (!endsAt) return plan !== "campaign"; // campaign without an end date is not a campaign
@@ -74,8 +108,8 @@ export async function getGuildPlan(guildId: string): Promise<GuildPlan> {
   if (!db) return { guildId, plan: "free", endsAt: null };
   await ensureSchema(db);
   const { rows } = await db.query<{ plan: string; ends_at: Date | null }>(
-    "SELECT plan, ends_at FROM v2_guild_plans WHERE guild_id = $1",
-    [guildId],
+    "SELECT plan, ends_at FROM v2_guild_plans WHERE guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)",
+    [discordDbHash("guild", guildId), guildId],
   );
   const row = rows[0];
   if (!row || !isPlanId(row.plan)) return { guildId, plan: "free", endsAt: null };
@@ -101,13 +135,25 @@ export async function setGuildPlan(
     throw new Error("Campaign plan requires an end date");
   }
   await ensureSchema(db);
-  await db.query(
-    `INSERT INTO v2_guild_plans (guild_id, plan, ends_at)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (guild_id) DO UPDATE
-       SET plan = EXCLUDED.plan, ends_at = EXCLUDED.ends_at, updated_at = now()`,
-    [guildId, plan, endsAt ? endsAt.toISOString() : null],
-  );
+  const hash = discordDbHash("guild", guildId);
+  // Adopt a legacy (pre-migration, plaintext, hash NULL) row instead
+  // of inserting a second one for the same guild.
+  const adopted = await db.query(
+    `UPDATE v2_guild_plans
+     SET guild_id = $1, guild_id_hash = $2, plan = $3, ends_at = $4, updated_at = now()
+     WHERE guild_id = $5 AND guild_id_hash IS NULL`,
+    [encryptField(guildId), hash, plan, endsAt ? endsAt.toISOString() : null, guildId],
+  ).catch(() => null);
+  if ((adopted?.rowCount ?? 0) === 0) {
+    await db.query(
+      `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (guild_id_hash) DO UPDATE
+         SET guild_id = EXCLUDED.guild_id, plan = EXCLUDED.plan,
+             ends_at = EXCLUDED.ends_at, updated_at = now()`,
+      [encryptField(guildId), hash, plan, endsAt ? endsAt.toISOString() : null],
+    );
+  }
   return getGuildPlan(guildId);
 }
 
@@ -143,38 +189,61 @@ export async function reserveFreeGrantSlot(
   if (!db) return false;
   await ensureSchema(db);
   const month = freeGrantMonthKey();
+  const guildHash = discordDbHash("guild", guildId);
+  const userHash = discordDbHash("user", discordUserId);
   const client = await db.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`free-cap:${guildId}`]);
     const { rows } = await client.query<{ n: string }>(
       `SELECT count(*)::text AS n FROM (
-         SELECT discord_user_id FROM v2_discord_grants
-           WHERE guild_id = $1 AND granted_at >= $2
+         SELECT COALESCE(discord_user_id_hash, discord_user_id) AS who FROM v2_discord_grants
+           WHERE (guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)) AND granted_at >= $3
          UNION
-         SELECT discord_user_id FROM v2_free_grant_reservations
-           WHERE guild_id = $1 AND month = $2
+         SELECT COALESCE(discord_user_id_hash, discord_user_id) AS who FROM v2_free_grant_reservations
+           WHERE (guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)) AND month = $4
        ) used`,
-      [guildId, month],
+      [guildHash, guildId, month, month],
     );
     const used = Number(rows[0]?.n ?? 0);
     const already = await client.query(
       `SELECT 1 FROM v2_discord_grants
-        WHERE guild_id = $1 AND discord_user_id = $2 AND granted_at >= $3
+        WHERE ((guild_id_hash = $1 AND discord_user_id_hash = $2)
+           OR (guild_id = $3 AND discord_user_id = $4 AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL))
+          AND granted_at >= $5
        UNION ALL
        SELECT 1 FROM v2_free_grant_reservations
-        WHERE guild_id = $1 AND discord_user_id = $2 AND month = $3 LIMIT 1`,
-      [guildId, discordUserId, month, month],
+        WHERE ((guild_id_hash = $1 AND discord_user_id_hash = $2)
+           OR (guild_id = $3 AND discord_user_id = $4 AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL))
+          AND month = $6 LIMIT 1`,
+      [guildHash, userHash, guildId, discordUserId, month, month],
     );
     if (already.rows.length === 0 && used >= plan.monthlyLimit) {
       await client.query("ROLLBACK");
       return false;
     }
+    // Adopt a legacy reservation row for this guild + member + month
+    // instead of inserting a second one.
     await client.query(
-      `INSERT INTO v2_free_grant_reservations (guild_id, discord_user_id, month)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (guild_id, discord_user_id, month) DO UPDATE SET reserved_at = now()`,
-      [guildId, discordUserId, month],
+      `UPDATE v2_free_grant_reservations
+       SET guild_id = $1, guild_id_hash = $2, discord_user_id = $3, discord_user_id_hash = $4
+       WHERE guild_id = $5 AND discord_user_id = $6 AND month = $7
+         AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL`,
+      [
+        encryptField(guildId),
+        guildHash,
+        encryptField(discordUserId),
+        userHash,
+        guildId,
+        discordUserId,
+        month,
+      ],
+    );
+    await client.query(
+      `INSERT INTO v2_free_grant_reservations (guild_id, guild_id_hash, discord_user_id, discord_user_id_hash, month)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (guild_id_hash, discord_user_id_hash, month) DO UPDATE SET reserved_at = now()`,
+      [encryptField(guildId), guildHash, encryptField(discordUserId), userHash, month],
     );
     await client.query("COMMIT");
     return true;
@@ -192,9 +261,10 @@ export async function monthlyVerifiedCount(guildId: string): Promise<number> {
   if (!db) return 0;
   await ensureSchema(db);
   const { rows } = await db.query<{ count: string }>(
-    `SELECT count(DISTINCT discord_user_id)::text AS count
-     FROM v2_discord_grants WHERE guild_id = $1 AND granted_at >= $2`,
-    [guildId, monthStartUtc()],
+    `SELECT count(DISTINCT COALESCE(discord_user_id_hash, discord_user_id))::text AS count
+     FROM v2_discord_grants
+     WHERE (guild_id_hash = $1 OR (guild_id = $2 AND guild_id_hash IS NULL)) AND granted_at >= $3`,
+    [discordDbHash("guild", guildId), guildId, monthStartUtc()],
   );
   return Number(rows[0]?.count ?? 0);
 }
@@ -206,8 +276,16 @@ export async function alreadyGrantedThisMonth(guildId: string, discordUserId: st
   await ensureSchema(db);
   const { rows } = await db.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM v2_discord_grants
-     WHERE guild_id = $1 AND discord_user_id = $2 AND granted_at >= $3`,
-    [guildId, discordUserId, monthStartUtc()],
+     WHERE ((guild_id_hash = $1 AND discord_user_id_hash = $2)
+        OR (guild_id = $3 AND discord_user_id = $4 AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL))
+       AND granted_at >= $5`,
+    [
+      discordDbHash("guild", guildId),
+      discordDbHash("user", discordUserId),
+      guildId,
+      discordUserId,
+      monthStartUtc(),
+    ],
   );
   return Number(rows[0]?.count ?? 0) > 0;
 }

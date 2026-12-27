@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { b64urlToBytes, bytesToB64url } from "@/lib/b64url";
 import { APP_URL } from "@/lib/subdomains";
+import type { Dictionary } from "@/lib/i18n";
+import { en } from "@/lib/i18n/en";
 
 /**
  * Passkey sign-in / registration buttons (WebAuthn JSON API).
@@ -35,21 +37,21 @@ function webauthnSupported(): boolean {
   );
 }
 
-function friendlyError(err: unknown): string {
+function friendlyError(err: unknown, d: Dictionary = en): string {
   if (err instanceof DOMException) {
     if (err.name === "NotAllowedError") {
-      return "The passkey prompt was cancelled or timed out. Tap again and approve it on your device.";
+      return d.passkey.cancelled;
     }
     if (err.name === "NotSupportedError" || err.name === "SecurityError") {
-      return "This browser or device does not support passkeys here. Try a modern browser on this device, or sign in with your wallet instead.";
+      return d.passkey.unsupported;
     }
     if (err.name === "InvalidStateError") {
-      return "This passkey is already registered on this device. Use “Continue with Passkey” to sign in instead.";
+      return d.passkey.alreadyRegistered;
     }
-    if (err.name === "AbortError") return "The passkey request was interrupted. Please try again.";
+    if (err.name === "AbortError") return d.passkey.interrupted;
   }
   if (err instanceof Error && err.message) return err.message;
-  return "Something went wrong with the passkey. Please try again or sign in with your wallet.";
+  return d.passkey.generic;
 }
 
 interface RegistrationOptionsResponse {
@@ -72,7 +74,7 @@ interface AuthenticationOptionsResponse {
 }
 
 /** Sign in with an existing passkey. No wallet needed at this step. */
-export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
+export function PasskeyLoginButton({ returnTo, dict = en }: { returnTo?: string; dict?: Dictionary }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -82,7 +84,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
     try {
       if (!webauthnSupported()) {
         throw new Error(
-          "Passkeys are not available in this browser. Try a modern browser (Chrome, Safari, Edge or Firefox on a current device), or sign in with your wallet instead.",
+          dict.passkey.unavailableLogin,
         );
       }
       const options = await apiPost<AuthenticationOptionsResponse>("/api/auth/passkey/login-options", {});
@@ -99,7 +101,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
           userVerification: "preferred",
         },
       })) as PublicKeyCredential | null;
-      if (!credential) throw new Error("No passkey was selected. Please try again.");
+      if (!credential) throw new Error(dict.passkey.noPasskeySelected);
       const response = credential.response as AuthenticatorAssertionResponse;
       await apiPost("/api/auth/passkey/login", {
         challenge: options.challenge,
@@ -117,7 +119,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
       });
       window.location.assign(returnTo ?? APP_URL);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, dict));
       setBusy(false);
     }
   }
@@ -126,7 +128,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
     <div>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void login()}>
         {busy ? <span className="spinner" aria-hidden="true" /> : null}
-        {busy ? "Waiting for your device…" : "Continue with Passkey"}
+        {busy ? dict.passkey.waiting : dict.passkey.continue}
       </button>
       {error ? (
         <p className="status status-error" role="alert" style={{ marginTop: "0.6rem" }}>
@@ -148,7 +150,7 @@ export function PasskeyLoginButton({ returnTo }: { returnTo?: string }) {
  * the challenge to it, and on success creates the session and shows
  * one-time recovery codes. A passkey never proves humanity.
  */
-export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
+export function PasskeySignupButton({ returnTo, dict = en }: { returnTo?: string; dict?: Dictionary }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -159,7 +161,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
     try {
       if (!webauthnSupported()) {
         throw new Error(
-          "Passkeys are not available in this browser. Try a modern browser (Chrome, Safari, Edge or Firefox on a current device), or create your account with your wallet instead.",
+          dict.passkey.unavailableCreate,
         );
       }
       const options = await apiPost<RegistrationOptionsResponse & { identityId: string }>(
@@ -190,7 +192,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
           })),
         },
       })) as PublicKeyCredential | null;
-      if (!credential) throw new Error("No passkey was created. Please try again.");
+      if (!credential) throw new Error(dict.passkey.noPasskeyCreated);
       const response = credential.response as AuthenticatorAttestationResponse;
       const transports =
         typeof response.getTransports === "function" ? response.getTransports() : undefined;
@@ -210,7 +212,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
       });
       setRecoveryCodes(result.recoveryCodes);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, dict));
       setBusy(false);
     }
   }
@@ -234,7 +236,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
           className="btn btn-primary"
           onClick={() => window.location.assign(returnTo ?? APP_URL)}
         >
-          {returnTo === "/verify" ? "Continue to Verify" : "Continue to Dashboard"}
+          {returnTo === "/verify" ? dict.passkey.continueToVerify : dict.passkey.continueToDashboard}
         </button>
       </div>
     );
@@ -244,7 +246,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
     <div>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void signup()}>
         {busy ? <span className="spinner" aria-hidden="true" /> : null}
-        {busy ? "Waiting for your device…" : "Create a passkey"}
+        {busy ? dict.passkey.waiting : dict.passkey.create}
       </button>
       {error ? (
         <p className="status status-error" role="alert" style={{ marginTop: "0.6rem" }}>
@@ -256,7 +258,7 @@ export function PasskeySignupButton({ returnTo }: { returnTo?: string }) {
 }
 
 /** Register a passkey for the signed-in identity. Requires a session. */
-export function PasskeyRegisterButton() {
+export function PasskeyRegisterButton({ dict = en }: { dict?: Dictionary } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -268,7 +270,7 @@ export function PasskeyRegisterButton() {
     try {
       if (!webauthnSupported()) {
         throw new Error(
-          "Passkeys are not available in this browser. Try a modern browser (Chrome, Safari, Edge or Firefox on a current device), or keep signing in with your wallet.",
+          dict.passkey.unavailableSignIn,
         );
       }
       const options = await apiPost<RegistrationOptionsResponse>("/api/auth/passkey/register-options", {});
@@ -296,7 +298,7 @@ export function PasskeyRegisterButton() {
           })),
         },
       })) as PublicKeyCredential | null;
-      if (!credential) throw new Error("No passkey was created. Please try again.");
+      if (!credential) throw new Error(dict.passkey.noPasskeyCreated);
       const response = credential.response as AuthenticatorAttestationResponse;
       const transports =
         typeof response.getTransports === "function" ? response.getTransports() : undefined;
@@ -315,7 +317,7 @@ export function PasskeyRegisterButton() {
       });
       setDone(true);
     } catch (err) {
-      setError(friendlyError(err));
+      setError(friendlyError(err, dict));
     } finally {
       setBusy(false);
     }
@@ -325,7 +327,7 @@ export function PasskeyRegisterButton() {
     <div>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void register()}>
         {busy ? <span className="spinner" aria-hidden="true" /> : null}
-        {busy ? "Waiting for your device…" : "Register a passkey"}
+        {busy ? dict.passkey.waiting : dict.passkey.register}
       </button>
       {done ? (
         <p className="status" role="status" style={{ marginTop: "0.6rem" }}>
@@ -342,16 +344,15 @@ export function PasskeyRegisterButton() {
 }
 
 /** Both buttons together, with the honest-scope note. */
-export default function PasskeyButtons() {
+export default function PasskeyButtons({ dict = en }: { dict?: Dictionary } = {}) {
   return (
     <div>
       <div className="btn-row" style={{ justifyContent: "center" }}>
-        <PasskeyLoginButton />
-        <PasskeyRegisterButton />
+        <PasskeyLoginButton dict={dict} />
+        <PasskeyRegisterButton dict={dict} />
       </div>
       <p className="small" style={{ marginTop: "0.8rem", textAlign: "center" }}>
-        A passkey proves you control this device. It does not prove you are
-        human — it never changes your score or your Verified Human seal.
+        {dict.passkey.note}
       </p>
     </div>
   );
