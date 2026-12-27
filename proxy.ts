@@ -73,6 +73,29 @@ export function proxy(request: NextRequest) {
     localeRewrite = stripped;
     locale = localeSeg;
   }
+  // i18n: remember the visitor's language. A previous selection is
+  // stored in the `spiral-locale` cookie (set by the switcher); an
+  // unprefixed page request with a pt-BR/es cookie redirects to the
+  // prefixed URL so the choice survives a fresh visit. English has
+  // no prefix, so an "en" cookie (or none) means no redirect. 302,
+  // not 308: a preference is not a permanent canonical move.
+  // Skipped for /dashboard (it has its own redirect to
+  // app.spiralid.com) and for non-GET requests (forms must not be
+  // redirected).
+  if (
+    !isLocalePrefix &&
+    isLocaleHost &&
+    request.method === "GET" &&
+    pathname !== "/dashboard" &&
+    !pathname.startsWith("/dashboard/")
+  ) {
+    const saved = request.cookies.get("spiral-locale")?.value;
+    if (saved === "pt-BR" || saved === "es") {
+      const target = new URL(request.url);
+      target.pathname = `/${saved}${pathname === "/" ? "" : pathname}`;
+      return NextResponse.redirect(target, 302);
+    }
+  }
   // The dashboard lives on app.spiralid.com — www.spiralid.com/dashboard
   // is the old address and redirects there. Without this, a sign-in
   // that landed on www/dashboard showed the logged-out empty state

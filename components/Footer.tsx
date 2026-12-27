@@ -84,7 +84,7 @@ export default function Footer({
         <div className="footer-bottom">
           <span>{dict.footer.rights}</span>
           <span className="mono">{dict.footer.tag}</span>
-          <LanguageSwitcher locale={locale} />
+          <LanguageSwitcher locale={locale} variant="inline" />
         </div>
       </div>
     </footer>

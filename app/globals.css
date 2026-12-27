@@ -327,12 +327,44 @@ input[type="checkbox"] {
 }
 .footer-bottom .mono { font-size: 0.85rem; }
 
-/* Language switcher (i18n): current locale in lime, others muted links. */
+/* Language switcher (i18n): footer keeps the plain inline list;
+ * the header is one globe button opening a dropdown with the
+ * languages stacked — the inline "EN · PT · ES" row crowded the
+ * header on mobile. */
 .lang-switcher { font-size: 0.9rem; color: var(--faint); white-space: nowrap; }
 .lang-switcher a { color: var(--faint); }
 .lang-switcher a:hover { color: var(--lime); text-decoration: none; }
 .lang-switcher [aria-current="true"] { color: var(--lime); font-weight: 650; }
 .site-header .lang-switcher { margin-left: 0.25rem; }
+.lang-menu { position: relative; display: inline-flex; }
+.lang-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  min-height: 2.75rem; padding: 0.5rem 0.8rem;
+  background: transparent; border: 1px solid var(--hairline); border-radius: 999px;
+  color: var(--muted); font: inherit; font-size: 0.9rem; font-weight: 600;
+  cursor: pointer; transition: border-color 0.18s var(--ease), color 0.18s var(--ease);
+}
+.lang-btn:hover, .lang-btn[aria-expanded="true"] { color: var(--lime); border-color: var(--border-strong); }
+.lang-btn svg { display: block; }
+.lang-chevron { transition: transform 0.18s var(--ease); }
+.lang-chevron.open { transform: rotate(180deg); }
+.lang-panel {
+  position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 80;
+  min-width: 12.5rem; padding: 0.35rem;
+  display: flex; flex-direction: column;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 18px 50px -12px rgb(0 0 0 / 0.8);
+}
+.lang-item {
+  display: flex; align-items: center; gap: 0.6rem;
+  min-height: 2.75rem; padding: 0.55rem 0.8rem; border-radius: 9px;
+  color: var(--text); font-size: 0.95rem; font-weight: 500;
+}
+.lang-item:hover { background: var(--lime-faint); color: var(--text); text-decoration: none; }
+.lang-item.current { color: var(--lime); }
+.lang-item-code { margin-left: auto; color: var(--faint); font-size: 0.8rem; font-weight: 600; }
+.lang-item.current .lang-item-code { color: var(--lime); }
+.lang-item svg { flex: none; }
 
 /* Home hero */
 .hero { position: relative; padding: 5.5rem 0 4.5rem; overflow: hidden; }
