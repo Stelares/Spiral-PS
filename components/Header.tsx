@@ -16,11 +16,14 @@ import { en } from "@/lib/i18n/en";
 // (mobile review 2026-12-19). The Pass stays one tap away from the
 // home hero and the footer. "Create Account" is NOT in NAV: it
 // belongs to the logged-out fragment below, next to "Sign In".
+// Docs joined the hidden set 2026-12-27: with the language button,
+// the logged-in row (Docs + Dashboard + Sign Out + globe) overflowed
+// 390px and the flex shrink crushed the brand logo to a sliver.
 const NAV_ITEMS = (d: Dictionary) => [
   { href: "/pass", label: d.header.navPass, hide: true },
   { href: "/verify", label: d.header.navVerify, hide: true },
   { href: "/pricing", label: d.header.navPricing, hide: true },
-  { href: DOCS_URL, label: d.header.navDocs, hide: false },
+  { href: DOCS_URL, label: d.header.navDocs, hide: true },
   { href: "/trust", label: d.header.navTrust, hide: true },
   { href: SUPPORT_URL, label: d.header.navSupport, hide: true },
   { href: "/about", label: d.header.navAbout, hide: true },

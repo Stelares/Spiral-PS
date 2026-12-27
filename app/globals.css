@@ -125,10 +125,10 @@ strong { color: var(--text); font-weight: 650; }
 .brand {
   display: inline-flex; align-items: center; gap: 0.6rem;
   color: var(--text); font-weight: 700; font-size: 1.08rem; letter-spacing: -0.02em;
-  white-space: nowrap;
+  white-space: nowrap; flex: none;
 }
 .brand:hover { text-decoration: none; }
-.brand img { width: 30px; height: 30px; border-radius: 8px; display: block; }
+.brand img { width: 30px; height: 30px; border-radius: 8px; display: block; flex: none; }
 .site-nav { display: flex; align-items: center; gap: 1.6rem; margin-left: auto; }
 .site-nav a { color: var(--muted); font-size: 0.96rem; font-weight: 500; transition: color 0.18s var(--ease); padding-block: 0.65rem; white-space: nowrap; }
 .site-nav a:hover { color: var(--text); text-decoration: none; }
@@ -338,7 +338,7 @@ input[type="checkbox"] {
 .site-header .lang-switcher { margin-left: 0.25rem; }
 .lang-menu { position: relative; display: inline-flex; }
 .lang-btn {
-  display: inline-flex; align-items: center; gap: 0.4rem;
+  display: inline-flex; align-items: center; gap: 0.4rem; flex: none;
   min-height: 2.75rem; padding: 0.5rem 0.8rem;
   background: transparent; border: 1px solid var(--hairline); border-radius: 999px;
   color: var(--muted); font: inherit; font-size: 0.9rem; font-weight: 600;
@@ -697,9 +697,19 @@ td { color: var(--muted); }
   }
   .hero::before { opacity: 0.45; }
   .wrap, .wrap-text, .site-header-inner { width: calc(100% - 2.5rem); }
-  .site-nav { gap: 0.9rem; }
+  /* Logged-in mobile header (2026-12-27): Docs + Dashboard + Sign
+   * Out + language button overflowed 390px and the flex shrink
+   * crushed the brand logo to a sliver (img max-width: 100% lets
+   * it collapse with its container). Give the header more room:
+   * narrower side margins, tighter gaps, slimmer header buttons,
+   * and Docs hides on mobile like the other nav links (footer
+   * keeps it one tap away). */
+  .site-header-inner { width: calc(100% - 1.5rem); gap: 1rem; }
+  .site-nav { gap: 0.6rem; }
+  .site-nav .btn-sm { padding-inline: 0.9rem; }
   .site-nav .nav-hide { display: none; }
   .site-nav a.btn { flex: none; }
+  .site-nav .btn { flex: none; }
   .brand span { display: none; }
   .page { padding: 3rem 0 4rem; }
   .section { padding: 3.8rem 0; }
