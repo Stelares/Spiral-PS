@@ -511,7 +511,7 @@ CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (s
 -- the earliest observed incoming funder. Never a raw address. Null
 -- until history is read (Alchemy key configured) or when no incoming
 -- transfer was observed. Used only to group wallets that share a
--- funding source; see lib/funding-cluster.ts.
+-- funding source; see lib/sybil-cluster.ts.
 ALTER TABLE v2_users ADD COLUMN IF NOT EXISTS first_funder_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_users_first_funder_hash_idx ON v2_users (first_funder_hash);
 `;

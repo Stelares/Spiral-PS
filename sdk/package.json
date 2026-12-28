@@ -7,8 +7,7 @@
     ".": "./client.ts",
     "./credentials": "./credentials.ts",
     "./types": "./types.ts",
-    "./webhooks": "./webhooks.ts",
-    "./nullifier": "./nullifier.ts"
+    "./webhooks": "./webhooks.ts"
   },
   "name": "@spiral-id/sdk",
   "private": true,

@@ -26,7 +26,6 @@ import {
 } from "@/lib/auth-identity";
 import { decryptField } from "@/lib/crypto";
 import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
-import { observeFundingCluster } from "@/lib/funding-cluster";
 import { experimentalTrustV2Field, recordTrustShadow } from "@/lib/trust-shadow";
 import { isSolanaAddress } from "@/lib/adapters/solana";
 
@@ -188,9 +187,6 @@ export async function POST(request: Request) {
       }
     }
     if (!pass) return fail("Could not create your Spiral Pass. Try again.", 500, "INTERNAL_ERROR");
-    // Funding-cluster observation is best-effort: a history miss never
-    // fails verification, and the stored V1 score is left unchanged.
-    await observeFundingCluster(db, address, score).catch(() => null);
 
     // Session: a visitor verifying with a bare wallet gets an
     // identity session, not a wallet-only one (P1 §2.1, §3.2). The
