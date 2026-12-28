@@ -274,7 +274,7 @@ Implemented and published in this phase:
   ciphertext. Runbook below.
 - **PWA manifest** (`app/manifest.ts`, existing icons, black theme) and
   **RFC 9116 `/.well-known/security.txt`** (contact
-  privacy@spiralid.com, policy /trust).
+  legal@spiralid.com, policy /trust).
 - **Health/monitoring**: `/api/health` reports database, RPC and
   rate-limit store separately with latency and store kind, still
   `no-store`, no configuration values. Point an uptime monitor at it
