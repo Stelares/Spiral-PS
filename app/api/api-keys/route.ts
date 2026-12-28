@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   // Area 5: session-read GET, 120/min per IP — same budget as
   // /api/auth/me, /api/auth/session and /api/auth/passkey/list.
-  const limited = await guardIpLimit(request, "api-keys-list", RATE_LIMIT_120_PER_MIN);
+  const limited = await guardIpLimit(request, "api-keys-list", RATE_LIMIT_120_PER_MIN, { withHeaders: true });
   if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");

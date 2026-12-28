@@ -60,7 +60,7 @@ export async function GET(request: Request) {
     // (site key only), but the signed-in branch issues a single-use
     // nonce — a DB write per call — so an unbounded GET was an
     // unbounded nonce-table write vector for any session holder.
-    const limited = await guardIpLimit(request, "human-check-get", RATE_LIMIT_120_PER_MIN);
+    const limited = await guardIpLimit(request, "human-check-get", RATE_LIMIT_120_PER_MIN, { withHeaders: true });
     if (limited) return limited;
     const configured = isHumanCheckConfigured();
     if (!configured) return ok({ configured: false, siteKey: null, nonce: null });
