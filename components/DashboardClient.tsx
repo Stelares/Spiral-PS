@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ScoreRing from "./ScoreRing";
+import ScoreTransparency, { type FundingClusterView } from "./ScoreTransparency";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
 import { formatDateShortForLocale } from "@/lib/date";
@@ -48,6 +49,8 @@ interface PassInfo {
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
+  explorerLinks?: Record<string, string>;
+  fundingCluster?: FundingClusterView | null;
 }
 
 interface PassUpdate {
@@ -160,7 +163,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [credentialAudience, setCredentialAudience] = useState("");
   const [credential, setCredential] = useState<string | null>(null);
   // Basic Verified credential (wallet-free identity): same
-  // selective-disclosure pattern, basic level only — never the seal.
+  // selective-disclosure pattern. Basic Verified is never the Verified Human seal.
   const [basicCredentialAudience, setBasicCredentialAudience] = useState("");
   const [basicCredential, setBasicCredential] = useState<string | null>(null);
   const [zkAudience, setZkAudience] = useState("");
@@ -391,6 +394,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         totalNetworks: number;
         scoreComplete: boolean;
         scoreUpdatedAt: string;
+        explorerLinks?: Record<string, string>;
+        fundingCluster?: FundingClusterView | null;
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -407,6 +412,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               totalNetworks: result.totalNetworks,
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
+              explorerLinks: result.explorerLinks ?? current.explorerLinks,
+              fundingCluster: result.fundingCluster ?? current.fundingCluster,
             }
           : current,
       );
@@ -557,7 +564,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
     }
     setBusy("zk");
     setError("");
-    setNotice("");
+    setNotice(d.devPanel.zkProving);
     try {
       const { proof, publicSignals } = await proveHuman(zkSecret, scoreBandIndex(Number(pass.score)), 1, audience);
       setZkProofJson(JSON.stringify({ proof, publicSignals }, null, 2));
@@ -1518,6 +1525,31 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   : d.scorePanel.nextStepDefault}
               </p>
             ) : null}
+            {breakdown.length > 0 ? (
+              <ScoreTransparency
+                dict={dict}
+                scorePct={scorePct}
+                breakdown={breakdown}
+                activeNetworks={pass.activeNetworks}
+                breadthPoints={pass.breadthPoints}
+                balancePoints={pass.balancePoints}
+                complete={pass.scoreComplete}
+                explorerLinks={pass.explorerLinks}
+                fundingCluster={pass.fundingCluster}
+                showCluster
+              />
+            ) : null}
+            <div className="dash-row-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={busy !== null}
+                onClick={recheckScore}
+              >
+                {busy === "recheck" ? <span className="spinner" aria-hidden="true" /> : null}
+                {d.overview.recheckScore}
+              </button>
+            </div>
           </section>
 
               {/* 4 · Developers */}

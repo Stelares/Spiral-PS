@@ -970,8 +970,63 @@ export const enD = {
       createCommitment: "Create ZK Commitment",
       rotateCommitment: "Rotate ZK Commitment",
       proveVerify: "Prove & Verify",
+      zkProving: "Proving in your browser — this can take a few seconds…",
       zkVerifiedNote:
         "✓ Proof verified for this audience — nullifier recorded, so this proof can't be reused there.",
+    },
+    scoreTransparency: {
+      weightsTitle: "Weights and formula",
+      weightsIntro:
+        "Each network has a hard cap. Points use diminishing returns: cap × (1 − e^(−transactions / scale)). Farming one cheap chain saturates far below the seal.",
+      colNetwork: "Network",
+      colCap: "Cap",
+      colScale: "Scale",
+      colEarned: "Earned",
+      testnet: "Testnet",
+      unavailable: "unavailable",
+      bonusWeights:
+        "Breadth bonus by active mainnets (2/3/4/5): {breadth} pts. Native balance: +{perBalance} per mainnet, cap {balanceCap}. This read: breadth +{breadthEarned}, balances +{balanceEarned}.",
+      formula:
+        "Total = min(100, activity points + breadth bonus + balance bonus). A network that could not be read shows as unavailable and never counts as zero.",
+      evidenceTitle: "On-chain evidence",
+      evidenceIntro:
+        "These links open the public explorer for this wallet on each score network. Anyone can recount the transactions the score used.",
+      evidenceLink: "View {network} activity",
+      evidenceDetail: "{n} transactions sent · {balance}",
+      holdsBalance: "holds a native balance",
+      noBalance: "no native balance read",
+      improveTitle: "How to improve this score",
+      hints: {
+        "ethereum-activity":
+          "Ethereum carries the most weight (cap 55). Real mainnet transactions there move the score more than activity on any other chain.",
+        "second-mainnet":
+          "A second mainnet with at least 3 transactions earns the breadth bonus. Spreading real activity beats farming one cheap network.",
+        "hold-balance":
+          "Holding a native balance on a mainnet adds 2 points per network, up to 6. An emptied wallet loses that bonus.",
+        "avoid-testnet-only":
+          "Testnet activity is capped at 5 points. It cannot carry a wallet to the seal on its own.",
+        recheck:
+          "Some networks could not be read. Recheck the score — a partial read never lowers the stored number.",
+        "human-check":
+          "The Verified Human seal also needs a fresh human check (valid 30 days), not just 50 points.",
+        "wallet-age":
+          "The seal also needs a wallet whose first activity is at least 90 days old.",
+        "seal-met":
+          "The score bar is met. Keep the human check fresh and recheck before the 90-day revalidation window.",
+      },
+      clusterTitle: "Funding cluster",
+      clusterUnknown:
+        "Funding source not observed yet. Recheck the score after history is available. A missing read never counts against you.",
+      clusterFlagged:
+        "{size} wallets share one funding source — risk {risk} by size. Adjustment: −{adjustment} points on the cluster-aware score.",
+      clusterCaveat:
+        "A shared funder is not proof of Sybil. Exchange hot wallets fund unrelated people the same way. The stored activity score and the seal are unchanged; the adjustment is shown separately.",
+      clusterAdjusted:
+        "Cluster-aware score: {score} / 100 (activity score minus {adjustment}).",
+      clusterNoPenalty:
+        "This cluster is flagged for review only. Size 3–4 applies no score adjustment.",
+      clusterClear:
+        "Funding source observed. {size} wallet(s) share it — below the flag threshold, or this wallet is not in a flagged cluster.",
     },
     securityPanel: {
       passCreated: "Pass created",

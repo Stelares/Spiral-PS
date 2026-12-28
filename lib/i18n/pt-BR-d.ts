@@ -973,8 +973,63 @@ export const ptBRD = {
       createCommitment: "Criar commitment ZK",
       rotateCommitment: "Rotacionar commitment ZK",
       proveVerify: "Provar e verificar",
+      zkProving: "Provando no seu navegador — isso pode levar alguns segundos…",
       zkVerifiedNote:
         "✓ Prova verificada para esta audiência — nullifier registrado, então esta prova não pode ser reutilizada aí.",
+    },
+    scoreTransparency: {
+      weightsTitle: "Pesos e fórmula",
+      weightsIntro:
+        "Cada rede tem um teto rígido. Os pontos usam retornos decrescentes: teto × (1 − e^(−transações / escala)). Farmar uma chain barata satura bem abaixo do selo.",
+      colNetwork: "Rede",
+      colCap: "Teto",
+      colScale: "Escala",
+      colEarned: "Obtido",
+      testnet: "Testnet",
+      unavailable: "indisponível",
+      bonusWeights:
+        "Bônus de amplitude por mainnets ativas (2/3/4/5): {breadth} pontos. Saldo nativo: +{perBalance} por mainnet, teto {balanceCap}. Nesta leitura: amplitude +{breadthEarned}, saldos +{balanceEarned}.",
+      formula:
+        "Total = min(100, pontos de atividade + bônus de amplitude + bônus de saldo). Uma rede que não pôde ser lida aparece como indisponível e nunca conta como zero.",
+      evidenceTitle: "Evidência on-chain",
+      evidenceIntro:
+        "Estes links abrem o explorador público desta carteira em cada rede da pontuação. Qualquer pessoa pode recontar as transações usadas.",
+      evidenceLink: "Ver atividade em {network}",
+      evidenceDetail: "{n} transações enviadas · {balance}",
+      holdsBalance: "mantém saldo nativo",
+      noBalance: "nenhum saldo nativo lido",
+      improveTitle: "Como melhorar esta pontuação",
+      hints: {
+        "ethereum-activity":
+          "A Ethereum tem o maior peso (teto 55). Transações reais nessa mainnet movem a pontuação mais do que atividade em qualquer outra chain.",
+        "second-mainnet":
+          "Uma segunda mainnet com pelo menos 3 transações rende o bônus de amplitude. Espalhar atividade real vale mais do que farmar uma rede barata.",
+        "hold-balance":
+          "Manter saldo nativo em uma mainnet soma 2 pontos por rede, até 6. Uma carteira esvaziada perde esse bônus.",
+        "avoid-testnet-only":
+          "Atividade em testnet tem teto de 5 pontos. Sozinha, ela não leva uma carteira ao selo.",
+        recheck:
+          "Algumas redes não puderam ser lidas. Recalcule a pontuação — uma leitura parcial nunca reduz o número guardado.",
+        "human-check":
+          "O selo Verified Human também precisa de um human check recente (válido por 30 dias), não só de 50 pontos.",
+        "wallet-age":
+          "O selo também precisa de uma carteira cuja primeira atividade tenha pelo menos 90 dias.",
+        "seal-met":
+          "A meta de pontos foi atingida. Mantenha o human check em dia e recalcule antes da revalidação de 90 dias.",
+      },
+      clusterTitle: "Cluster de financiamento",
+      clusterUnknown:
+        "Fonte de financiamento ainda não observada. Recalcule a pontuação quando o histórico estiver disponível. Uma leitura ausente nunca conta contra você.",
+      clusterFlagged:
+        "{size} carteiras compartilham uma fonte de financiamento — risco {risk} pelo tamanho. Ajuste: −{adjustment} pontos na pontuação consciente do cluster.",
+      clusterCaveat:
+        "Um financiador compartilhado não prova Sybil. Hot wallets de exchange financiam pessoas sem relação do mesmo jeito. A pontuação de atividade guardada e o selo não mudam; o ajuste aparece à parte.",
+      clusterAdjusted:
+        "Pontuação consciente do cluster: {score} / 100 (pontuação de atividade menos {adjustment}).",
+      clusterNoPenalty:
+        "Este cluster é só um sinal para revisão. Tamanho 3–4 não aplica ajuste de pontuação.",
+      clusterClear:
+        "Fonte de financiamento observada. {size} carteira(s) a compartilham — abaixo do limiar de sinal, ou esta carteira não está em um cluster sinalizado.",
     },
     securityPanel: {
       passCreated: "Passe criado",

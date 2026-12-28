@@ -1,0 +1,53 @@
+/* Score transparency, verify progress, pass polish (2026-12-28). */
+
+.score-transparency { margin-top: 1.4rem; display: grid; gap: 1.2rem; }
+.score-transparency-block h3 { font-size: 1.05rem; margin: 0 0 0.45rem; }
+.score-weights-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.score-weights-table {
+  width: 100%; border-collapse: collapse; font-size: 0.92rem;
+}
+.score-weights-table th, .score-weights-table td {
+  text-align: left; padding: 0.55rem 0.45rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.score-weights-table th[scope="row"] { font-weight: 600; }
+.score-evidence-list, .score-improve-list {
+  margin: 0.4rem 0 0; padding-left: 1.15rem; display: grid; gap: 0.45rem;
+}
+.score-evidence-list { list-style: none; padding-left: 0; }
+.score-evidence-list li {
+  display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; align-items: baseline;
+}
+.score-evidence-list a { min-height: 2.75rem; display: inline-flex; align-items: center; }
+
+.verify-progress {
+  height: 8px; border-radius: 999px; background: rgb(255 255 255 / 0.08);
+  overflow: hidden; margin: 0.9rem auto 0; max-width: 280px;
+}
+.verify-progress-fill {
+  height: 100%; background: var(--lime); border-radius: inherit;
+  transition: width 0.25s var(--ease);
+}
+.verify-progress-label { text-align: center; margin-top: 0.45rem; }
+.dash-signal-head { flex-wrap: wrap; }
+.dash-signal-head strong { min-width: 0; }
+.dash-signal-head .mono { white-space: nowrap; flex: none; }
+.pass-score-breakdown .pass-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pass-score-breakdown .pass-facts dd { white-space: normal; }
+.status-success { color: var(--lime); }
+
+.verify-card .btn, .pass-share-actions .btn, .dash-row-actions .btn {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 640px) {
+  .verify-card .btn-row { flex-direction: column; align-items: stretch; }
+  .verify-card .btn { width: 100%; justify-content: center; }
+  .pass-share-actions { display: grid; gap: 0.6rem; }
+  .pass-share-actions .btn { width: 100%; }
+  .score-weights-table { font-size: 0.86rem; }
+  .flow-steps { gap: 0.35rem; }
+  .flow-steps li { min-height: 2.5rem; }
+}
+
+.pass-card .pass-share-actions .btn { min-height: 2.75rem; }

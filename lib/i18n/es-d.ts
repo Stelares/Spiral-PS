@@ -973,8 +973,63 @@ export const esD = {
       createCommitment: "Crear commitment ZK",
       rotateCommitment: "Rotar commitment ZK",
       proveVerify: "Probar y verificar",
+      zkProving: "Probando en tu navegador: esto puede tardar unos segundos…",
       zkVerifiedNote:
         "✓ Prueba verificada para esta audiencia — nullifier registrado, así que esta prueba no se puede reutilizar ahí.",
+    },
+    scoreTransparency: {
+      weightsTitle: "Pesos y fórmula",
+      weightsIntro:
+        "Cada red tiene un tope estricto. Los puntos usan rendimientos decrecientes: tope × (1 − e^(−transacciones / escala)). Farmear una chain barata se satura muy por debajo del sello.",
+      colNetwork: "Red",
+      colCap: "Tope",
+      colScale: "Escala",
+      colEarned: "Obtenido",
+      testnet: "Testnet",
+      unavailable: "no disponible",
+      bonusWeights:
+        "Bonificación de amplitud por mainnets activas (2/3/4/5): {breadth} puntos. Saldo nativo: +{perBalance} por mainnet, tope {balanceCap}. En esta lectura: amplitud +{breadthEarned}, saldos +{balanceEarned}.",
+      formula:
+        "Total = min(100, puntos de actividad + bonificación de amplitud + bonificación de saldo). Una red que no se pudo leer aparece como no disponible y nunca cuenta como cero.",
+      evidenceTitle: "Evidencia on-chain",
+      evidenceIntro:
+        "Estos enlaces abren el explorador público de esta billetera en cada red de la puntuación. Cualquiera puede volver a contar las transacciones usadas.",
+      evidenceLink: "Ver actividad en {network}",
+      evidenceDetail: "{n} transacciones enviadas · {balance}",
+      holdsBalance: "mantiene saldo nativo",
+      noBalance: "ningún saldo nativo leído",
+      improveTitle: "Cómo mejorar esta puntuación",
+      hints: {
+        "ethereum-activity":
+          "Ethereum tiene el mayor peso (tope 55). Las transacciones reales en esa mainnet mueven la puntuación más que la actividad en cualquier otra chain.",
+        "second-mainnet":
+          "Una segunda mainnet con al menos 3 transacciones gana la bonificación de amplitud. Repartir actividad real vale más que farmear una red barata.",
+        "hold-balance":
+          "Mantener saldo nativo en una mainnet suma 2 puntos por red, hasta 6. Una billetera vaciada pierde esa bonificación.",
+        "avoid-testnet-only":
+          "La actividad en testnet tiene un tope de 5 puntos. Por sí sola no lleva una billetera al sello.",
+        recheck:
+          "Algunas redes no se pudieron leer. Vuelve a calcular la puntuación: una lectura parcial nunca reduce el número guardado.",
+        "human-check":
+          "El sello Verified Human también necesita una verificación humana reciente (válida 30 días), no solo 50 puntos.",
+        "wallet-age":
+          "El sello también necesita una billetera cuya primera actividad tenga al menos 90 días.",
+        "seal-met":
+          "El objetivo de puntos está cumplido. Mantén la verificación humana al día y recalcula antes de la revalidación de 90 días.",
+      },
+      clusterTitle: "Clúster de financiación",
+      clusterUnknown:
+        "Fuente de financiación aún no observada. Vuelve a calcular la puntuación cuando el historial esté disponible. Una lectura ausente nunca cuenta en tu contra.",
+      clusterFlagged:
+        "{size} billeteras comparten una fuente de financiación — riesgo {risk} por tamaño. Ajuste: −{adjustment} puntos en la puntuación consciente del clúster.",
+      clusterCaveat:
+        "Un financiador compartido no prueba Sybil. Las hot wallets de exchanges financian a personas no relacionadas del mismo modo. La puntuación de actividad guardada y el sello no cambian; el ajuste se muestra aparte.",
+      clusterAdjusted:
+        "Puntuación consciente del clúster: {score} / 100 (puntuación de actividad menos {adjustment}).",
+      clusterNoPenalty:
+        "Este clúster solo se marca para revisión. El tamaño 3–4 no aplica ajuste de puntuación.",
+      clusterClear:
+        "Fuente de financiación observada. {size} billetera(s) la comparten: por debajo del umbral de marca, o esta billetera no está en un clúster marcado.",
     },
     securityPanel: {
       passCreated: "Pase creado",

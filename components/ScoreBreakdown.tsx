@@ -1,6 +1,8 @@
+import ScoreTransparency from "@/components/ScoreTransparency";
 import { getDictionary } from "@/lib/i18n-server";
 import { DEMO_SCORE_BREAKDOWN } from "@/lib/pass";
 import { humanityScore, scoreToPct, type HumanityResult } from "@/lib/score";
+import { explorerLinksFor } from "@/lib/score-transparency";
 import type { Dictionary } from "@/lib/i18n";
 
 /**
@@ -51,7 +53,7 @@ export default async function ScoreBreakdown({
   // passes always show their live breakdown below.
   if (demo) {
     return (
-      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} />
+      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} ownerAddress={null} />
     );
   }
   if (!ownerAddress) {
@@ -73,7 +75,15 @@ export default async function ScoreBreakdown({
     );
   }
 
-  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} />;
+  return (
+    <BreakdownView
+      scorePct={scorePct}
+      result={result}
+      demo={false}
+      dict={dict}
+      ownerAddress={ownerAddress}
+    />
+  );
 }
 
 /** Shared breakdown rendering for a live read and for the demo pass. */
@@ -82,11 +92,13 @@ function BreakdownView({
   result,
   demo,
   dict,
+  ownerAddress,
 }: {
   scorePct: number;
   result: HumanityResult;
   demo: boolean;
   dict: Dictionary;
+  ownerAddress: string | null;
 }) {
   const d = dict.passCard;
   const pointsToSeal = Math.max(0, 50 - scorePct);
@@ -177,6 +189,16 @@ function BreakdownView({
           <dd>{d.breakdownThresholdValue}</dd>
         </div>
       </dl>
+      <ScoreTransparency
+        dict={dict}
+        scorePct={scorePct}
+        breakdown={result.breakdown}
+        activeNetworks={result.activeNetworks}
+        breadthPoints={result.breadthPoints}
+        balancePoints={result.balancePoints}
+        complete={result.complete}
+        explorerLinks={demo ? undefined : explorerLinksFor(ownerAddress, result.breakdown)}
+      />
     </section>
   );
 }
