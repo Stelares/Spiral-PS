@@ -655,7 +655,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         <span className="eyebrow">{dict.common.dashboard}</span>
         <Image src="/logo.png" alt="" width={84} height={125} priority />
         <h1 className="dash-empty-title">{d.loadErrorTitle}</h1>
-        <p>{d.loadErrorText}</p>
+        <p role="alert">{d.loadErrorText}</p>
         <div className="btn-row">
           <button
             type="button"
@@ -1123,6 +1123,24 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         {error ? (
           <p className="status status-error dash-status" role="alert">{error}</p>
         ) : null}
+        {/* A background refresh can fail after the session already
+            loaded (e.g. the reload at the end of a recheck): the
+            full-page load error never renders then, so the failure
+            was silent. Show it here, with a retry that re-runs load. */}
+        {loadError ? (
+          <p className="status status-error dash-status" role="alert">
+            {d.loadErrorText}{" "}
+            <button
+              type="button"
+              className="dash-inline-retry"
+              onClick={() => {
+                void load();
+              }}
+            >
+              {d.tryAgain}
+            </button>
+          </p>
+        ) : null}
 
       {!pass ? (
         <>
@@ -1212,6 +1230,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             </>
           ) : (
             <>
+              <h2 className="dash-empty-title">{d.noPass.signedInTitle}</h2>
               <p>
                 {d.noPass.signedInText}
               </p>
@@ -1614,9 +1633,22 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               <p className="dash-row-note">{d.scorePanel.howHonesty}</p>
             </div>
             {breakdown.length === 0 ? (
-              <p className="dash-row-note">
-                {d.scorePanel.signalsUnavailable}
-              </p>
+              <>
+                <p className="dash-row-note">
+                  {d.scorePanel.signalsUnavailable}
+                </p>
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy !== null}
+                    onClick={recheckScore}
+                  >
+                    {busy === "recheck" ? <span className="spinner" aria-hidden="true" /> : null}
+                    {d.overview.recheckScore}
+                  </button>
+                </div>
+              </>
             ) : (
               <div className="dash-signals">
                 {breakdown.map((signal, signalIndex) => (

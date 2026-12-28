@@ -816,6 +816,7 @@ export const ptBRD = {
         "Vincular uma carteira é opcional — adiciona evidência on-chain para o selo Verified Human.",
       walletLinkedTitle: "Sua carteira está vinculada",
       walletLinkedText: "Verifique-se uma vez para criar seu Spiral Pass e calcular sua pontuação.",
+      signedInTitle: "Você está conectado",
       signedInText:
         "Você está logado. Um human check leva um minuto e não precisa de carteira; vincular uma carteira adiciona seu histórico on-chain como evidência; o Discord também funciona sem carteira.",
       takeHumanCheck: "Faça o human check",
@@ -998,7 +999,8 @@ export const ptBRD = {
       keyNamePlaceholder: "Nome da chave — ex.: bot do Discord",
       createKey: "Criar chave",
       loadingKeys: "Carregando suas chaves…",
-      noKeys: "Nenhuma chave de API ainda.",
+      noKeys:
+        "Ainda não há chaves de API. Crie uma acima — sua comunidade a usa para verificar passes com a API.",
       keyCreated: "Criada em {date}",
       keyUsesOne: "{n} uso",
       keyUsesOther: "{n} usos",

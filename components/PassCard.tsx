@@ -11,6 +11,15 @@ import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
 import { APP_URL } from "@/lib/subdomains";
 
+// Same "{name}" placeholder fill as ScoreBreakdown / DashboardClient:
+// templates keep word order per language; values are numbers, never copy.
+function fill(template: string, values: Record<string, string | number>): string {
+  return Object.entries(values).reduce(
+    (out, [key, value]) => out.split(`{${key}}`).join(String(value)),
+    template,
+  );
+}
+
 /** The Spiral Pass card: compact premium card with the spiral seal,
  *  verification state, humanity score, masked wallet, QR code and share
  *  actions. Private previews show no share actions — sharing requires
@@ -48,7 +57,7 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
   const created = pass.createdAt ? formatDateShortForLocale(pass.createdAt, locale) : null;
 
   return (
-    <section className="card pass-card" aria-label={d.passAria}>
+    <section className="card pass-card" aria-label="Spiral Pass">
       <div className="pass-card-top">
         <span className="pass-card-brand">Spiral Pass</span>
         {pass.demo ? <span className="badge">{d.demoBadge}</span> : null}
@@ -91,7 +100,17 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
         </div>
       </div>
 
-      <div className="pass-bar" role="presentation">
+      {/* Seal bar: a labelled progressbar (not presentation) with a
+          visible 50-point tick (.pass-bar-seal::after) — the ring
+          alone never says where the seal starts. */}
+      <div
+        className="pass-bar pass-bar-seal"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={scorePct}
+        aria-label={fill(d.scoreBarAria, { n: scorePct })}
+      >
         <div className="pass-bar-fill" style={{ width: `${scorePct}%` }} />
       </div>
 
@@ -119,12 +138,16 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
       ) : (
         <div className="pass-share">
           {qr ? (
-            <span className="pass-qr-wrap">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="pass-qr" src={qr} alt={`${d.qrAltA}${url}`} width={96} height={96} />
+            <span className="pass-qr-col">
+              <span className="pass-qr-wrap">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="pass-qr" src={qr} alt={`${d.qrAltA}${url}`} width={96} height={96} />
+              </span>
+              <span className="pass-qr-caption">{d.qrCaption}</span>
             </span>
           ) : null}
           <div className="pass-share-actions">
+            <h3 className="pass-share-heading">{d.shareHeading}</h3>
             <PassActions url={url} dict={dict} />
           </div>
         </div>

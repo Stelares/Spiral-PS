@@ -814,6 +814,7 @@ export const enD = {
         "Linking a wallet is optional — it adds on-chain evidence toward the Verified Human seal.",
       walletLinkedTitle: "Your wallet is linked",
       walletLinkedText: "Verify once to create your Spiral Pass and compute your score.",
+      signedInTitle: "You're signed in",
       signedInText:
         "You're signed in. A human check takes a minute and needs no wallet; linking a wallet adds your on-chain history as evidence; Discord works without a wallet too.",
       takeHumanCheck: "Take the Human Check",
@@ -995,7 +996,8 @@ export const enD = {
       keyNamePlaceholder: "Key name — e.g. Discord bot",
       createKey: "Create Key",
       loadingKeys: "Loading your keys…",
-      noKeys: "No API keys yet.",
+      noKeys:
+        "No API keys yet. Create one above — your community uses it to verify passes with the API.",
       keyCreated: "Created {date}",
       keyUsesOne: "{n} use",
       keyUsesOther: "{n} uses",

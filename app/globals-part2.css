@@ -232,6 +232,33 @@
   background: var(--lime-ghost); color: var(--muted);
 }
 .pass-embed { margin-top: 1.1rem; padding-top: 1rem; }
+/* Area 7 — Spiral Pass polish (2026-12-28), existing tokens only. */
+/* Seal bar: the 50-point seal mark is a visible white tick at 50%
+ * (same tick as the dashboard threshold track) — the ring alone
+ * never says where the seal starts. Overflow must be visible or
+ * the tick is clipped by .pass-bar's hidden overflow. */
+.pass-bar-seal { position: relative; overflow: visible; }
+.pass-bar-seal::after {
+  content: ""; position: absolute; left: 50%; top: -3px; width: 2px; height: 12px;
+  background: #fff; border-radius: 2px;
+}
+/* QR/share block: a heading over the actions, and a caption under
+ * the QR so the code reads as "scan to open", not decoration. */
+.pass-qr-col { display: grid; justify-items: center; gap: 0.45rem; flex: none; }
+.pass-qr-caption { font-size: 0.78rem; color: var(--muted); text-align: center; max-width: 112px; }
+.pass-share-heading { margin: 0 0 0.55rem; font-size: 0.98rem; }
+/* Private-pass banner at the top of the public pass page: the
+ * private-preview signal is visible before the card, not only in
+ * the note below the long score breakdown. Reuses
+ * .pass-private-note's dashed box. */
+.pass-page-private { margin: 0 0 1.1rem; }
+/* Inline retry inside a dashboard error status: same lime link
+ * treatment as other inline actions, keyboard-focusable button. */
+.dash-inline-retry {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--lime); font: inherit; font-weight: 650;
+  text-decoration: underline; text-underline-offset: 2px;
+}
 /* Public Pass score breakdown (Phase 1): same .dash-signals rows as the
  * dashboard, inside the pass card — existing tokens only. */
 .pass-score-breakdown { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid var(--hairline); text-align: left; }

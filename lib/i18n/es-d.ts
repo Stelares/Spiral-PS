@@ -816,6 +816,7 @@ export const esD = {
         "Vincular una billetera es opcional: añade evidencia on-chain para el sello Verified Human.",
       walletLinkedTitle: "Tu billetera está vinculada",
       walletLinkedText: "Verifícate una vez para crear tu Spiral Pass y calcular tu puntuación.",
+      signedInTitle: "Has iniciado sesión",
       signedInText:
         "Tienes la sesión iniciada. Una verificación humana lleva un minuto y no necesita billetera; vincular una billetera añade tu historial on-chain como evidencia; Discord también funciona sin billetera.",
       takeHumanCheck: "Haz la verificación humana",
@@ -998,7 +999,8 @@ export const esD = {
       keyNamePlaceholder: "Nombre de la clave — p. ej., bot de Discord",
       createKey: "Crear clave",
       loadingKeys: "Cargando tus claves…",
-      noKeys: "Aún no hay claves de API.",
+      noKeys:
+        "Aún no hay claves de API. Crea una arriba: tu comunidad la usa para verificar pases con la API.",
       keyCreated: "Creada el {date}",
       keyUsesOne: "{n} uso",
       keyUsesOther: "{n} usos",
