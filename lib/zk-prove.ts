@@ -113,19 +113,53 @@ export interface ZkProofResult {
   publicSignals: [string, string, string, string];
 }
 
-/** Runs the Groth16 prover in the browser. Takes a few seconds. */
+/**
+ * Runs the Groth16 prover in the browser. Takes a few seconds.
+ *
+ * Telemetry (audit 2026-12-28 §9): the wall-clock duration is
+ * reported, anonymously, to POST /api/metrics/zk-proof — one
+ * beacon with { ms, ok } and nothing else (no secret, no band, no
+ * audience, no wallet). Fire-and-forget: a beacon failure never
+ * changes the proof result, and the callers never await it.
+ */
 export async function proveHuman(
   secret: string,
   band: number,
   thresholdBand: number,
   audience: string,
 ): Promise<ZkProofResult> {
-  const { groth16 } = await import("snarkjs");
-  const audienceField = await audienceToFieldAsync(audience);
-  const { proof, publicSignals } = await groth16.fullProve(
-    { secret, band, thresholdBand, audience: audienceField },
-    ZK_WASM_URL,
-    ZK_ZKEY_URL,
-  );
-  return { proof, publicSignals: publicSignals as [string, string, string, string] };
+  const started = Date.now();
+  try {
+    const { groth16 } = await import("snarkjs");
+    const audienceField = await audienceToFieldAsync(audience);
+    const { proof, publicSignals } = await groth16.fullProve(
+      { secret, band, thresholdBand, audience: audienceField },
+      ZK_WASM_URL,
+      ZK_ZKEY_URL,
+    );
+    reportProveLatency(Date.now() - started, true);
+    return { proof, publicSignals: publicSignals as [string, string, string, string] };
+  } catch (error) {
+    reportProveLatency(Date.now() - started, false);
+    throw error;
+  }
+}
+
+function reportProveLatency(ms: number, ok: boolean): void {
+  try {
+    if (typeof navigator === "undefined") return;
+    const body = JSON.stringify({ ms: Math.round(ms), ok });
+    if (typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon("/api/metrics/zk-proof", body);
+    } else if (typeof fetch === "function") {
+      void fetch("/api/metrics/zk-proof", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Telemetry must never break the proof flow.
+  }
 }

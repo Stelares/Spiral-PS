@@ -446,6 +446,25 @@ CREATE TABLE IF NOT EXISTS v2_health_samples (
   rpc_ms INTEGER,
   rate_limit_ms INTEGER
 );
+-- Audit 2026-12-28 (§9) — admin audit log. One row per mutating
+-- admin action (issue/revoke API key, set guild plan), append-only:
+-- the code never updates or deletes rows. identity_id is the
+-- admin's own session identity (the panel has exactly one admin);
+-- ip_hash is a truncated SHA-256 of the request IP with a fixed
+-- scope, stored so entries can be correlated without keeping a
+-- raw IP in the table. before_json/after_json carry the changed
+-- values only (plan + endsAt, key name/prefix) — never a full key.
+CREATE TABLE IF NOT EXISTS v2_admin_audit (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  identity_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  before_json JSONB,
+  after_json JSONB,
+  ip_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS v2_admin_audit_created_idx ON v2_admin_audit (created_at DESC);
 -- Audit 2026-12-26 (§2.2, §2.6 item 6) — Discord/social id
 -- hashing migration. The id columns below keep holding the id, but
 -- as AES-256-GCM ciphertext from lib/crypto.ts encryptField (the

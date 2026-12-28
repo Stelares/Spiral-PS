@@ -9,11 +9,13 @@ import { DOCS_URL } from "@/lib/subdomains";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.transparency.metaTitle,
     description: dict.transparency.metaDescription,
-    canonical: "/transparency",
-    ogUrl: `${SITE_URL}/transparency`,
+    locale,
+    canonical: localizePath("/transparency", locale),
+    ogUrl: `${SITE_URL}${localizePath("/transparency", locale)}`,
     languages: hreflangAlternates("/transparency"),
   });
 }

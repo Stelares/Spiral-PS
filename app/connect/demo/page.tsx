@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import ConnectDemo from "@/components/ConnectDemo";
-import { getDictionary } from "@/lib/i18n-server";
-import { hreflangAlternates } from "@/lib/i18n";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return {
     ...pageMeta({
       title: dict.connectDemo.metaTitle,
       description: dict.connectDemo.metaDescription,
-      canonical: "/connect/demo",
+      canonical: localizePath("/connect/demo", locale),
       openGraph: false,
       twitter: false,
-      languages: hreflangAlternates("/connect/demo"),
+      // No hreflang (F7): this page is noindex — alternates would
+      // contradict it.
     }),
     robots: { index: false, follow: false },
   };

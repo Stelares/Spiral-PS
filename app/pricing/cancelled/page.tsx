@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localizePath } from "@/lib/i18n";
+import { localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,7 +13,9 @@ export async function generateMetadata(): Promise<Metadata> {
       description: d.metaDescription,
       openGraph: false,
       twitter: false,
-      languages: hreflangAlternates("/pricing/cancelled"),
+      // No hreflang (F7): this page is noindex — alternates would
+      // contradict it. (languages was also dead here: pageMeta only
+      // emits alternates when a canonical is set.)
     }),
     robots: { index: false, follow: false },
   };

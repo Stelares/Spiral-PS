@@ -38,6 +38,8 @@ export const ptBRB = {
     introTitle: "Introdução",
     introText:
       "Na era da IA, seu produto precisa saber que há uma pessoa real do outro lado. A Spiral ID dá esse sinal: uma pontuação de humanidade calculada em nosso servidor a partir da atividade on-chain, e o selo Spiral Pass que seus usuários podem compartilhar em qualquer lugar. A pontuação pública é um sinal de atividade calculado em nosso servidor — não uma prova de conhecimento zero por si só, e dizemos isso claramente. Provas de conhecimento zero fazem parte do design da Spiral ID; onde elas se aplicam, documentamos aqui.",
+    legacyNote:
+      "Nota sobre o legado: o antigo SDK da Spiral ID (spiral-id-sdk) e o token $SPID foram descontinuados e não existem mais. Não há token nem queima de tokens, e a verificação é gratuita para humanos — os planos pagos são em dólares, via Stripe. Use a referência da API nesta página para integrações atuais.",
     introCards: [
       { title: "Uma chamada de API", text: "Verifique um Spiral Pass ou uma carteira por HTTP simples. Sem instalar SDK." },
       { title: "Nada sensível", text: "Sem documentos ou biometria para coletar, armazenar ou vazar. Nunca." },
@@ -76,17 +78,20 @@ export const ptBRB = {
     basicNoteC: " — o Community Verified é seu próprio selo, mais fraco.",
     passIdNote:
       " é o identificador longo do passe (spiral_ + 32 caracteres hexadecimais). É um identificador público estável: a API sempre o retorna para um passe público, e você pode consultar um passe por ele, por @handle ou pelo código curto. Ele é público por design, não um segredo — mas para links, prefira o @handle ou o código curto. Ele pode ser descontinuado em uma versão futura da API, com aviso prévio; não há plano de removê-lo.",
+    discordPrivacyTitle: "Como os IDs do Discord são armazenados",
+    discordPrivacyText:
+      "IDs de servidor, usuário e cargo do Discord — e IDs de provedores sociais — nunca são armazenados em texto puro. As buscas usam um hash SHA-256 do ID (escopo spiral-db:discord:<escopo>:<id>), e a coluna do ID em si guarda texto cifrado AES-256-GCM (criptografia envelope: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados). O ID original só é descriptografado em memória quando o bot precisa enviá-lo ao Discord — para conceder ou remover um cargo, ou verificar participação — e para derivar a idade da conta a partir do snowflake do Discord. A migração foi concluída em 28 de dezembro de 2026 e verificada nas 15 colunas de ID, sem nenhum ID em texto puro restante. Limites honestos: o hash de busca é determinístico e os IDs do Discord são enumeráveis, então o hash sozinho não torna um ID irrecuperável para um atacante com uma cópia do banco de dados — a proteção é a criptografia. Endereços de carteira continuam armazenados em texto puro (são dados públicos on-chain); essa é uma decisão separada e documentada, fora desta migração.",
     scoreTitle: "Como funciona a pontuação",
     scoreText:
       "A pontuação de humanidade (0–100 pontos) é calculada em nosso servidor a partir da atividade on-chain real de uma carteira, lida de endpoints públicos de blockchain — sem documentos, sem biometria, e o cliente nunca fornece uma pontuação.",
     scoreItems: [
       {
         label: "Redes:",
-        text: " Ethereum, Polygon, Base, Arbitrum e Optimism contam como sinais de mainnet; a atividade na testnet Polygon Amoy vale apenas alguns pontos.",
+        text: " Ethereum, Polygon, Base, Arbitrum e Optimism contam como sinais de mainnet EVM; a atividade na testnet Polygon Amoy vale apenas alguns pontos.",
       },
       {
         label: "Limites por rede com retornos decrescentes:",
-        text: " Ethereum até 55 pontos, Polygon e Base até 22 cada, Arbitrum e Optimism até 18 cada, Amoy até 5. Cada transação adicional vale menos que a anterior, então farmar uma rede barata satura bem abaixo do selo.",
+        text: " Nas redes EVM: Ethereum até 55 pontos, Polygon e Base até 22 cada, Arbitrum e Optimism até 18 cada, Amoy até 5. Cada transação adicional vale menos que a anterior, então farmar uma rede barata satura bem abaixo do selo.",
       },
       {
         label: "Bônus:",
@@ -259,7 +264,7 @@ export const ptBRB = {
       },
       {
         title: "Baseada em atividade real em mainnet",
-        text: "Sua pontuação lê o histórico de transações da sua carteira em Ethereum, Polygon, Base, Arbitrum e Optimism a partir de endpoints públicos de blockchain. Cada rede tem um limite de pontos com retornos decrescentes — Ethereum pesa mais, atividade em testnet vale apenas alguns pontos — e a atividade em várias redes rende um bônus. Farmar uma rede barata satura bem abaixo do selo; uma carteira com histórico real o alcança.",
+        text: "Sua pontuação lê o histórico de transações da sua carteira em cinco redes EVM — Ethereum, Polygon, Base, Arbitrum e Optimism — a partir de endpoints públicos de blockchain. Cada rede tem um limite de pontos com retornos decrescentes — Ethereum pesa mais, atividade em testnet vale apenas alguns pontos — e a atividade em várias redes rende um bônus. Farmar uma rede barata satura bem abaixo do selo; uma carteira com histórico real o alcança.",
       },
       {
         title: "Um limite claro, mostrado por completo",
@@ -287,7 +292,7 @@ export const ptBRB = {
     privacyQuestionsB: " ou leia a ",
     privacyQuestionsC: ".",
     passIdNote:
-      "O id do seu passe (spiral_…) é um identificador público: ele aparece na resposta da API pública do seu passe público. Não é um segredo, e não revela nada sobre a sua carteira — mas compartilhe o seu @handle ou código curto ao divulgar o seu passe.",
+      "O id do seu passe (spiral_ + 32 caracteres hexadecimais) é um identificador público estável: a API sempre o retorna para um passe público, e qualquer pessoa pode consultar seu passe por ele, por @handle ou pelo código curto. Ele é público por design, não um segredo, e não revela nada sobre a sua carteira — mas compartilhe o seu @handle ou código curto ao divulgar o seu passe. Ele pode ser descontinuado em uma versão futura da API, com aviso prévio; não há plano de removê-lo.",
     platformsEyebrow: "Para plataformas",
     platformsTitle: "O que seus usuários abrem mão: nada",
     platformsTextA:
@@ -315,11 +320,15 @@ export const ptBRB = {
       },
       {
         title: "Criptografado em repouso",
-        text: "Campos sensíveis, como nonces de login, são criptografados em nosso banco de dados com criptografia de envelope AES-256-GCM — uma chave de dados nova por valor, protegida por uma chave mestra fora do banco. O tráfego é TLS com HSTS, a mesma base que as grandes plataformas usam.",
+        text: "Campos sensíveis — nonces de login e todos os IDs do Discord e de redes sociais — são criptografados em nosso banco de dados com criptografia envelope AES-256-GCM: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados. IDs do Discord e de redes sociais ainda são buscados apenas pelo hash SHA-256, nunca pelo ID original. O tráfego usa TLS com HSTS, o mesmo padrão das grandes plataformas.",
       },
       {
         title: "Dados mínimos, mascarados por padrão",
         text: "Um Spiral Pass público mostra apenas seu selo, pontuação, carteira mascarada e data de entrada. A visibilidade é opcional e reversível no painel a qualquer momento.",
+      },
+      {
+        title: "IDs do Discord: com hash e criptografia",
+        text: "IDs do Discord e de redes sociais nunca são armazenados em texto puro em nosso banco de dados. Cada ID de servidor, usuário e cargo do Discord — e cada ID de provedor social — é armazenado apenas como um hash SHA-256 para buscas, com o próprio ID criptografado com AES-256-GCM. Um vazamento do banco de dados não expõe sua conta do Discord nem a ligação entre ela e sua carteira. O ID original só é descriptografado em memória, e só quando o bot precisa dele — para conceder um cargo ou verificar a participação em um servidor. Concluído em 28 de dezembro de 2026; verificado nas 15 colunas de ID, sem nenhum ID em texto puro restante. O hash, sozinho, é determinístico — é a criptografia, não o hash, que mantém os IDs ilegíveis.",
       },
     ],
     ctaEyebrow: "Fale conosco",

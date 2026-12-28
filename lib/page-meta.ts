@@ -24,6 +24,7 @@
  * components, so that is fine.
  */
 import type { Metadata } from "next";
+import type { Locale } from "./i18n";
 import { SITE_URL } from "./pass";
 
 export const OG_IMAGE_URL = `${SITE_URL}/og.png?v=2`;
@@ -42,9 +43,33 @@ export const STANDARD_OG_IMAGE: OgImage = {
   alt: "Spiral ID logo — Prove You're Human",
 };
 
+/** Default OG image per locale (F5, 2026-12-28): the PT/ES cards
+ *  carry the translated headline, so shares in those locales no
+ *  longer show an English card. EN keeps /og.png. */
+export const OG_IMAGE_URLS: Record<Locale, string> = {
+  en: OG_IMAGE_URL,
+  "pt-BR": `${SITE_URL}/og-pt-BR.png?v=2`,
+  es: `${SITE_URL}/og-es.png?v=2`,
+};
+
+export function ogImageForLocale(locale: Locale = "en"): OgImage {
+  const alt =
+    locale === "pt-BR"
+      ? "Logotipo da Spiral ID — Prove que você é humano"
+      : locale === "es"
+        ? "Logotipo de Spiral ID — Demuestra que eres humano"
+        : STANDARD_OG_IMAGE.alt;
+  return { url: OG_IMAGE_URLS[locale], width: 1200, height: 630, alt };
+}
+
 export interface PageMetaOptions {
   title: string;
   description: string;
+  /** Locale of the page version being rendered; picks the default
+   *  OG image (EN /og.png, PT /og-pt-BR.png, ES /og-es.png).
+   *  Defaults to "en" — pass the resolved locale wherever the
+   *  page already has it. */
+  locale?: Locale;
   /** Path ("/verify") or full URL; sets alternates.canonical + openGraph.url. */
   canonical?: string;
   /** openGraph.url only, without a canonical tag (root layout). */
@@ -90,7 +115,7 @@ export function pageMeta(opts: PageMetaOptions): Metadata {
   if (opts.robots) meta.robots = opts.robots;
 
   if (opts.openGraph !== false) {
-    const image = opts.image === undefined ? STANDARD_OG_IMAGE : opts.image;
+    const image = opts.image === undefined ? ogImageForLocale(opts.locale ?? "en") : opts.image;
     const siteName = opts.siteName === undefined ? "Spiral ID" : opts.siteName;
     const type = opts.type === undefined ? "website" : opts.type;
     meta.openGraph = {
@@ -104,7 +129,7 @@ export function pageMeta(opts: PageMetaOptions): Metadata {
   }
 
   if (opts.twitter !== false) {
-    const twitterImage = opts.twitterImage === undefined ? OG_IMAGE_URL : opts.twitterImage;
+    const twitterImage = opts.twitterImage === undefined ? ogImageForLocale(opts.locale ?? "en").url : opts.twitterImage;
     meta.twitter = {
       card: "summary_large_image",
       title: twitterTitle,

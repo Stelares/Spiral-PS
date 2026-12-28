@@ -10,11 +10,13 @@ import PricingGrid from "./pricing-grid";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.pricing.metaTitle,
     description: dict.pricing.metaDescription,
-    canonical: "/pricing",
-    ogUrl: `${SITE_URL}/pricing`,
+    locale,
+    canonical: localizePath("/pricing", locale),
+    ogUrl: `${SITE_URL}${localizePath("/pricing", locale)}`,
     ogTitle: dict.pricing.metaOgTitle,
     twitterDescription: dict.pricing.metaTwitterDescription,
     languages: hreflangAlternates("/pricing"),

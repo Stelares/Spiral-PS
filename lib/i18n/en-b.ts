@@ -38,6 +38,8 @@ export const enB = {
     introTitle: "Introduction",
     introText:
       "In the age of AI, your product needs to know a real person is on the other side. Spiral ID gives you that signal: a humanity score computed on our server from on-chain activity, and the Spiral Pass seal your users can share anywhere. The public score is an activity signal computed on our server — not a zero-knowledge proof by itself, and we say so plainly. Zero-knowledge proofs are part of the Spiral ID design; where they apply, we document it here.",
+    legacyNote:
+      "Legacy note: the old Spiral ID SDK (spiral-id-sdk) and the $SPID token are deprecated and no longer exist. There is no token, no token burns, and verification is free for humans — paid plans are in USD via Stripe. Use the API reference on this page for current integrations.",
     introCards: [
       { title: "One API call", text: "Check a Spiral Pass or a wallet over plain HTTP. No SDK install needed." },
       { title: "Nothing sensitive", text: "No documents or biometrics to collect, store, or leak. Ever." },
@@ -76,17 +78,20 @@ export const enB = {
     basicNoteC: " — Community Verified is its own, weaker seal.",
     passIdNote:
       " is the pass's long identifier (spiral_ + 32 hex characters). It is a stable public identifier: the API always returns it for a public pass, and you can look a pass up by it, by @handle, or by short code. It is public by design, not a secret — but for links, prefer the @handle or short code. It may be deprecated in a future API version, with notice; there is no plan to remove it.",
+    discordPrivacyTitle: "How Discord IDs are stored",
+    discordPrivacyText:
+      "Discord guild, user and role IDs — and social provider IDs — are never stored in plain text. Lookups run against a SHA-256 hash of the ID (scope spiral-db:discord:<scope>:<id>), and the ID column itself holds AES-256-GCM ciphertext (envelope encryption: a fresh data key per value, wrapped by a master key held outside the database). The raw ID is decrypted in memory only when the bot must send it to Discord — to grant or remove a role, or to check membership — and to derive account age from the Discord snowflake. The migration completed on 28 December 2026 and was verified across all 15 ID columns with zero plaintext IDs remaining. Honest limits: the lookup hash is deterministic and Discord IDs are enumerable, so the hash alone does not make an ID unrecoverable to an attacker holding a database copy — the encryption is the protection. Wallet addresses remain stored in plain text (they are public on-chain data); that is a separate, documented decision, not part of this migration.",
     scoreTitle: "How the Score Works",
     scoreText:
       "The humanity score (0–100 points) is computed on our server from a wallet's real on-chain activity, read from public blockchain endpoints — no documents, no biometrics, and the client never supplies a score.",
     scoreItems: [
       {
         label: "Networks:",
-        text: " Ethereum, Polygon, Base, Arbitrum and Optimism count as mainnet signals; Polygon Amoy testnet activity is worth only a few points.",
+        text: " Ethereum, Polygon, Base, Arbitrum and Optimism count as EVM mainnet signals; Polygon Amoy testnet activity is worth only a few points.",
       },
       {
         label: "Per-network caps with diminishing returns:",
-        text: " Ethereum up to 55 points, Polygon and Base up to 22 each, Arbitrum and Optimism up to 18 each, Amoy up to 5. Each additional transaction is worth less than the one before, so farming one cheap network saturates far below the seal.",
+        text: " On EVM networks: Ethereum up to 55 points, Polygon and Base up to 22 each, Arbitrum and Optimism up to 18 each, Amoy up to 5. Each additional transaction is worth less than the one before, so farming one cheap network saturates far below the seal.",
       },
       {
         label: "Bonuses:",
@@ -259,7 +264,7 @@ export const enB = {
       },
       {
         title: "Based on real mainnet activity",
-        text: "Your score reads your wallet's transaction history on Ethereum, Polygon, Base, Arbitrum and Optimism from public blockchain endpoints. Each network has a point cap with diminishing returns — Ethereum weighs most, testnet activity only a few points — and activity across several networks earns a bonus. Farming one cheap network saturates far below the seal; a wallet with real history reaches it.",
+        text: "Your score reads your wallet's transaction history on five EVM networks — Ethereum, Polygon, Base, Arbitrum and Optimism — from public blockchain endpoints. Each network has a point cap with diminishing returns — Ethereum weighs most, testnet activity only a few points — and activity across several networks earns a bonus. Farming one cheap network saturates far below the seal; a wallet with real history reaches it.",
       },
       {
         title: "A clear threshold, shown in full",
@@ -287,7 +292,7 @@ export const enB = {
     privacyQuestionsB: " or read the ",
     privacyQuestionsC: ".",
     passIdNote:
-      "Your pass id (spiral_…) is a public identifier: it appears in the public API response for your public pass. It is not a secret, and it reveals nothing about your wallet — but share your @handle or short code instead when you link your pass anywhere.",
+      "Your pass id (spiral_ + 32 hex characters) is a stable public identifier: the API always returns it for a public pass, and anyone can look your pass up by it, by @handle, or by short code. It is public by design, not a secret, and it reveals nothing about your wallet — but share your @handle or short code instead when you link your pass anywhere. It may be deprecated in a future API version, with notice; there is no plan to remove it.",
     platformsEyebrow: "For Platforms",
     platformsTitle: "What your users give up: nothing",
     platformsTextA:
@@ -315,11 +320,15 @@ export const enB = {
       },
       {
         title: "Encrypted at rest",
-        text: "Sensitive fields such as sign-in nonces are encrypted in our database with AES-256-GCM envelope encryption — a fresh data key per value, wrapped by a master key held outside the database. Traffic is TLS with HSTS, the same baseline the big platforms use.",
+        text: "Sensitive fields — sign-in nonces and all Discord and social IDs — are encrypted in our database with AES-256-GCM envelope encryption: a fresh data key per value, wrapped by a master key held outside the database. Discord and social IDs are additionally looked up only by their SHA-256 hash, never by the raw ID. Traffic is TLS with HSTS, the same baseline the big platforms use.",
       },
       {
         title: "Minimal data, masked by default",
         text: "A public Spiral Pass shows only your seal, score, masked wallet, and member-since date. Visibility is opt-in and reversible from your dashboard at any time.",
+      },
+      {
+        title: "Discord IDs: hashed and encrypted",
+        text: "Discord and social IDs are never stored in plain text in our database. Every Discord guild, user and role ID — and every social provider ID — is stored only as a SHA-256 hash for lookups, with the ID itself encrypted with AES-256-GCM. A database leak exposes neither your Discord account nor the link between your Discord account and your wallet. The raw ID is decrypted only in memory, only when the bot needs it — to grant a role or check a server membership. Completed 28 December 2026; verified across all 15 ID columns, with zero plaintext IDs remaining. The hash alone is deterministic, so the encryption — not the hash — is what keeps the IDs unreadable.",
       },
     ],
     ctaEyebrow: "Talk to Us",

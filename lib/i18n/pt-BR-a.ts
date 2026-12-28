@@ -442,7 +442,7 @@ export const ptBRA = {
         period: "/ mês",
         tagline: "Para jogos, marketplaces e votações que precisam de prova em escala de API.",
         features: [
-          "Chave de API — 600 requisições / minuto",
+          "Chave de API — 600 requisições / minuto (emitida manualmente)",
           "Credenciais assinadas de divulgação seletiva",
           "Verificações de Verified Human sem ver carteiras",
           "Suporte prioritário",

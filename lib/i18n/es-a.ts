@@ -442,7 +442,7 @@ export const esA = {
         period: "/ mes",
         tagline: "Para juegos, marketplaces y votaciones que necesitan prueba a escala de API.",
         features: [
-          "Clave de API — 600 solicitudes / minuto",
+          "Clave de API — 600 solicitudes / minuto (se emite a mano)",
           "Credenciales firmadas de divulgación selectiva",
           "Comprobaciones de Verified Human sin ver billeteras",
           "Soporte prioritario",

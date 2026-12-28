@@ -110,7 +110,15 @@ power; the phase-2 zkey is specific to `spiral-human.circom`.
 
 ```sh
 snarkjs zkey export verificationkey spiral-human_000N.zkey lib/zk-vkey.json
-sha256sum spiral-human_000N.zkey lib/zk-vkey.json
+sha256sum spiral-human_000N.zkey
+# Vkey equality is parsed-JSON equality, NEVER byte SHA: snarkjs
+# writes the vkey with its own whitespace and key order, so the byte
+# SHA of lib/zk-vkey.json changes on every export even when the vkey
+# is identical (the live vkey and the repo vkey are parsed-JSON
+# equal with different byte SHAs — verified 2026-12-28). The .zkey
+# above is binary, so its SHA-256 is a real fingerprint; the vkey
+# is JSON, so compare the parsed objects:
+node -e "const fs=require('fs');const a=JSON.parse(fs.readFileSync('./lib/zk-vkey.json','utf8'));const b=JSON.parse(fs.readFileSync('./vkey-to-check.json','utf8'));const eq=JSON.stringify(a)===JSON.stringify(b);console.log(eq?'VKEY MATCH (parsed JSON)':'VKEY MISMATCH');process.exit(eq?0:1)"
 # Optional, for the archive:
 snarkjs zkey export bellman spiral-human_000N.zkey circuits/archive/ceremony-v2/spiral-human_000N.bellman
 ```
@@ -220,7 +228,9 @@ shipped zkey, verifies with the shipped vkey) and
 from the shipped zkey matches `lib/zk-vkey.json`). If the vkey in
 the transcript matches the vkey served at
 `/.well-known/zk-vkey.json`, the served setup is the ceremony's
-setup.
+setup. "Matches" means parsed-JSON equality (same keys and values),
+never byte equality: the served file and the repo file may carry
+different whitespace and therefore different byte SHAs — see §3.4.
 
 ## 6. File transfer between contributors
 
@@ -255,8 +265,9 @@ setup.
 4. Run `bun scripts/test-zk.ts` (15 checks) and
    `bun scripts/zk-check-artifacts.ts` locally, then verify in
    production: fetch `/.well-known/zk-vkey.json` and confirm it
-   equals the ceremony vkey; prove once in the browser and verify
-   the proof offline with snarkjs.
+   equals the ceremony vkey (parsed-JSON equality, not byte SHA —
+   see §3.4); prove once in the browser and verify the proof
+   offline with snarkjs.
 5. Update `ZK-DESIGN.md` §5 (setup record), `circuits/README.md`
    §1 (artifact table + sizes), and the `/trust` + `/docs` wording:
    the setup stops being "single-operator local ceremony" and

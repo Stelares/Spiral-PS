@@ -7,17 +7,21 @@ import { runHealthCheck } from "@/lib/health-check";
 import { getHealthHistory, type HealthHistory } from "@/lib/health-samples";
 import { DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, type Dictionary } from "@/lib/i18n";
+import { hreflangAlternates, localizedCanonicalUrl, type Dictionary } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
+  // Canonical is the subdomain root in its own locale; the hreflang
+  // set lives on the subdomain too (F2).
   return pageMeta({
     title: dict.status.metaTitle,
     description: dict.status.metaDescription,
-    canonical: `${STATUS_URL}/`,
-    ogUrl: `${STATUS_URL}/`,
-    languages: hreflangAlternates("/status"),
+    locale,
+    canonical: localizedCanonicalUrl("/", locale, STATUS_URL),
+    ogUrl: localizedCanonicalUrl("/", locale, STATUS_URL),
+    languages: hreflangAlternates("/", STATUS_URL),
   });
 }
 

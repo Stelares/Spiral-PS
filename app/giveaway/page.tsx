@@ -13,12 +13,14 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   const d = dict.giveaway;
   return pageMeta({
     title: d.metaTitle,
     description: d.metaDescription,
-    canonical: "/giveaway",
-    ogUrl: `${SITE_URL}/giveaway`,
+    locale,
+    canonical: localizePath("/giveaway", locale),
+    ogUrl: `${SITE_URL}${localizePath("/giveaway", locale)}`,
     ogTitle: d.metaOgTitle,
     twitterDescription: d.metaTwitterDescription,
     languages: hreflangAlternates("/giveaway"),

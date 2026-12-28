@@ -65,7 +65,11 @@ def collect():
         # ZK setup intermediates (Powers of Tau, intermediate zkeys,
         # witness generator) stay local; only the shipped proving
         # artifacts in public/zk/ and lib/zk-vkey.json are deployed.
-        if len(rel.parts) >= 2 and rel.parts[0] == "circuits" and rel.parts[1] == "build":
+        # The ceremony archive (circuits/archive/) is a rollback
+        # record for the repo, not a runtime asset: its binaries
+        # (ptau, zkey, wasm) are megabytes each and would fail the
+        # 120 KB upload-arg guard below, so it stays local too.
+        if len(rel.parts) >= 2 and rel.parts[0] == "circuits" and rel.parts[1] in ("build", "archive"):
             continue
         files.append((rel, path))
     return files

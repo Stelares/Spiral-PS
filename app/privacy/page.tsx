@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
 import LegalSections from "@/components/LegalSections";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates } from "@/lib/i18n";
+import { hreflangAlternates, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.privacy.metaTitle,
     description: dict.privacy.metaDescription,
-    canonical: "/privacy",
-    ogUrl: `${SITE_URL}/privacy`,
+    locale,
+    canonical: localizePath("/privacy", locale),
+    ogUrl: `${SITE_URL}${localizePath("/privacy", locale)}`,
     languages: hreflangAlternates("/privacy"),
   });
 }

@@ -3,17 +3,18 @@ import Link from "next/link";
 import ExplorerLookup from "./ExplorerLookup";
 import { getExplorerStats } from "@/lib/explorer";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localeTag } from "@/lib/i18n";
+import { hreflangAlternates, localeTag, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.explorer.metaTitle,
     description: dict.explorer.metaDescription,
-    canonical: "/explorer",
-    ogUrl: `${SITE_URL}/explorer`,
+    canonical: localizePath("/explorer", locale),
+    ogUrl: `${SITE_URL}${localizePath("/explorer", locale)}`,
     ogDescription: dict.explorer.metaOgDescription,
     image: null,
     siteName: null,

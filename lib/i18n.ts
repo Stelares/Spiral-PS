@@ -17,6 +17,11 @@
  * Locales: "en" (default), "pt-BR", "es". The dictionary type is
  * typeof en — a missing pt/es key is a typecheck error, and
  * scripts/test-i18n-coverage.ts fails the build gate on it too.
+ *
+ * Canonicals are locale-aware (2026-12-28): each language version
+ * canonicalizes to itself, with x-default pointing at the English
+ * version. Before that, every localized page canonicalized to EN
+ * and Google treated PT/ES as duplicates.
  */
 import type { Dictionary } from "./i18n/en";
 
@@ -76,13 +81,27 @@ export function localizePath(path: string, locale: Locale): string {
   return `/${locale}${stripped === "/" ? "" : stripped}`;
 }
 
-/** hreflang alternates for a canonical (unprefixed) path. */
-export function hreflangAlternates(canonicalPath: string): Record<string, string> {
-  const base = "https://www.spiralid.com";
+/** hreflang alternates for a path, on a base host (default www).
+ *  The canonical is the version in its own locale: en is the
+ *  unprefixed URL on the base, pt-BR/es are prefixed, x-default
+ *  points at en. For subdomain surfaces (docs/support/status) pass
+ *  the subdomain URL as base and "/" as the path — the alternates
+ *  then live on the subdomain and self-reference, instead of
+ *  pointing at www URLs that canonicalize away to the subdomain. */
+export function hreflangAlternates(canonicalPath: string, base = "https://www.spiralid.com"): Record<string, string> {
   return {
     en: `${base}${canonicalPath}`,
     "pt-BR": `${base}/pt-BR${canonicalPath === "/" ? "" : canonicalPath}`,
     es: `${base}/es${canonicalPath === "/" ? "" : canonicalPath}`,
     "x-default": `${base}${canonicalPath}`,
   };
+}
+
+/** Localized canonical URL for a same-site path on a base host
+ *  (default www): en keeps the path as-is, pt-BR/es get the
+ *  prefix. For a subdomain surface pass its URL as base and "/"
+ *  as the path. */
+export function localizedCanonicalUrl(path: string, locale: Locale, base = "https://www.spiralid.com"): string {
+  if (locale === DEFAULT_LOCALE) return `${base}${path}`;
+  return `${base}/${locale}${path === "/" ? "" : path}`;
 }

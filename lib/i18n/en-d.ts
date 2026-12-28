@@ -91,7 +91,7 @@ export const enD = {
     ways: [
       {
         title: "With a wallet — Verified Human",
-        text: "Score 0–100 from on-chain history across 5 mainnets: account age, transactions, networks, time. 50 or more, a fresh human check and a wallet active 90+ days earn the Verified Human seal. The full-strength check — use it for any giveaway value.",
+        text: "Score 0–100 from on-chain history across 5 EVM mainnets: account age, transactions, networks, time. 50 or more, a fresh human check and a wallet active 90+ days earn the Verified Human seal. The full-strength check — use it for any giveaway value.",
       },
       {
         title: "Without a wallet — Community Verified",
@@ -370,7 +370,7 @@ export const enD = {
           },
           {
             lead: "Humanity score:",
-            text: "a 0–100 score and seal state computed on our server from your wallet's public on-chain activity (transaction counts and native-balance presence) across networks such as Ethereum, Polygon, Base, Arbitrum and Optimism, plus limited testnet activity.",
+            text: "a 0–100 score and seal state computed on our server from your wallet's public on-chain activity (transaction counts and native-balance presence) across EVM networks such as Ethereum, Polygon, Base, Arbitrum and Optimism, plus limited testnet activity.",
           },
           {
             lead: "Spiral Pass settings:",

@@ -5,11 +5,13 @@ Discord guild/user/role ids in plaintext and `v2_social_passes`
 stored `provider_user_id` in plaintext — a database leak exposes
 the wallet ↔ Discord ↔ handle graph.
 
-Status: **implemented locally, NOT deployed, production data NOT
-migrated.** Code + backfill script + tests are in this repo; the
-production cutover is the runbook below and needs Dev's go-ahead
-for the deploy + migration run (it writes to the production
-database, so it is deliberately a manual, verified sequence).
+Status: **deployed and migrated — cutover completed 2026-12-28 ~00:01.**
+The production cutover ran the runbook below (hash-only → verify →
+encrypt → final verify PASSED: all 15 ID columns ok, 0 plaintext,
+0 without hash, 0 duplicates, 0 bad hash, 0 bad format). The runbook
+is kept as the record of the procedure; the remaining step is the
+live dual-read confirmation in the real guild (Discord `/verify`,
+social `/verify`, Stripe claim, `/unlink`).
 
 ## Decision
 

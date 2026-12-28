@@ -12,12 +12,14 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   const d = dict.discordPage;
   return pageMeta({
     title: d.metaTitle,
     description: d.metaDescription,
-    canonical: "/discord",
-    ogUrl: `${SITE_URL}/discord`,
+    locale,
+    canonical: localizePath("/discord", locale),
+    ogUrl: `${SITE_URL}${localizePath("/discord", locale)}`,
     ogTitle: d.metaOgTitle,
     twitterDescription: d.metaTwitterDescription,
     languages: hreflangAlternates("/discord"),

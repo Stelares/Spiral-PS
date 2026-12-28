@@ -30,7 +30,7 @@ export const enC = {
       },
       {
         title: "03 — Get your score and seal",
-        text: "Our server reads your wallet's history on Ethereum, Polygon, Base, Arbitrum and Optimism. Score 50 or above, a fresh human check and a wallet active 90+ days earn the Verified Human seal — testnet activity is worth only a few points, so farming one cheap network never reaches it.",
+        text: "Our server reads your wallet's history on Ethereum, Polygon, Base, Arbitrum and Optimism (EVM networks). Score 50 or above, a fresh human check and a wallet active 90+ days earn the Verified Human seal — testnet activity is worth only a few points, so farming one cheap network never reaches it.",
       },
     ],
     dashboardTitle: "Your dashboard",

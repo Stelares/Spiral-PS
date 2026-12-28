@@ -399,6 +399,37 @@ export interface GuildMemberProfile {
 }
 
 /**
+ * Bot liveness probe for GET /api/discord/status (audit 2026-12-28
+ * §9): GET /users/@me with the bot token, with latency. Returns
+ * null when the bot is not configured or Discord does not answer.
+ * The bot username is public (the bot's own identity) — the token
+ * never leaves this function.
+ */
+export interface DiscordBotProfile {
+  id: string;
+  username: string;
+  latencyMs: number;
+}
+
+export async function getDiscordBotProfile(): Promise<DiscordBotProfile | null> {
+  const { botToken } = discordConfig();
+  if (!botToken) return null;
+  const started = Date.now();
+  try {
+    const res = await fetch(`${DISCORD_API}/users/@me`, {
+      headers: { Authorization: `Bot ${botToken}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { id?: unknown; username?: unknown };
+    if (typeof body.id !== "string" || typeof body.username !== "string") return null;
+    return { id: body.id, username: body.username, latencyMs: Date.now() - started };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Guild member profile from the Discord REST API (bot token):
  * join date, role count and boosting, plus the guild role list so
  * counted roles can exclude managed roles and the Verified Human

@@ -364,6 +364,42 @@ export async function listDeadLetteredDb(db: WebhookQueueDbLike): Promise<Webhoo
 }
 
 /**
+ * Queue depth by status, for the health probe (audit 2026-12-28
+ * §9): pending / dead-lettered / delivered counts from
+ * `v2_webhook_deliveries`. A null count means the table could not
+ * be read (no database, or the schema is not ensured yet) — the
+ * caller treats that as unknown, never as an alarm. Never throws.
+ */
+export interface WebhookQueueCounts {
+  pending: number | null;
+  deadLettered: number | null;
+  delivered: number | null;
+}
+
+export async function getWebhookQueueCounts(db: WebhookQueueDbLike | null): Promise<WebhookQueueCounts> {
+  const unknown: WebhookQueueCounts = { pending: null, deadLettered: null, delivered: null };
+  if (!db) return unknown;
+  try {
+    const { rows } = await db.query<{ status: string; count: string }>(
+      `SELECT status, count(*)::text AS count
+       FROM v2_webhook_deliveries
+       WHERE status IN ('pending', 'dead-lettered', 'delivered')
+       GROUP BY status`,
+    );
+    const counts: WebhookQueueCounts = { pending: 0, deadLettered: 0, delivered: 0 };
+    for (const row of rows) {
+      const n = Number(row.count) || 0;
+      if (row.status === "pending") counts.pending = n;
+      else if (row.status === "dead-lettered") counts.deadLettered = n;
+      else if (row.status === "delivered") counts.delivered = n;
+    }
+    return counts;
+  } catch {
+    return unknown;
+  }
+}
+
+/**
  * Emission with the persistent queue attached. Calls
  * emitWebhookEvent first (same fail-open logging, same return), then
  * — only when delivery is enabled AND a db handle is present —

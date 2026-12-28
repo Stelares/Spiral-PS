@@ -30,7 +30,7 @@ export const esC = {
       },
       {
         title: "03 — Obtén tu puntuación y tu sello",
-        text: "Nuestro servidor lee el historial de tu billetera en Ethereum, Polygon, Base, Arbitrum y Optimism. 50 o más puntos, una verificación humana reciente y una billetera activa desde hace más de 90 días otorgan el sello Verified Human: la actividad en testnet vale solo unos puntos, así que farmear una red barata nunca lo alcanza.",
+        text: "Nuestro servidor lee el historial de tu billetera en Ethereum, Polygon, Base, Arbitrum y Optimism (redes EVM). 50 o más puntos, una verificación humana reciente y una billetera activa desde hace más de 90 días otorgan el sello Verified Human: la actividad en testnet vale solo unos puntos, así que farmear una red barata nunca lo alcanza.",
       },
     ],
     dashboardTitle: "Tu panel",

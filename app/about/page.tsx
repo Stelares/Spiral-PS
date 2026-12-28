@@ -8,11 +8,13 @@ import { DOCS_URL } from "@/lib/subdomains";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.about.metaTitle,
     description: dict.about.metaDescription,
-    canonical: "/about",
-    ogUrl: `${SITE_URL}/about`,
+    locale,
+    canonical: localizePath("/about", locale),
+    ogUrl: `${SITE_URL}${localizePath("/about", locale)}`,
     languages: hreflangAlternates("/about"),
   });
 }

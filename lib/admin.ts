@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ensureSchema, getDb } from "./db";
 import { getSession, type SessionData } from "./session";
@@ -101,4 +102,94 @@ export async function getUsageCounts(): Promise<UsageCounts | null> {
     }
   }
   return counts;
+}
+
+export interface AdminAuditRow {
+  id: number;
+  createdAt: string;
+  identityId: string;
+  action: string;
+  target: string;
+  before: unknown;
+  after: unknown;
+}
+
+/**
+ * Append one admin action to the audit log (audit 2026-12-28 §9).
+ * Best-effort and never throws: a logging failure must never block
+ * the admin action it records. The IP is stored only as a truncated
+ * SHA-256 with a fixed scope — enough to correlate entries, never
+ * a raw IP in the table. before/after carry the changed values
+ * only (plan + endsAt, key name/prefix) — never a full key.
+ */
+export async function logAdminAction(input: {
+  identityId: string;
+  action: string;
+  target: string;
+  before?: unknown;
+  after?: unknown;
+  request?: Request;
+}): Promise<void> {
+  try {
+    const db = getDb();
+    if (!db) return;
+    await ensureSchema(db);
+    // Same IP rule as lib/http.ts clientKey: prefer the
+    // platform-set x-real-ip; the first x-forwarded-for entry is
+    // client-controllable, the last one is appended by the proxy.
+    const forwarded = input.request?.headers
+      .get("x-forwarded-for")
+      ?.split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const ip = input.request?.headers.get("x-real-ip")?.trim() || forwarded?.[forwarded.length - 1] || "unknown";
+    const ipHash = createHash("sha256").update(`spiral-admin-audit:${ip}`).digest("hex").slice(0, 16);
+    await db.query(
+      `INSERT INTO v2_admin_audit (identity_id, action, target, before_json, after_json, ip_hash)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        input.identityId,
+        input.action,
+        input.target,
+        input.before === undefined ? null : JSON.stringify(input.before),
+        input.after === undefined ? null : JSON.stringify(input.after),
+        ipHash,
+      ],
+    );
+  } catch {
+    // Audit logging is best-effort — see the doc comment above.
+  }
+}
+
+/** Newest admin audit entries, for the /admin panel only. Never throws. */
+export async function listAdminAudit(limit = 50): Promise<AdminAuditRow[] | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query<{
+      id: string;
+      created_at: Date | string;
+      identity_id: string;
+      action: string;
+      target: string;
+      before_json: unknown;
+      after_json: unknown;
+    }>(
+      `SELECT id, created_at, identity_id, action, target, before_json, after_json
+       FROM v2_admin_audit ORDER BY created_at DESC, id DESC LIMIT $1`,
+      [Math.max(1, Math.min(200, limit))],
+    );
+    return rows.map((row) => ({
+      id: Number(row.id),
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      identityId: row.identity_id,
+      action: row.action,
+      target: row.target,
+      before: row.before_json ?? null,
+      after: row.after_json ?? null,
+    }));
+  } catch {
+    return null;
+  }
 }

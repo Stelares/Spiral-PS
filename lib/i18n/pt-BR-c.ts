@@ -30,7 +30,7 @@ export const ptBRC = {
       },
       {
         title: "03 — Receba sua pontuação e selo",
-        text: "Nosso servidor lê o histórico da sua carteira em Ethereum, Polygon, Base, Arbitrum e Optimism. 50 ou mais pontos, um human check recente e uma carteira ativa há mais de 90 dias garantem o selo Verified Human — a atividade em testnet vale apenas alguns pontos, então farmar uma rede barata nunca alcança o selo.",
+        text: "Nosso servidor lê o histórico da sua carteira em Ethereum, Polygon, Base, Arbitrum e Optimism (redes EVM). 50 ou mais pontos, um human check recente e uma carteira ativa há mais de 90 dias garantem o selo Verified Human — a atividade em testnet vale apenas alguns pontos, então farmar uma rede barata nunca alcança o selo.",
       },
     ],
     dashboardTitle: "Seu painel",

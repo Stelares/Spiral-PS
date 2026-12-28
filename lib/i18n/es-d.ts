@@ -91,7 +91,7 @@ export const esD = {
     ways: [
       {
         title: "Con cartera — Humano Verificado",
-        text: "Puntuación de 0 a 100 a partir del historial on-chain en 5 mainnets: antigüedad de la cuenta, transacciones, redes, tiempo. 50 o más, una verificación humana reciente y una cartera activa más de 90 días dan el sello de Humano Verificado. La verificación completa: úsala para sorteos de cualquier valor.",
+        text: "Puntuación de 0 a 100 a partir del historial on-chain en 5 mainnets EVM: antigüedad de la cuenta, transacciones, redes, tiempo. 50 o más, una verificación humana reciente y una cartera activa más de 90 días dan el sello de Humano Verificado. La verificación completa: úsala para sorteos de cualquier valor.",
       },
       {
         title: "Sin cartera — Verificado por la Comunidad",
@@ -370,7 +370,7 @@ export const esD = {
           },
           {
             lead: "Puntuación de humanidad:",
-            text: "una puntuación de 0 a 100 y el estado del sello, calculados en nuestro servidor a partir de la actividad on-chain pública de tu cartera (recuentos de transacciones y presencia de saldo nativo) en redes como Ethereum, Polygon, Base, Arbitrum y Optimism, además de actividad limitada en testnet.",
+            text: "una puntuación de 0 a 100 y el estado del sello, calculados en nuestro servidor a partir de la actividad on-chain pública de tu cartera (recuentos de transacciones y presencia de saldo nativo) en redes EVM como Ethereum, Polygon, Base, Arbitrum y Optimism, además de actividad limitada en testnet.",
           },
           {
             lead: "Ajustes de Spiral Pass:",

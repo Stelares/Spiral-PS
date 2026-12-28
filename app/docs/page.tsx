@@ -2,18 +2,23 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import DevTabs from "@/components/DevTabs";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localizePath } from "@/lib/i18n";
+import { hreflangAlternates, localizedCanonicalUrl, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { APP_URL, DOCS_URL } from "@/lib/subdomains";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
+  // Canonical is the subdomain root in its own locale; the hreflang
+  // set lives on the subdomain too (F2) — the www /docs URL
+  // canonicalizes here and must not appear in the alternates.
   return pageMeta({
     title: dict.docs.metaTitle,
     description: dict.docs.metaDescription,
-    canonical: `${DOCS_URL}/`,
-    ogUrl: `${DOCS_URL}/`,
-    languages: hreflangAlternates("/docs"),
+    locale,
+    canonical: localizedCanonicalUrl("/", locale, DOCS_URL),
+    ogUrl: localizedCanonicalUrl("/", locale, DOCS_URL),
+    languages: hreflangAlternates("/", DOCS_URL),
   });
 }
 
@@ -120,6 +125,7 @@ export default async function DocsPage() {
           <section id="introduction">
             <h2>{d.introTitle}</h2>
             <p>{d.introText}</p>
+            <p>{d.legacyNote}</p>
             <div className="grid docs-intro-grid">
               {d.introCards.map((card) => (
                 <section className="card feature-card" key={card.title}>
@@ -324,6 +330,11 @@ curl -X POST https://api.spiralid.com/api/zk/verify \\
             <p>{d.discordTextC}</p>
             <p>{d.discordTextD}</p>
             <p>{d.discordTextE}</p>
+          </section>
+
+          <section id="discord-privacy">
+            <h2>{d.discordPrivacyTitle}</h2>
+            <p>{d.discordPrivacyText}</p>
           </section>
 
           <section id="health">

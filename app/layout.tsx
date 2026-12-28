@@ -5,7 +5,7 @@ import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { NO_DOCS_BIOMETRICS } from "@/lib/copy";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localeTag } from "@/lib/i18n";
+import { hreflangAlternates, localeTag, localizePath } from "@/lib/i18n";
 import { pageMeta } from "@/lib/page-meta";
 import { maskAddress, SITE_URL } from "@/lib/pass";
 import { getSession } from "@/lib/session";
@@ -20,7 +20,8 @@ import "./auth.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   // Per-locale title/description + hreflang (en, pt-BR, es, x-default).
-  // English stays the canonical unprefixed URL.
+  // Canonical is locale-aware (2026-12-28): each language version
+  // canonicalizes to itself; x-default points at the English URL.
   const locale = await getLocale();
   const dict = await getDictionary(locale);
   return {
@@ -29,8 +30,9 @@ export async function generateMetadata(): Promise<Metadata> {
       description: dict.home.metaDescription,
       ogTitle: dict.home.metaTitle,
       ogDescription: `Proof of humanity in the age of AI — ${NO_DOCS_BIOMETRICS}.`,
-      ogUrl: SITE_URL,
-      canonical: "/",
+      ogUrl: locale === "en" ? SITE_URL : `${SITE_URL}/${locale}`,
+      locale,
+      canonical: localizePath("/", locale),
       languages: hreflangAlternates("/"),
     }),
     metadataBase: new URL(SITE_URL),

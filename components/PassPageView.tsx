@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import PassCard from "./PassCard";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { getPass, passAssetPath, passUrl, SITE_URL } from "@/lib/pass";
+import { localizedCanonicalUrl } from "@/lib/i18n";
+import { getPass, passAssetPath, passPath, passUrl, SITE_URL } from "@/lib/pass";
 import { scoreToPct } from "@/lib/score";
 import { getVerificationStateForWalletAddress } from "@/lib/verification";
 import { getSession } from "@/lib/session";
@@ -33,14 +34,23 @@ export async function passMetadata(idOrCode: string): Promise<Metadata> {
   // Localized OG image: a prefixed pass page (/pt-BR/…, /es/…) points
   // crawlers at the same image route under the prefix, so the proxy
   // rewrite carries x-spiral-locale and the image renders in the page
-  // locale. The canonical unprefixed URL keeps the English image.
-  // The canonical link itself never gets a prefix (see alternates).
+  // locale. The canonical is locale-aware too (2026-12-28): the PT/ES
+  // page canonicalizes to its own prefixed URL and keeps its own
+  // image, with hreflang across the three versions.
   const locale = await getLocale();
   const ogImage = `${SITE_URL}${locale === "en" ? "" : `/${locale}`}${passAssetPath(pass)}/opengraph-image?v=2`;
   return {
     title,
     description,
-    alternates: { canonical: passUrl(pass) },
+    alternates: {
+      canonical: localizedCanonicalUrl(passPath(pass), locale),
+      languages: {
+        en: passUrl(pass),
+        "pt-BR": `${SITE_URL}/pt-BR${passPath(pass)}`,
+        es: `${SITE_URL}/es${passPath(pass)}`,
+        "x-default": passUrl(pass),
+      },
+    },
     openGraph: {
       title,
       description,

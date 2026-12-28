@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { adminNotFoundResponse, requireAdmin } from "@/lib/admin";
+import { adminNotFoundResponse, logAdminAction, requireAdmin } from "@/lib/admin";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
 import {
   getGuildPlan,
   isPlanId,
@@ -11,7 +12,10 @@ import {
 export const dynamic = "force-dynamic";
 
 /** Admin: list every stored guild plan. */
-export async function GET() {
+export async function GET(request: Request) {
+  // Rate limit before the 404 gate (audit 2026-12-28 §9).
+  const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
+  if (limited) return limited;
   if (!(await requireAdmin())) return adminNotFoundResponse();
   const plans = await listGuildPlans();
   if (!plans) {
@@ -26,7 +30,10 @@ export async function GET() {
  * Body: { guildId, plan, endsAt? } (endsAt ISO, required for campaign).
  */
 export async function POST(request: Request) {
-  if (!(await requireAdmin())) return adminNotFoundResponse();
+  const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
+  if (limited) return limited;
+  const session = await requireAdmin();
+  if (!session) return adminNotFoundResponse();
   const body: unknown = await request.json().catch(() => null);
   const record = (body ?? {}) as Record<string, unknown>;
   const guildId = typeof record.guildId === "string" ? record.guildId.trim() : "";
@@ -46,9 +53,21 @@ export async function POST(request: Request) {
     }
   }
   try {
+    // The campaign end date is enforced in setGuildPlan itself
+    // ("Campaign plan requires an end date") — the route only
+    // validates the format when one is given.
+    const before = await getGuildPlan(guildId);
     const result = await setGuildPlan(guildId, plan, endsAt);
     // setGuildPlan returns the effective plan; confirm the stored row too.
     const check = await getGuildPlan(guildId);
+    await logAdminAction({
+      identityId: session.identityId ?? "unknown",
+      action: "guild_plan.set",
+      target: guildId,
+      before: { plan: before.plan, endsAt: before.endsAt },
+      after: { plan: result.plan, endsAt: result.endsAt },
+      request,
+    });
     return NextResponse.json({ plan: result, effectivePlan: check.plan });
   } catch (error) {
     const message = (error as Error)?.message ?? "Failed to set plan";

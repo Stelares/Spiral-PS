@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AccountClient from "@/components/AccountClient";
 import { hasRecoveryCodes, listLinkedAccounts } from "@/lib/auth-identity";
-import { getDictionary } from "@/lib/i18n-server";
+import { getDictionary, getLocale } from "@/lib/i18n-server";
+import { localizePath } from "@/lib/i18n";
 import { getProviderStatus } from "@/lib/oidc";
 import { pageMeta } from "@/lib/page-meta";
 import { maskAddress } from "@/lib/pass";
@@ -10,6 +11,7 @@ import { getSession } from "@/lib/session";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return {
     // The root layout template appends " — Spiral ID": a title that
     // already ends with it renders "Account — Spiral ID — Spiral ID"
@@ -17,7 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
     ...pageMeta({
       title: dict.account.metaTitle,
       description: dict.account.metaDescription,
-      canonical: "/auth/account",
+      canonical: localizePath("/auth/account", locale),
       openGraph: false,
       twitter: false,
     }),

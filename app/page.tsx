@@ -18,6 +18,7 @@ import { getSession } from "@/lib/session";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   // Tab title is the H1 claim ("Prove you're human."); the root
   // template appends " — Spiral ID". The full brand title stays on
   // the share card.
@@ -26,9 +27,10 @@ export async function generateMetadata(): Promise<Metadata> {
     description: dict.home.metaDescription,
     ogTitle: dict.home.metaTitle,
     ogDescription: dict.home.metaDescription,
-    canonical: "/",
+    locale,
+    canonical: localizePath("/", locale),
     languages: hreflangAlternates("/"),
-    ogUrl: SITE_URL,
+    ogUrl: locale === "en" ? SITE_URL : `${SITE_URL}/${locale}`,
   });
 }
 

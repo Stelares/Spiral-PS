@@ -65,6 +65,13 @@ export default function Header({
 }) {
   const NAV = NAV_ITEMS(dict);
   const pathname = usePathname();
+  // The dashboard URL carries a locale prefix on the app host
+  // (app.spiralid.com/pt-BR/ rewrites to /dashboard, browser path
+  // stays prefixed) and on www (/pt-BR/dashboard): strip it before
+  // the dashboard check, or the site header never gets the dash
+  // class, the mobile hide rule never fires, and the page shows two
+  // headers (site header + the dashboard's own mobile top bar).
+  const unprefixedPath = pathname.replace(/^\/(pt-BR|es|en)(?=\/|$)/, "") || "/";
   const router = useRouter();
   const [session, setSession] = useState<HeaderSession | null | undefined>(initialSession);
   const [signingOut, setSigningOut] = useState(false);
@@ -74,7 +81,7 @@ export default function Header({
     const host = window.location.hostname.toLowerCase();
     return host === "app.spiralid.com" || (host.startsWith("app.") && host.endsWith(".spiralid.com")) || host === "app.localhost";
   });
-  const onDashboard = pathname === "/dashboard" || (isAppHost && pathname === "/");
+  const onDashboard = unprefixedPath === "/dashboard" || (isAppHost && unprefixedPath === "/");
   const dashHref = isAppHost ? "/" : APP_URL;
 
   useEffect(() => {

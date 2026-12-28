@@ -442,7 +442,7 @@ export const enA = {
         period: "/ month",
         tagline: "For games, marketplaces, and voting that need proof at API scale.",
         features: [
-          "API key — 600 requests / minute",
+          "API key — 600 requests / minute (issued by hand)",
           "Signed selective-disclosure credentials",
           "Verified Human checks without seeing wallets",
           "Priority support",

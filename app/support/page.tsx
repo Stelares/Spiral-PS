@@ -2,19 +2,23 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localizePath } from "@/lib/i18n";
+import { hreflangAlternates, localizedCanonicalUrl, localizePath } from "@/lib/i18n";
 import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { pageMeta } from "@/lib/page-meta";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
+  // Canonical is the subdomain root in its own locale; the hreflang
+  // set lives on the subdomain too (F2).
   return pageMeta({
     title: dict.support.metaTitle,
     description: dict.support.metaDescription,
-    canonical: `${SUPPORT_URL}/`,
-    ogUrl: `${SUPPORT_URL}/`,
+    locale,
+    canonical: localizedCanonicalUrl("/", locale, SUPPORT_URL),
+    ogUrl: localizedCanonicalUrl("/", locale, SUPPORT_URL),
     twitterDescription: dict.support.metaTwitterDescription,
-    languages: hreflangAlternates("/support"),
+    languages: hreflangAlternates("/", SUPPORT_URL),
   });
 }
 

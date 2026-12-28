@@ -91,7 +91,7 @@ export const ptBRD = {
     ways: [
       {
         title: "Com carteira — Humano Verificado",
-        text: "Pontuação de 0 a 100 a partir do histórico on-chain em 5 mainnets: idade da conta, transações, redes, tempo. 50 ou mais, uma verificação humana recente e uma carteira ativa há mais de 90 dias garantem o selo de Humano Verificado. A verificação completa — use para sorteios de qualquer valor.",
+        text: "Pontuação de 0 a 100 a partir do histórico on-chain em 5 mainnets EVM: idade da conta, transações, redes, tempo. 50 ou mais, uma verificação humana recente e uma carteira ativa há mais de 90 dias garantem o selo de Humano Verificado. A verificação completa — use para sorteios de qualquer valor.",
       },
       {
         title: "Sem carteira — Verificado pela Comunidade",
@@ -370,7 +370,7 @@ export const ptBRD = {
           },
           {
             lead: "Pontuação de humanidade:",
-            text: "uma pontuação de 0 a 100 e o estado do selo, calculados no nosso servidor a partir da atividade on-chain pública da sua carteira (contagens de transações e presença de saldo nativo) em redes como Ethereum, Polygon, Base, Arbitrum e Optimism, além de atividade limitada em testnet.",
+            text: "uma pontuação de 0 a 100 e o estado do selo, calculados no nosso servidor a partir da atividade on-chain pública da sua carteira (contagens de transações e presença de saldo nativo) em redes EVM como Ethereum, Polygon, Base, Arbitrum e Optimism, além de atividade limitada em testnet.",
           },
           {
             lead: "Configurações do Spiral Pass:",

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton, PasskeySignupButton } from "@/components/PasskeyButtons";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
-import { hreflangAlternates, localizePath } from "@/lib/i18n";
+import { localizePath } from "@/lib/i18n";
 import { isSafeConnectReturn } from "@/lib/oidc";
 import { pageMeta } from "@/lib/page-meta";
 import { SITE_URL } from "@/lib/pass";
@@ -16,6 +16,7 @@ export async function generateMetadata({ searchParams }: {
 }): Promise<Metadata> {
   const { mode } = await searchParams;
   const dict = await getDictionary();
+  const locale = await getLocale();
   const isCreate = mode === "create";
   return {
     // The root layout template appends " — Spiral ID": a title that
@@ -24,10 +25,11 @@ export async function generateMetadata({ searchParams }: {
     ...pageMeta({
       title: isCreate ? dict.auth.metaCreateTitle : dict.auth.metaSignInTitle,
       description: isCreate ? dict.auth.metaCreateDescription : dict.auth.metaSignInDescription,
-      canonical: "/auth/sign-in",
+      canonical: localizePath("/auth/sign-in", locale),
       openGraph: false,
       twitter: false,
-      languages: hreflangAlternates("/auth/sign-in"),
+      // No hreflang (F7): this page is noindex and lives under the
+      // disallowed /auth/ path — alternates would contradict it.
     }),
     robots: { index: false, follow: false },
   };

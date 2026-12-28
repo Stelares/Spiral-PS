@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { ApiKeyInfo } from "@/lib/api-keys";
-import type { UsageCounts } from "@/lib/admin";
+import type { AdminAuditRow, UsageCounts } from "@/lib/admin";
 import type { GuildPlanRow } from "@/lib/plans";
 
 // Client-safe copy of PLAN_IDS from lib/plans.ts (validated
@@ -39,13 +39,16 @@ export default function AdminClient({
   initialPlans,
   initialKeys,
   usage,
+  initialAudit,
 }: {
   initialPlans: GuildPlanRow[] | null;
   initialKeys: ApiKeyInfo[] | null;
   usage: UsageCounts | null;
+  initialAudit: AdminAuditRow[] | null;
 }) {
   const [plans, setPlans] = useState<GuildPlanRow[] | null>(initialPlans);
   const [keys, setKeys] = useState<ApiKeyInfo[] | null>(initialKeys);
+  const [audit, setAudit] = useState<AdminAuditRow[] | null>(initialAudit);
   const [guildId, setGuildId] = useState("");
   const [plan, setPlan] = useState("community");
   const [endsAt, setEndsAt] = useState("");
@@ -56,6 +59,18 @@ export default function AdminClient({
   const [planMessage, setPlanMessage] = useState<string | null>(null);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function refreshAudit() {
+    try {
+      const response = await fetch("/api/admin/audit");
+      if (!response.ok) return;
+      const body = (await response.json()) as { entries?: AdminAuditRow[] };
+      if (Array.isArray(body.entries)) setAudit(body.entries);
+    } catch {
+      // The audit list is informational; a failed refresh must
+      // never surface as an error on the action just taken.
+    }
+  }
 
   async function submitPlan(event: FormEvent) {
     event.preventDefault();
@@ -87,6 +102,7 @@ export default function AdminClient({
       );
       setGuildId("");
       setEndsAt("");
+      void refreshAudit();
     } catch {
       setPlanMessage("Request failed — check your connection and try again.");
     } finally {
@@ -116,6 +132,7 @@ export default function AdminClient({
       setKeyCopied(false);
       setKeyName("");
       setKeyMessage(null);
+      void refreshAudit();
     } catch {
       setKeyMessage("Request failed — check your connection and try again.");
     } finally {
@@ -143,6 +160,7 @@ export default function AdminClient({
         ),
       );
       setKeyMessage(`Key "${name}" revoked.`);
+      void refreshAudit();
     } catch {
       setKeyMessage("Request failed — check your connection and try again.");
     } finally {
@@ -384,6 +402,50 @@ export default function AdminClient({
             </table>
           </div>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="admin-audit">
+        <h2 id="admin-audit">Audit log</h2>
+        {audit === null ? (
+          <p>Database not configured — audit entries are unavailable.</p>
+        ) : audit.length === 0 ? (
+          <p>No admin actions recorded yet. Issuing or revoking a key and setting a guild plan each write one entry here.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audit.map((row) => (
+                  <tr key={row.id}>
+                    <td>{fmtDate(row.createdAt)}</td>
+                    <td>
+                      <code>{row.action}</code>
+                    </td>
+                    <td>
+                      <code>{row.target}</code>
+                    </td>
+                    <td>
+                      <code>
+                        {row.before !== null && row.before !== undefined
+                          ? `${JSON.stringify(row.before)} → `
+                          : ""}
+                        {JSON.stringify(row.after)}
+                      </code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p>Append-only: entries are never edited or deleted by the code. The request IP is stored only as a truncated hash.</p>
       </section>
     </>
   );

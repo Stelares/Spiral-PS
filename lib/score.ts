@@ -422,17 +422,42 @@ export async function humanityScore(
   return run;
 }
 
-let healthCache: { expires: number; healthy: boolean } | null = null;
+export interface ChainHealth {
+  /** True when this network answered a block-number read. */
+  up: boolean;
+  /** Round-trip ms for the read, null when the read failed. */
+  ms: number | null;
+}
+
+let chainHealthCache: { expires: number; chains: Record<string, ChainHealth> } | null = null;
+
+/**
+ * Per-chain RPC health (audit 2026-12-28 §9): one block-number read
+ * per mainnet, in parallel, with its own latency. The old boolean
+ * hid a 4-of-5 outage — any one network answering read as "up".
+ * Cached 30 s, same as before.
+ */
+export async function rpcHealthByChain(): Promise<Record<string, ChainHealth>> {
+  if (chainHealthCache && chainHealthCache.expires > Date.now()) return chainHealthCache.chains;
+  const mainnets = EVM_NETWORK_CONFIGS.filter((n) => !n.testnet);
+  const entries = await Promise.all(
+    mainnets.map(async (network) => {
+      const started = Date.now();
+      try {
+        await clientFor(network).getBlockNumber();
+        return [network.id, { up: true, ms: Date.now() - started }] as const;
+      } catch {
+        return [network.id, { up: false, ms: null }] as const;
+      }
+    }),
+  );
+  const chains = Object.fromEntries(entries) as Record<string, ChainHealth>;
+  chainHealthCache = { expires: Date.now() + 30_000, chains };
+  return chains;
+}
 
 /** Healthy when at least one score network answers a block-number read. */
 export async function rpcHealthy(): Promise<boolean> {
-  if (healthCache && healthCache.expires > Date.now()) return healthCache.healthy;
-  const checks = EVM_NETWORK_CONFIGS.filter((n) => !n.testnet).map((network) =>
-    clientFor(network)
-      .getBlockNumber()
-      .then(() => true),
-  );
-  const healthy = await Promise.any(checks).catch(() => false);
-  healthCache = { expires: Date.now() + 30_000, healthy };
-  return healthy;
+  const chains = await rpcHealthByChain();
+  return Object.values(chains).some((c) => c.up);
 }

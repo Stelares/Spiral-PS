@@ -10,11 +10,13 @@ import { DOCS_URL } from "@/lib/subdomains";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.trust.metaTitle,
     description: dict.trust.metaDescription,
-    canonical: "/trust",
-    ogUrl: `${SITE_URL}/trust`,
+    locale,
+    canonical: localizePath("/trust", locale),
+    ogUrl: `${SITE_URL}${localizePath("/trust", locale)}`,
     languages: hreflangAlternates("/trust"),
   });
 }

@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
-import { adminNotFoundResponse, requireAdmin } from "@/lib/admin";
+import { adminNotFoundResponse, logAdminAction, requireAdmin } from "@/lib/admin";
 import { createApiKey, listAllApiKeys, revokeApiKeyById } from "@/lib/api-keys";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
 /** Admin: list every issued API key (prefix/label only — never a full key). */
-export async function GET() {
+export async function GET(request: Request) {
+  // Rate limit before the 404 gate (audit 2026-12-28 §9): the gate
+  // costs CPU/DB per attempt, so it must not be bombarded for free.
+  const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
+  if (limited) return limited;
   if (!(await requireAdmin())) return adminNotFoundResponse();
   const keys = await listAllApiKeys();
   if (!keys) {
@@ -23,6 +28,8 @@ export async function GET() {
  * carry one (sign in with a wallet-linked session).
  */
 export async function POST(request: Request) {
+  const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
+  if (limited) return limited;
   const session = await requireAdmin();
   if (!session) return adminNotFoundResponse();
   if (!session.address) {
@@ -48,12 +55,22 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  await logAdminAction({
+    identityId: session.identityId ?? "unknown",
+    action: "api_key.issue",
+    target: created.info.id,
+    after: { name: created.info.name, prefix: created.info.prefix },
+    request,
+  });
   return NextResponse.json({ key: created.key, info: created.info }, { status: 201 });
 }
 
 /** Admin: revoke a key by id. Body: { id }. Revocation is immediate. */
 export async function DELETE(request: Request) {
-  if (!(await requireAdmin())) return adminNotFoundResponse();
+  const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
+  if (limited) return limited;
+  const session = await requireAdmin();
+  if (!session) return adminNotFoundResponse();
   const body: unknown = await request.json().catch(() => null);
   const id = typeof (body as Record<string, unknown> | null)?.id === "string"
     ? ((body as Record<string, unknown>).id as string)
@@ -68,5 +85,12 @@ export async function DELETE(request: Request) {
   if (!revoked) {
     return NextResponse.json({ error: "Key not found or already revoked" }, { status: 404 });
   }
+  await logAdminAction({
+    identityId: session.identityId ?? "unknown",
+    action: "api_key.revoke",
+    target: id,
+    after: { revoked: true },
+    request,
+  });
   return NextResponse.json({ revoked: true });
 }

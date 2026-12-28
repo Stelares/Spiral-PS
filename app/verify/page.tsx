@@ -13,11 +13,13 @@ import { APP_URL } from "@/lib/subdomains";
 
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await getDictionary();
+  const locale = await getLocale();
   return pageMeta({
     title: dict.verify.metaTitle,
     description: dict.verify.metaDescription,
-    canonical: "/verify",
-    ogUrl: `${SITE_URL}/verify`,
+    locale,
+    canonical: localizePath("/verify", locale),
+    ogUrl: `${SITE_URL}${localizePath("/verify", locale)}`,
     languages: hreflangAlternates("/verify"),
   });
 }

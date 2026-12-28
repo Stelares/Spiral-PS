@@ -177,11 +177,37 @@ export function proxy(request: NextRequest) {
     const prefix = pathname === "/dashboard" ? "" : `/${pathname.split("/")[1]}`;
     return NextResponse.redirect(new URL(`https://app.spiralid.com${prefix}/`), 308);
   }
+  // F2 (2026-12-28): www /docs|/support|/status are duplicate hosts
+  // for the subdomain surfaces — their canonical already points at
+  // the subdomain — so they 308 to the subdomain root in the same
+  // locale, leaving exactly one URL per surface. Localhost and
+  // previews keep serving /docs locally (no subdomain there).
+  // Only the exact root paths redirect; deeper paths fall through
+  // to the normal handling (and 404 the same way they do today).
+  const SUBDOMAIN_REDIRECTS: Record<string, string> = {
+    docs: "https://docs.spiralid.com",
+    support: "https://support.spiralid.com",
+    status: "https://status.spiralid.com",
+  };
+  if (hostname === "www.spiralid.com" || hostname === "spiralid.com") {
+    const segs = pathname.split("/").filter(Boolean);
+    const maybeLocale = segs[0] === "pt-BR" || segs[0] === "es" ? segs[0] : null;
+    const surface = maybeLocale ? segs[1] : segs[0];
+    const extra = (maybeLocale ? segs.slice(2) : segs.slice(1)).length;
+    const target = surface ? SUBDOMAIN_REDIRECTS[surface] : undefined;
+    if (target && extra === 0) {
+      const prefix = maybeLocale ? `/${maybeLocale}` : "";
+      return NextResponse.redirect(new URL(`${target}${prefix}`), 308);
+    }
+  }
   // Same-origin plumbing every subdomain needs to keep working:
   // the PWA manifest and the service worker must be served from the
-  // host that installed them. Everything else that is not the
-  // subdomain's root is out of scope.
-  const SAME_ORIGIN_ONLY = ["/manifest.webmanifest", "/sw.js"];
+  // host that installed them. robots.txt and sitemap.xml also stay
+  // same-origin (F6, 2026-12-28): they used to 308 to www, which
+  // works but silently inherits www rules — serving them on the
+  // subdomain host itself is the same content with no redirect.
+  // Everything else that is not the subdomain's root is out of scope.
+  const SAME_ORIGIN_ONLY = ["/manifest.webmanifest", "/sw.js", "/robots.txt", "/sitemap.xml"];
   if (subdomain === "api") {
     const target = new URL(request.url);
     target.protocol = "https:";
