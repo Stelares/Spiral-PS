@@ -9,6 +9,8 @@ import {
   ok,
   rateLimit,
 } from "@/lib/http";
+import { observeFundingCluster } from "@/lib/funding-cluster";
+import { explorerLinksFor } from "@/lib/score-transparency";
 import { humanityScore } from "@/lib/score";
 import { getSession } from "@/lib/session";
 import { passNeedsRevalidation } from "@/lib/pass";
@@ -132,6 +134,8 @@ export async function POST(request: Request) {
       needsRevalidation: keepStored
         ? passNeedsRevalidation(stored.rows[0].updated_at)
         : false,
+      explorerLinks: explorerLinksFor(session.address, live.breakdown),
+      fundingCluster: await observeFundingCluster(db, session.address, score).catch(() => null),
     });
   } catch (error) {
     return handleError(error);

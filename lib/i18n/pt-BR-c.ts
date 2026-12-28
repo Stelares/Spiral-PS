@@ -361,6 +361,25 @@ export const ptBRC = {
     breakdownThreshold: "Limite do selo",
     breakdownThresholdValue: "50 / 100 pontos + verificação humana + carteira de 90 dias",
     breakdownTestnetBadge: "Testnet",
+    breakdownHow:
+      "Cada rede paga pontos com retornos decrescentes: as primeiras transações valem mais, as seguintes valem cada vez menos. Cada rede tem um limite, então nenhuma rede sozinha carrega a pontuação.",
+    breakdownErrorTimeout: "Tempo esgotado — a rede não respondeu a tempo.",
+    breakdownErrorUnreachable: "Não foi possível alcançar os RPCs públicos desta rede.",
+    breakdownNoBalance: "sem saldo nativo",
+    breakdownWhyNoActivity: "Nenhuma transação ainda nesta rede — 0 pontos.",
+    breakdownWhyBelowActive: "Menos de 3 transações, então não conta como ativa para o bônus de amplitude.",
+    breakdownWhyNearCap: "Perto do limite — restam só {n} pontos aqui.",
+    breakdownWhyDiminishing: "Retornos decrescentes: as primeiras transações valeram mais.",
+    breakdownBonusesDetail: "{n} de 5 mainnets ativas · {m} mainnets com saldo nativo",
+    breakdownImproveTitle: "Como melhorar esta pontuação",
+    breakdownImproveNetwork: "{label} — {n} de {m} pontos. Até {h} pontos a mais ainda estão disponíveis nesta rede.",
+    breakdownImproveBreadth: "Bônus de amplitude — {n} pontos agora, {a} de 5 mainnets ativas. Até {h} pontos a mais.",
+    breakdownImproveBalance:
+      "Bônus de saldo — {n} de 6 pontos. Até {h} pontos a mais por manter saldo nativo em mais mainnets (+2 cada).",
+    breakdownImproveCeiling:
+      "Esta pontuação está no teto da fórmula — todas as redes estão perto do limite e os dois bônus estão no máximo.",
+    breakdownEvidenceTitle: "Evidência on-chain",
+    breakdownEvidenceLink: "Ver atividade em {network}",
   },
   about: {
     metaTitle: "Sobre",

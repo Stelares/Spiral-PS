@@ -8,6 +8,7 @@ import {
   type ImproveItem,
 } from "@/lib/score-explain";
 import type { Dictionary } from "@/lib/i18n";
+import { explorerLinksFor } from "@/lib/score-transparency";
 
 // Same "{name}" placeholder fill as DashboardClient: templates keep
 // word order per language; values are numbers, never copy.
@@ -66,7 +67,7 @@ export default async function ScoreBreakdown({
   // passes always show their live breakdown below.
   if (demo) {
     return (
-      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} />
+      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} ownerAddress={null} />
     );
   }
   if (!ownerAddress) {
@@ -88,7 +89,7 @@ export default async function ScoreBreakdown({
     );
   }
 
-  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} />;
+  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} ownerAddress={ownerAddress} />;
 }
 
 /** Shared breakdown rendering for a live read and for the demo pass. */
@@ -97,11 +98,13 @@ function BreakdownView({
   result,
   demo,
   dict,
+  ownerAddress,
 }: {
   scorePct: number;
   result: HumanityResult;
   demo: boolean;
   dict: Dictionary;
+  ownerAddress: string | null;
 }) {
   const d = dict.passCard;
   const pointsToSeal = Math.max(0, 50 - scorePct);
@@ -266,6 +269,24 @@ function BreakdownView({
           <dd>{d.breakdownThresholdValue}</dd>
         </div>
       </dl>
+      {!demo && ownerAddress ? (
+        <div className="dash-improve">
+          <h3>{d.breakdownEvidenceTitle}</h3>
+          <ul>
+            {result.breakdown.map((signal) => {
+              const href = explorerLinksFor(ownerAddress, result.breakdown)[signal.id];
+              if (!href) return null;
+              return (
+                <li key={signal.id}>
+                  <a href={href} target="_blank" rel="noreferrer">
+                    {fill(d.breakdownEvidenceLink, { network: signal.label })}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

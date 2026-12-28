@@ -361,6 +361,25 @@ export const enC = {
     breakdownThreshold: "Seal threshold",
     breakdownThresholdValue: "50 / 100 points + human check + 90-day wallet",
     breakdownTestnetBadge: "Testnet",
+    breakdownHow:
+      "Each network pays points with diminishing returns: the first transactions count most, later ones add less. Every network has a cap, so no single network can carry the score alone.",
+    breakdownErrorTimeout: "Timed out — the network didn't answer in time.",
+    breakdownErrorUnreachable: "Could not reach this network's public RPCs.",
+    breakdownNoBalance: "no native balance",
+    breakdownWhyNoActivity: "No transactions yet on this network — 0 points.",
+    breakdownWhyBelowActive: "Under 3 transactions, so it doesn't count as active for the breadth bonus.",
+    breakdownWhyNearCap: "Near the cap — only {n} pts left here.",
+    breakdownWhyDiminishing: "Diminishing returns: the first transactions counted most.",
+    breakdownBonusesDetail: "{n} of 5 mainnets active · {m} mainnets holding a native balance",
+    breakdownImproveTitle: "How to improve this score",
+    breakdownImproveNetwork: "{label} — {n} of {m} pts. Up to {h} more points are still available on this network.",
+    breakdownImproveBreadth: "Breadth bonus — {n} pts now, {a} of 5 mainnets active. Up to {h} more points.",
+    breakdownImproveBalance:
+      "Balance bonus — {n} of 6 pts. Up to {h} more points for holding a native balance on more mainnets (+2 each).",
+    breakdownImproveCeiling:
+      "This score is at the ceiling of the formula — every network is near its cap and both bonuses are maxed.",
+    breakdownEvidenceTitle: "On-chain evidence",
+    breakdownEvidenceLink: "View {network} activity",
   },
   about: {
     metaTitle: "About",

@@ -55,6 +55,15 @@ interface PassInfo {
   scoreComplete?: boolean;
   /** True when the last score read is older than 90 days (lib/pass.ts). */
   needsRevalidation?: boolean;
+  explorerLinks?: Record<string, string>;
+  fundingCluster?: {
+    known: boolean;
+    clusterSize: number;
+    risk: "low" | "medium" | "high" | null;
+    flagged: boolean;
+    adjustmentPoints: number;
+    adjustedScore: number;
+  } | null;
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
@@ -402,6 +411,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         scoreComplete: boolean;
         scoreUpdatedAt: string;
         needsRevalidation: boolean;
+        explorerLinks?: Record<string, string>;
+        fundingCluster?: PassInfo["fundingCluster"];
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -419,6 +430,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
               needsRevalidation: result.needsRevalidation,
+              explorerLinks: result.explorerLinks ?? current.explorerLinks,
+              fundingCluster: result.fundingCluster ?? current.fundingCluster,
             }
           : current,
       );
@@ -1609,6 +1622,55 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   : d.scorePanel.nextStepDefault}
               </p>
             ) : null}
+            {pass.explorerLinks && Object.keys(pass.explorerLinks).length > 0 ? (
+              <div className="dash-improve">
+                <h3>{d.scorePanel.evidenceTitle}</h3>
+                <ul>
+                  {breakdown.map((signal) => {
+                    const href = pass.explorerLinks?.[signal.id];
+                    if (!href) return null;
+                    return (
+                      <li key={signal.id}>
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {fill(d.scorePanel.evidenceLink, { network: signal.label })}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+            <div className="dash-improve">
+              <h3>{d.scorePanel.clusterTitle}</h3>
+              {!pass.fundingCluster || !pass.fundingCluster.known ? (
+                <p className="dash-row-note">{d.scorePanel.clusterUnknown}</p>
+              ) : pass.fundingCluster.flagged ? (
+                <>
+                  <p className="dash-row-note">
+                    {fill(d.scorePanel.clusterFlagged, {
+                      size: pass.fundingCluster.clusterSize,
+                      risk: pass.fundingCluster.risk ?? "low",
+                      adjustment: pass.fundingCluster.adjustmentPoints,
+                    })}
+                  </p>
+                  <p className="dash-row-note">{d.scorePanel.clusterCaveat}</p>
+                  {pass.fundingCluster.adjustmentPoints > 0 ? (
+                    <p className="dash-row-note">
+                      {fill(d.scorePanel.clusterAdjusted, {
+                        score: Math.round(pass.fundingCluster.adjustedScore * 100),
+                        adjustment: pass.fundingCluster.adjustmentPoints,
+                      })}
+                    </p>
+                  ) : (
+                    <p className="dash-row-note">{d.scorePanel.clusterNoPenalty}</p>
+                  )}
+                </>
+              ) : (
+                <p className="dash-row-note">
+                  {fill(d.scorePanel.clusterClear, { size: pass.fundingCluster.clusterSize })}
+                </p>
+              )}
+            </div>
           </section>
 
               {/* 4 · Developers */}

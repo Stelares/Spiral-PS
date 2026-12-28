@@ -361,6 +361,25 @@ export const esC = {
     breakdownThreshold: "Umbral del sello",
     breakdownThresholdValue: "50 / 100 puntos + verificación humana + cartera de 90 días",
     breakdownTestnetBadge: "Testnet",
+    breakdownHow:
+      "Cada red paga puntos con rendimientos decrecientes: las primeras transacciones valen más y las siguientes cada vez menos. Cada red tiene un límite, así que ninguna red por sí sola sostiene la puntuación.",
+    breakdownErrorTimeout: "Tiempo agotado: la red no respondió a tiempo.",
+    breakdownErrorUnreachable: "No se pudo contactar con los RPC públicos de esta red.",
+    breakdownNoBalance: "sin saldo nativo",
+    breakdownWhyNoActivity: "Aún no hay transacciones en esta red: 0 puntos.",
+    breakdownWhyBelowActive: "Menos de 3 transacciones, así que no cuenta como activa para la bonificación de amplitud.",
+    breakdownWhyNearCap: "Cerca del límite: solo quedan {n} puntos aquí.",
+    breakdownWhyDiminishing: "Rendimientos decrecientes: las primeras transacciones valieron más.",
+    breakdownBonusesDetail: "{n} de 5 mainnets activas · {m} mainnets con saldo nativo",
+    breakdownImproveTitle: "Cómo mejorar esta puntuación",
+    breakdownImproveNetwork: "{label}: {n} de {m} puntos. Todavía hay hasta {h} puntos más disponibles en esta red.",
+    breakdownImproveBreadth: "Bonificación de amplitud: {n} puntos ahora, {a} de 5 mainnets activas. Hasta {h} puntos más.",
+    breakdownImproveBalance:
+      "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
+    breakdownImproveCeiling:
+      "Esta puntuación está en el techo de la fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+    breakdownEvidenceTitle: "Evidencia on-chain",
+    breakdownEvidenceLink: "Ver actividad en {network}",
   },
   about: {
     metaTitle: "Acerca de",

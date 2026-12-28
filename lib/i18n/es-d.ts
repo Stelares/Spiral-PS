@@ -953,6 +953,21 @@ export const esD = {
       nextStepMissing: "{missing} — empieza en la página Verificar.",
       nextStepDefault:
         "actividad en mainnet (Ethereum pesa más); luego, actualiza la puntuación.",
+      clusterTitle: "Clúster de financiación",
+      clusterUnknown:
+        "Fuente de financiación aún no observada. Vuelve a calcular la puntuación cuando el historial esté disponible. Una lectura ausente nunca cuenta en tu contra.",
+      clusterFlagged:
+        "{size} billeteras comparten una fuente de financiación — riesgo {risk} por tamaño. Ajuste: −{adjustment} puntos en la puntuación consciente del clúster.",
+      clusterCaveat:
+        "Un financiador compartido no prueba Sybil. Las hot wallets de exchanges financian a personas no relacionadas del mismo modo. La puntuación de actividad guardada y el sello no cambian; el ajuste se muestra aparte.",
+      clusterAdjusted:
+        "Puntuación consciente del clúster: {score} / 100 (puntuación de actividad menos {adjustment}).",
+      clusterNoPenalty:
+        "Este clúster solo se marca para revisión. El tamaño 3–4 no aplica ajuste de puntuación.",
+      clusterClear:
+        "Fuente de financiación observada. {size} billetera(s) la comparten: por debajo del umbral de marca, o esta billetera no está en un clúster marcado.",
+      evidenceTitle: "Evidencia on-chain",
+      evidenceLink: "Ver actividad en {network}",
     },
     devPanel: {
       introA: "Las comunidades y plataformas pueden comprobar este pase con una solicitud",
