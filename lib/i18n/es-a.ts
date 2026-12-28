@@ -296,6 +296,13 @@ export const esA = {
     failedAtSuffixB: ". Toca Intentar de nuevo.",
     stageNames: { connect: "conexión", nonce: "nonce", sign: "firma", verify: "verificación" },
     scoreSoFarSuffix: " hasta ahora. ",
+    progressAria: "Progreso de la verificación",
+    progressLabel: "{n}% completado",
+    openInCoinbase: "Abrir en Coinbase Wallet",
+    successSeal: "Verified Human: tu sello está listo.",
+    successHumanCheck: "Billetera vinculada. Continúa a la verificación humana o abre el panel.",
+    successScore: "Puntuación registrada. Continúa a tu panel.",
+    continueNext: "Continuar",
   },
   googleButton: {
     continue: "Continuar con Google",

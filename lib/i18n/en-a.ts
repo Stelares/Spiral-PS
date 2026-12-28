@@ -296,6 +296,13 @@ export const enA = {
     failedAtSuffixB: ". Please tap Try Again.",
     stageNames: { connect: "connect", nonce: "nonce", sign: "sign", verify: "verify" },
     scoreSoFarSuffix: " so far. ",
+    progressAria: "Verification progress",
+    progressLabel: "{n}% complete",
+    openInCoinbase: "Open in Coinbase Wallet",
+    successSeal: "Verified Human — your seal is ready.",
+    successHumanCheck: "Wallet linked. Continue to the human check, or open the dashboard.",
+    successScore: "Score recorded. Continue to your dashboard.",
+    continueNext: "Continue",
   },
   googleButton: {
     continue: "Continue with Google",

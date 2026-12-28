@@ -48,7 +48,7 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
   const created = pass.createdAt ? formatDateShortForLocale(pass.createdAt, locale) : null;
 
   return (
-    <section className="card pass-card" aria-label="Spiral Pass">
+    <section className="card pass-card" aria-label={d.passAria}>
       <div className="pass-card-top">
         <span className="pass-card-brand">Spiral Pass</span>
         {pass.demo ? <span className="badge">{d.demoBadge}</span> : null}

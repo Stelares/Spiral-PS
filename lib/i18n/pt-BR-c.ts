@@ -292,6 +292,7 @@ export const ptBRC = {
     ogScoreLabel: "Pontuação de Humanidade / 100",
   },
   passCard: {
+    passAria: "Spiral Pass",
     demoBadge: "Passe de demonstração",
     privateBadge: "Prévia privada",
     verifiedBadge: "Verificado",

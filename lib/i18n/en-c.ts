@@ -292,6 +292,7 @@ export const enC = {
     ogScoreLabel: "Humanity Score / 100",
   },
   passCard: {
+    passAria: "Spiral Pass",
     demoBadge: "Demo Pass",
     privateBadge: "Private Preview",
     verifiedBadge: "Verified",
