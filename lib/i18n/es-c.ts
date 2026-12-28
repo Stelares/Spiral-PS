@@ -381,6 +381,8 @@ export const esC = {
       "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
     breakdownImproveCeiling:
       "Esta puntuación está en el techo de esta fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+    breakdownEvidenceTitle: "Evidencia on-chain",
+    breakdownEvidenceLink: "Ver actividad en {network}",
   },
   about: {
     metaTitle: "Acerca de",

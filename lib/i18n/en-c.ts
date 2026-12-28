@@ -381,6 +381,8 @@ export const enC = {
       "Balance bonus — {n} of 6 pts. Up to {h} more points for holding a native balance on more mainnets (+2 each).",
     breakdownImproveCeiling:
       "This score is at the ceiling of this formula — every network is near its cap and both bonuses are maxed.",
+    breakdownEvidenceTitle: "On-chain evidence",
+    breakdownEvidenceLink: "View {network} activity",
   },
   about: {
     metaTitle: "About",

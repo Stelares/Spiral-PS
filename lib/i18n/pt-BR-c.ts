@@ -381,6 +381,8 @@ export const ptBRC = {
       "Bônus de saldo — {n} de 6 pontos. Até {h} pontos a mais por manter saldo nativo em mais mainnets (+2 cada).",
     breakdownImproveCeiling:
       "Esta pontuação está no teto desta fórmula — todas as redes estão perto do limite e os dois bônus estão no máximo.",
+    breakdownEvidenceTitle: "Evidência on-chain",
+    breakdownEvidenceLink: "Ver atividade em {network}",
   },
   about: {
     metaTitle: "Sobre",
