@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureSchema, getDb } from "@/lib/db";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
 import { drainAuthorized, drainWebhookQueueDb } from "@/lib/webhooks-drain";
 import { deliveryEnabled, loadEndpointsFromEnv } from "@/lib/webhooks-delivery";
 
@@ -40,6 +41,13 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: Request) {
   try {
+    // Area 5: 60/min per IP, limit-only — NO origin check: the Vercel
+    // Cron Job (vercel.json, once/day) sends no Origin header, and
+    // guardedRoute would reject it. The secret auth below is still
+    // the gate; the limit only caps unauthenticated secret-guessing
+    // floods before any DB work happens.
+    const limited = await guardIpLimit(request, "webhooks-drain", RATE_LIMIT_60_PER_MIN);
+    if (limited) return limited;
     if (!drainAuthorized(request.headers)) {
       return NextResponse.json({ success: false, error: "unauthorized" }, { status: 401 });
     }

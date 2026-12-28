@@ -2,8 +2,8 @@ import { z } from "zod";
 import { createApiKey, listApiKeys, MAX_ACTIVE_KEYS } from "@/lib/api-keys";
 import {
   RATE_LIMIT_10_PER_MIN,
-  RATE_LIMIT_20_PER_MIN,
   RATE_LIMIT_120_PER_MIN,
+  RATE_LIMIT_20_PER_MIN,
   RATE_LIMIT_WINDOW_1M_MS,
   fail,
   guardIpLimit,
@@ -19,7 +19,9 @@ export const dynamic = "force-dynamic";
 
 /** Lists the signed-in owner's API keys (prefixes only, never full keys). */
 export async function GET(request: Request) {
-  const limited = await guardIpLimit(request, "api-keys-list", RATE_LIMIT_120_PER_MIN, { withHeaders: true });
+  // Area 5: session-read GET, 120/min per IP — same budget as
+  // /api/auth/me, /api/auth/session and /api/auth/passkey/list.
+  const limited = await guardIpLimit(request, "api-keys-list", RATE_LIMIT_120_PER_MIN);
   if (limited) return limited;
   const session = await getSession().catch(() => null);
   if (!session) return fail("Not authenticated", 401, "UNAUTHENTICATED");

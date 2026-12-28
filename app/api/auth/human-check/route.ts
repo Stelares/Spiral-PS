@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import {
+  RATE_LIMIT_120_PER_MIN,
   RATE_LIMIT_20_PER_MIN,
-  RATE_LIMIT_60_PER_MIN,
   RATE_LIMIT_WINDOW_1D_MS,
   RATE_LIMIT_WINDOW_1H_MS,
   fail,
@@ -56,7 +56,11 @@ const bodySchema = z.object({
  */
 export async function GET(request: Request) {
   try {
-    const limited = await guardIpLimit(request, "human-check-config", RATE_LIMIT_60_PER_MIN, { withHeaders: true });
+    // Area 5: 120/min per IP. The unauthenticated branch is cheap
+    // (site key only), but the signed-in branch issues a single-use
+    // nonce — a DB write per call — so an unbounded GET was an
+    // unbounded nonce-table write vector for any session holder.
+    const limited = await guardIpLimit(request, "human-check-get", RATE_LIMIT_120_PER_MIN);
     if (limited) return limited;
     const configured = isHumanCheckConfigured();
     if (!configured) return ok({ configured: false, siteKey: null, nonce: null });
