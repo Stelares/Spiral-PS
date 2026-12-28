@@ -1,6 +1,8 @@
 import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passNeedsRevalidation, passPath } from "@/lib/pass";
+import { storedFundingCluster, type FundingClusterSignal } from "@/lib/funding-cluster";
+import { explorerLinksFor } from "@/lib/score-transparency";
 import { humanityScore, type NetworkSignal } from "@/lib/score";
 import { getSession, rotateSessionIfDue } from "@/lib/session";
 import { getVerificationStateForSession, sessionVerificationFields } from "@/lib/verification";
@@ -60,6 +62,7 @@ export async function GET(request: Request) {
   let totalNetworks = 0;
   let scoreComplete = false;
   let scoreUpdatedAt = pass.scoreUpdatedAt ?? null;
+  let fundingCluster: FundingClusterSignal | null = null;
   const live = await humanityScore(session.address).catch(() => null);
   if (live && live.checkedNetworks > 0) {
     txCount = live.txCount;
@@ -92,6 +95,12 @@ export async function GET(request: Request) {
     }
   }
 
+  const dbForCluster = getDb();
+  if (dbForCluster) {
+    await ensureSchema(dbForCluster).catch(() => null);
+    fundingCluster = await storedFundingCluster(dbForCluster, session.address, score).catch(() => null);
+  }
+
   return ok({
     session: sessionOut,
     pass: {
@@ -114,6 +123,8 @@ export async function GET(request: Request) {
       updatedAt: pass.updatedAt ?? null,
       scoreUpdatedAt,
       needsRevalidation: passNeedsRevalidation(scoreUpdatedAt),
+      explorerLinks: explorerLinksFor(session.address, breakdown),
+      fundingCluster,
     },
   });
 }
