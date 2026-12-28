@@ -2,8 +2,13 @@ node_modules/
 .next/
 out/
 .env
+.env.production
+.env.development
 .env*.local
 *.log
 *.tar.gz
+*.pem
+*.key
+*.zip
 .DS_Store
 tsconfig.tsbuildinfo
