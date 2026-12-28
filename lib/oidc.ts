@@ -387,8 +387,14 @@ export const CONNECT_RETURN_PARAM_KEYS: ReadonlySet<string> = new Set([
 /** True when `value` is a same-origin /api/connect/authorize URL carrying only known params. */
 export function isSafeConnectReturn(value: string | null | undefined): value is string {
   if (!value) return false;
+  // Same-origin relative path only: reject absolute and protocol-relative
+  // URLs outright — without this, `new URL(value, SITE_URL)` parses an
+  // attacker URL and its pathname alone passes the check below
+  // (open redirect, P1-1).
+  if (!value.startsWith("/") || value.startsWith("//")) return false;
   try {
     const url = new URL(value, SITE_URL);
+    if (url.origin !== SITE_URL) return false;
     if (url.pathname !== "/api/connect/authorize") return false;
     if (!url.searchParams.has("client_id") || !url.searchParams.has("redirect_uri")) return false;
     return [...url.searchParams.keys()].every((key) => CONNECT_RETURN_PARAM_KEYS.has(key));
