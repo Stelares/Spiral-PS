@@ -908,12 +908,42 @@ export const esD = {
       signalUnavailableDetail: "No se pudo leer por ahora; nunca cuenta en tu contra.",
       txSentOne: "{n} transacción enviada",
       txSentOther: "{n} transacciones enviadas",
+      signalErrorTimeout: "Tiempo agotado: la red no respondió a tiempo.",
+      signalErrorUnreachable: "No se pudo contactar con los RPC públicos de esta red.",
+      whyNoActivity: "Aún no hay transacciones en esta red: 0 puntos.",
+      whyBelowActive: "Menos de 3 transacciones, así que no cuenta como activa para la bonificación de amplitud.",
+      whyNearCap: "Cerca del límite: solo quedan {n} puntos aquí.",
+      whyDiminishing: "Rendimientos decrecientes: las primeras transacciones valieron más.",
       holdsBalance: "tiene saldo",
+      noBalance: "sin saldo nativo",
       testnetWeight: "testnet, peso bajo",
       testnetBadge: "Testnet",
       bonuses: "Bonificaciones",
       bonusPoints: "+{n} puntos",
-      bonusDetail: "Actividad en varias redes +{a} puntos · saldos nativos +{b} puntos",
+      bonusDetail: "Actividad en varias redes +{a} puntos ({n} de 5 mainnets activas) · saldos nativos +{b} puntos",
+      howTitle: "Cómo funciona la puntuación",
+      howFormula:
+        "Cada red paga puntos con rendimientos decrecientes: las primeras transacciones valen más y las siguientes cada vez menos. Cada red tiene un límite: ninguna red por sí sola sostiene la puntuación.",
+      howCaps:
+        "Límites: Ethereum 55 · Polygon 22 · Base 22 · Arbitrum 18 · Optimism 18 · Polygon Amoy testnet 5.",
+      howBreadth:
+        "Bonificación de amplitud: hasta +14 puntos por actividad en varias mainnets; una red cuenta como activa con 3 o más transacciones.",
+      howBalance:
+        "Bonificación de saldo: +2 puntos por cada mainnet donde la billetera mantiene saldo nativo, hasta +6.",
+      howHonesty:
+        "La puntuación es una señal de actividad on-chain. Hace que los ataques de bots y Sybil sean caros: no prueba humanidad por sí sola, y ningún sistema es a prueba de IA.",
+      improveTitle: "Cómo mejorar tu puntuación",
+      improveNetwork: "{label}: {n} de {m} puntos. Todavía hay hasta {h} puntos más disponibles en esta red.",
+      improveBreadth:
+        "Bonificación de amplitud: {n} puntos ahora, {a} de 5 mainnets activas. Hasta {h} puntos más.",
+      improveBalance:
+        "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
+      improveCeiling:
+        "Tu puntuación está en el techo de esta fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+      scoreStale:
+        "Esta puntuación tiene más de 90 días: necesita revalidación. Pulsa Recalcular puntuación para renovarla. Tu sello se mantiene hasta que la actualices.",
+      scoreFresh:
+        "La puntuación se actualiza automáticamente cada vez que abres el panel y cuando pulsas Recalcular puntuación. Después de 90 días sin una lectura nueva, el pase se marca para revalidación; el sello en sí no se retira.",
       stillNeededSealActive: "Nada — sello activo",
       pointsOne: "{n} punto",
       pointsOther: "{n} puntos",
@@ -973,63 +1003,8 @@ export const esD = {
       createCommitment: "Crear commitment ZK",
       rotateCommitment: "Rotar commitment ZK",
       proveVerify: "Probar y verificar",
-      zkProving: "Probando en tu navegador: esto puede tardar unos segundos…",
       zkVerifiedNote:
         "✓ Prueba verificada para esta audiencia — nullifier registrado, así que esta prueba no se puede reutilizar ahí.",
-    },
-    scoreTransparency: {
-      weightsTitle: "Pesos y fórmula",
-      weightsIntro:
-        "Cada red tiene un tope estricto. Los puntos usan rendimientos decrecientes: tope × (1 − e^(−transacciones / escala)). Farmear una chain barata se satura muy por debajo del sello.",
-      colNetwork: "Red",
-      colCap: "Tope",
-      colScale: "Escala",
-      colEarned: "Obtenido",
-      testnet: "Testnet",
-      unavailable: "no disponible",
-      bonusWeights:
-        "Bonificación de amplitud por mainnets activas (2/3/4/5): {breadth} puntos. Saldo nativo: +{perBalance} por mainnet, tope {balanceCap}. En esta lectura: amplitud +{breadthEarned}, saldos +{balanceEarned}.",
-      formula:
-        "Total = min(100, puntos de actividad + bonificación de amplitud + bonificación de saldo). Una red que no se pudo leer aparece como no disponible y nunca cuenta como cero.",
-      evidenceTitle: "Evidencia on-chain",
-      evidenceIntro:
-        "Estos enlaces abren el explorador público de esta billetera en cada red de la puntuación. Cualquiera puede volver a contar las transacciones usadas.",
-      evidenceLink: "Ver actividad en {network}",
-      evidenceDetail: "{n} transacciones enviadas · {balance}",
-      holdsBalance: "mantiene saldo nativo",
-      noBalance: "ningún saldo nativo leído",
-      improveTitle: "Cómo mejorar esta puntuación",
-      hints: {
-        "ethereum-activity":
-          "Ethereum tiene el mayor peso (tope 55). Las transacciones reales en esa mainnet mueven la puntuación más que la actividad en cualquier otra chain.",
-        "second-mainnet":
-          "Una segunda mainnet con al menos 3 transacciones gana la bonificación de amplitud. Repartir actividad real vale más que farmear una red barata.",
-        "hold-balance":
-          "Mantener saldo nativo en una mainnet suma 2 puntos por red, hasta 6. Una billetera vaciada pierde esa bonificación.",
-        "avoid-testnet-only":
-          "La actividad en testnet tiene un tope de 5 puntos. Por sí sola no lleva una billetera al sello.",
-        recheck:
-          "Algunas redes no se pudieron leer. Vuelve a calcular la puntuación: una lectura parcial nunca reduce el número guardado.",
-        "human-check":
-          "El sello Verified Human también necesita una verificación humana reciente (válida 30 días), no solo 50 puntos.",
-        "wallet-age":
-          "El sello también necesita una billetera cuya primera actividad tenga al menos 90 días.",
-        "seal-met":
-          "El objetivo de puntos está cumplido. Mantén la verificación humana al día y recalcula antes de la revalidación de 90 días.",
-      },
-      clusterTitle: "Clúster de financiación",
-      clusterUnknown:
-        "Fuente de financiación aún no observada. Vuelve a calcular la puntuación cuando el historial esté disponible. Una lectura ausente nunca cuenta en tu contra.",
-      clusterFlagged:
-        "{size} billeteras comparten una fuente de financiación — riesgo {risk} por tamaño. Ajuste: −{adjustment} puntos en la puntuación consciente del clúster.",
-      clusterCaveat:
-        "Un financiador compartido no prueba Sybil. Las hot wallets de exchanges financian a personas no relacionadas del mismo modo. La puntuación de actividad guardada y el sello no cambian; el ajuste se muestra aparte.",
-      clusterAdjusted:
-        "Puntuación consciente del clúster: {score} / 100 (puntuación de actividad menos {adjustment}).",
-      clusterNoPenalty:
-        "Este clúster solo se marca para revisión. El tamaño 3–4 no aplica ajuste de puntuación.",
-      clusterClear:
-        "Fuente de financiación observada. {size} billetera(s) la comparten: por debajo del umbral de marca, o esta billetera no está en un clúster marcado.",
     },
     securityPanel: {
       passCreated: "Pase creado",

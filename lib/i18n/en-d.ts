@@ -906,12 +906,42 @@ export const enD = {
       signalUnavailableDetail: "Could not be read just now — it never counts against you.",
       txSentOne: "{n} transaction sent",
       txSentOther: "{n} transactions sent",
+      signalErrorTimeout: "Timed out — the network didn't answer in time.",
+      signalErrorUnreachable: "Could not reach this network's public RPCs.",
+      whyNoActivity: "No transactions yet on this network — 0 points.",
+      whyBelowActive: "Under 3 transactions, so it doesn't count as active for the breadth bonus.",
+      whyNearCap: "Near the cap — only {n} pts left here.",
+      whyDiminishing: "Diminishing returns: the first transactions counted most.",
       holdsBalance: "holds a balance",
+      noBalance: "no native balance",
       testnetWeight: "testnet, small weight",
       testnetBadge: "Testnet",
       bonuses: "Bonuses",
       bonusPoints: "+{n} pts",
-      bonusDetail: "Multi-network activity +{a} pts · native balances +{b} pts",
+      bonusDetail: "Multi-network activity +{a} pts ({n} of 5 mainnets active) · native balances +{b} pts",
+      howTitle: "How the score works",
+      howFormula:
+        "Each network pays points with diminishing returns: the first transactions count most, later ones add less and less. Every network has a cap — no single network can carry the score alone.",
+      howCaps:
+        "Caps: Ethereum 55 · Polygon 22 · Base 22 · Arbitrum 18 · Optimism 18 · Polygon Amoy testnet 5.",
+      howBreadth:
+        "Breadth bonus: up to +14 points for activity on several mainnets — a network counts as active with 3+ transactions.",
+      howBalance:
+        "Balance bonus: +2 points per mainnet where the wallet holds a native balance, up to +6.",
+      howHonesty:
+        "The score is an on-chain activity signal. It makes bots and Sybil attacks expensive — it does not prove humanity on its own, and no system is AI-proof.",
+      improveTitle: "How to improve your score",
+      improveNetwork: "{label} — {n} of {m} pts. Up to {h} more points are still available on this network.",
+      improveBreadth:
+        "Breadth bonus — {n} pts now, {a} of 5 mainnets active. Up to {h} more points.",
+      improveBalance:
+        "Balance bonus — {n} of 6 pts. Up to {h} more points for holding a native balance on more mainnets (+2 each).",
+      improveCeiling:
+        "Your score is at the ceiling of this formula — every network is near its cap and both bonuses are maxed.",
+      scoreStale:
+        "This score is over 90 days old — it needs revalidation. Press Recheck Score to refresh it. Your seal stays until you recheck.",
+      scoreFresh:
+        "Scores refresh automatically each time you open the dashboard, and when you press Recheck Score. After 90 days without a fresh read, the pass is flagged for revalidation — the seal itself is not removed.",
       stillNeededSealActive: "Nothing — seal active",
       pointsOne: "{n} point",
       pointsOther: "{n} points",
@@ -970,63 +1000,8 @@ export const enD = {
       createCommitment: "Create ZK Commitment",
       rotateCommitment: "Rotate ZK Commitment",
       proveVerify: "Prove & Verify",
-      zkProving: "Proving in your browser — this can take a few seconds…",
       zkVerifiedNote:
         "✓ Proof verified for this audience — nullifier recorded, so this proof can't be reused there.",
-    },
-    scoreTransparency: {
-      weightsTitle: "Weights and formula",
-      weightsIntro:
-        "Each network has a hard cap. Points use diminishing returns: cap × (1 − e^(−transactions / scale)). Farming one cheap chain saturates far below the seal.",
-      colNetwork: "Network",
-      colCap: "Cap",
-      colScale: "Scale",
-      colEarned: "Earned",
-      testnet: "Testnet",
-      unavailable: "unavailable",
-      bonusWeights:
-        "Breadth bonus by active mainnets (2/3/4/5): {breadth} pts. Native balance: +{perBalance} per mainnet, cap {balanceCap}. This read: breadth +{breadthEarned}, balances +{balanceEarned}.",
-      formula:
-        "Total = min(100, activity points + breadth bonus + balance bonus). A network that could not be read shows as unavailable and never counts as zero.",
-      evidenceTitle: "On-chain evidence",
-      evidenceIntro:
-        "These links open the public explorer for this wallet on each score network. Anyone can recount the transactions the score used.",
-      evidenceLink: "View {network} activity",
-      evidenceDetail: "{n} transactions sent · {balance}",
-      holdsBalance: "holds a native balance",
-      noBalance: "no native balance read",
-      improveTitle: "How to improve this score",
-      hints: {
-        "ethereum-activity":
-          "Ethereum carries the most weight (cap 55). Real mainnet transactions there move the score more than activity on any other chain.",
-        "second-mainnet":
-          "A second mainnet with at least 3 transactions earns the breadth bonus. Spreading real activity beats farming one cheap network.",
-        "hold-balance":
-          "Holding a native balance on a mainnet adds 2 points per network, up to 6. An emptied wallet loses that bonus.",
-        "avoid-testnet-only":
-          "Testnet activity is capped at 5 points. It cannot carry a wallet to the seal on its own.",
-        recheck:
-          "Some networks could not be read. Recheck the score — a partial read never lowers the stored number.",
-        "human-check":
-          "The Verified Human seal also needs a fresh human check (valid 30 days), not just 50 points.",
-        "wallet-age":
-          "The seal also needs a wallet whose first activity is at least 90 days old.",
-        "seal-met":
-          "The score bar is met. Keep the human check fresh and recheck before the 90-day revalidation window.",
-      },
-      clusterTitle: "Funding cluster",
-      clusterUnknown:
-        "Funding source not observed yet. Recheck the score after history is available. A missing read never counts against you.",
-      clusterFlagged:
-        "{size} wallets share one funding source — risk {risk} by size. Adjustment: −{adjustment} points on the cluster-aware score.",
-      clusterCaveat:
-        "A shared funder is not proof of Sybil. Exchange hot wallets fund unrelated people the same way. The stored activity score and the seal are unchanged; the adjustment is shown separately.",
-      clusterAdjusted:
-        "Cluster-aware score: {score} / 100 (activity score minus {adjustment}).",
-      clusterNoPenalty:
-        "This cluster is flagged for review only. Size 3–4 applies no score adjustment.",
-      clusterClear:
-        "Funding source observed. {size} wallet(s) share it — below the flag threshold, or this wallet is not in a flagged cluster.",
     },
     securityPanel: {
       passCreated: "Pass created",

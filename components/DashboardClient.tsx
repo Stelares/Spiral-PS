@@ -5,10 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ScoreRing from "./ScoreRing";
-import ScoreTransparency, { type FundingClusterView } from "./ScoreTransparency";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
 import { formatDateShortForLocale } from "@/lib/date";
+import {
+  improvementItems,
+  networkHeadroom,
+  networkWhy,
+  type ImproveItem,
+} from "@/lib/score-explain";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import type { SessionVerificationState } from "@/lib/verification";
 import {
@@ -28,6 +33,8 @@ interface NetworkSignal {
   hasBalance: boolean | null;
   points: number;
   maxPoints: number;
+  /** Why the read failed, when txCount is null (from lib/score.ts). */
+  error?: "timeout" | "unreachable" | null;
 }
 
 interface PassInfo {
@@ -46,11 +53,11 @@ interface PassInfo {
   checkedNetworks?: number;
   totalNetworks?: number;
   scoreComplete?: boolean;
+  /** True when the last score read is older than 90 days (lib/pass.ts). */
+  needsRevalidation?: boolean;
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
-  explorerLinks?: Record<string, string>;
-  fundingCluster?: FundingClusterView | null;
 }
 
 interface PassUpdate {
@@ -163,7 +170,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [credentialAudience, setCredentialAudience] = useState("");
   const [credential, setCredential] = useState<string | null>(null);
   // Basic Verified credential (wallet-free identity): same
-  // selective-disclosure pattern. Basic Verified is never the Verified Human seal.
+  // selective-disclosure pattern, basic level only — never the seal.
   const [basicCredentialAudience, setBasicCredentialAudience] = useState("");
   const [basicCredential, setBasicCredential] = useState<string | null>(null);
   const [zkAudience, setZkAudience] = useState("");
@@ -394,8 +401,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         totalNetworks: number;
         scoreComplete: boolean;
         scoreUpdatedAt: string;
-        explorerLinks?: Record<string, string>;
-        fundingCluster?: FundingClusterView | null;
+        needsRevalidation: boolean;
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -412,8 +418,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               totalNetworks: result.totalNetworks,
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
-              explorerLinks: result.explorerLinks ?? current.explorerLinks,
-              fundingCluster: result.fundingCluster ?? current.fundingCluster,
+              needsRevalidation: result.needsRevalidation,
             }
           : current,
       );
@@ -564,7 +569,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
     }
     setBusy("zk");
     setError("");
-    setNotice(d.devPanel.zkProving);
+    setNotice("");
     try {
       const { proof, publicSignals } = await proveHuman(zkSecret, scoreBandIndex(Number(pass.score)), 1, audience);
       setZkProofJson(JSON.stringify({ proof, publicSignals }, null, 2));
@@ -659,6 +664,46 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const scorePct = pass ? Math.round(pass.score * 100) : 0;
   const txCount = pass?.txCount ?? null;
   const breakdown = pass?.breakdown ?? [];
+  // Area 1 — score transparency: actionable guidance derived from
+  // the actual breakdown (lib/score-explain.ts), never invented.
+  const improveList = improvementItems({
+    breakdown,
+    activeNetworks: pass?.activeNetworks ?? 0,
+    breadthPoints: pass?.breadthPoints ?? 0,
+    balancePoints: pass?.balancePoints ?? 0,
+  });
+  const improveText = (item: ImproveItem): string => {
+    switch (item.kind) {
+      case "network":
+        return fill(d.scorePanel.improveNetwork, {
+          label: item.label,
+          n: item.points,
+          m: item.maxPoints,
+          h: item.headroom,
+        });
+      case "breadth":
+        return fill(d.scorePanel.improveBreadth, {
+          n: item.breadthPoints,
+          a: item.activeNetworks,
+          h: item.availablePoints,
+        });
+      case "balance":
+        return fill(d.scorePanel.improveBalance, {
+          n: item.balancePoints,
+          h: item.availablePoints,
+        });
+    }
+  };
+  // Why one network scored what it did, from its visible numbers.
+  const signalWhy = (signal: NetworkSignal): string => {
+    const why = networkWhy(signal);
+    if (why === "near-cap") {
+      return fill(d.scorePanel.whyNearCap, { n: networkHeadroom(signal) });
+    }
+    if (why === "no-activity") return d.scorePanel.whyNoActivity;
+    if (why === "below-active") return d.scorePanel.whyBelowActive;
+    return d.scorePanel.whyDiminishing;
+  };
   const pointsMissing = Math.max(0, 50 - scorePct);
   const handleChanged = pass ? handle !== (pass.handle ?? "") : false;
   const handleValid = HANDLE_RE.test(handle);
@@ -1436,6 +1481,16 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             <p className="dash-row-note dash-breakdown-intro">
               {d.scorePanel.intro}
             </p>
+            <div className="dash-score-how">
+              <h3>{d.scorePanel.howTitle}</h3>
+              <p className="dash-row-note">{d.scorePanel.howFormula}</p>
+              <ul>
+                <li>{d.scorePanel.howCaps}</li>
+                <li>{d.scorePanel.howBreadth}</li>
+                <li>{d.scorePanel.howBalance}</li>
+              </ul>
+              <p className="dash-row-note">{d.scorePanel.howHonesty}</p>
+            </div>
             {breakdown.length === 0 ? (
               <p className="dash-row-note">
                 {d.scorePanel.signalsUnavailable}
@@ -1462,15 +1517,27 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                     </div>
                     <p className="dash-row-note">
                       {signal.txCount === null
-                        ? d.scorePanel.signalUnavailableDetail
+                        ? [
+                            d.scorePanel.signalUnavailableDetail,
+                            signal.error === "timeout"
+                              ? d.scorePanel.signalErrorTimeout
+                              : d.scorePanel.signalErrorUnreachable,
+                          ].join(" · ")
                         : [
                             fill(
                               signal.txCount === 1 ? d.scorePanel.txSentOne : d.scorePanel.txSentOther,
                               { n: signal.txCount },
                             ),
-                            ...(signal.hasBalance ? [d.scorePanel.holdsBalance] : []),
+                            signal.hasBalance === true
+                              ? d.scorePanel.holdsBalance
+                              : signal.hasBalance === false
+                                ? d.scorePanel.noBalance
+                                : null,
                             ...(signal.testnet ? [d.scorePanel.testnetWeight] : []),
-                          ].join(" · ")}
+                            signalWhy(signal),
+                          ]
+                            .filter((part): part is string => part !== null)
+                            .join(" · ")}
                     </p>
                   </div>
                 ))}
@@ -1482,11 +1549,25 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                     </span>
                   </div>
                   <p className="dash-row-note">
-                    {fill(d.scorePanel.bonusDetail, { a: pass.breadthPoints ?? 0, b: pass.balancePoints ?? 0 })}
+                    {fill(d.scorePanel.bonusDetail, { a: pass.breadthPoints ?? 0, b: pass.balancePoints ?? 0, n: pass.activeNetworks ?? 0 })}
                   </p>
                 </div>
               </div>
             )}
+            {breakdown.length > 0 ? (
+              <div className="dash-improve">
+                <h3>{d.scorePanel.improveTitle}</h3>
+                {improveList.length === 0 ? (
+                  <p className="dash-row-note">{d.scorePanel.improveCeiling}</p>
+                ) : (
+                  <ul>
+                    {improveList.map((item, index) => (
+                      <li key={`${item.kind}-${index}`}>{improveText(item)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
             <dl className="pass-facts dash-facts">
               <div>
                 <dt>{d.noPass.sealThreshold}</dt>
@@ -1517,6 +1598,9 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                 <dd>{lastChecked ?? "—"}</dd>
               </div>
             </dl>
+            <p className="dash-row-note">
+              {pass.needsRevalidation ? d.scorePanel.scoreStale : d.scorePanel.scoreFresh}
+            </p>
             {!verifiedHuman ? (
               <p className="dash-row-note">
                 {d.scorePanel.nextStep}{" "}
@@ -1525,31 +1609,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   : d.scorePanel.nextStepDefault}
               </p>
             ) : null}
-            {breakdown.length > 0 ? (
-              <ScoreTransparency
-                dict={dict}
-                scorePct={scorePct}
-                breakdown={breakdown}
-                activeNetworks={pass.activeNetworks}
-                breadthPoints={pass.breadthPoints}
-                balancePoints={pass.balancePoints}
-                complete={pass.scoreComplete}
-                explorerLinks={pass.explorerLinks}
-                fundingCluster={pass.fundingCluster}
-                showCluster
-              />
-            ) : null}
-            <div className="dash-row-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={busy !== null}
-                onClick={recheckScore}
-              >
-                {busy === "recheck" ? <span className="spinner" aria-hidden="true" /> : null}
-                {d.overview.recheckScore}
-              </button>
-            </div>
           </section>
 
               {/* 4 · Developers */}

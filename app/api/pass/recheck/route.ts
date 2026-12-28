@@ -9,8 +9,6 @@ import {
   ok,
   rateLimit,
 } from "@/lib/http";
-import { observeFundingCluster } from "@/lib/funding-cluster";
-import { explorerLinksFor } from "@/lib/score-transparency";
 import { humanityScore } from "@/lib/score";
 import { getSession } from "@/lib/session";
 import { passNeedsRevalidation } from "@/lib/pass";
@@ -116,7 +114,6 @@ export async function POST(request: Request) {
         }
       }
     }
-    const fundingCluster = await observeFundingCluster(db, session.address, score).catch(() => null);
     return ok({
       score,
       isVerified,
@@ -129,8 +126,12 @@ export async function POST(request: Request) {
       totalNetworks: live.totalNetworks,
       scoreComplete: live.complete,
       scoreUpdatedAt,
-      explorerLinks: explorerLinksFor(session.address, live.breakdown),
-      fundingCluster,
+      // Area 1: the dashboard shows score age/staleness from this —
+      // a recheck just refreshed the read, so this is false here
+      // unless the stored score was kept (partial read).
+      needsRevalidation: keepStored
+        ? passNeedsRevalidation(stored.rows[0].updated_at)
+        : false,
     });
   } catch (error) {
     return handleError(error);

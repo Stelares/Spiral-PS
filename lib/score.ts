@@ -99,6 +99,13 @@ export interface NetworkSignal {
   points: number;
   /** Maximum activity points this network can contribute. */
   maxPoints: number;
+  /**
+   * Why the network could not be read, when txCount is null —
+   * "timeout" when the RPC did not answer in time, "unreachable"
+   * otherwise. Null/absent when the network answered. Display-only;
+   * it never changes any score value.
+   */
+  error?: "timeout" | "unreachable" | null;
 }
 
 export interface HumanityResult {
@@ -287,13 +294,40 @@ async function fetchSignal(network: NetworkConfig, address: string): Promise<Raw
     client.getTransactionCount({ address: address as Address }),
     client.getBalance({ address: address as Address }),
   ]);
+  // Keep the failure reason when the tx-count read failed: the
+  // breakdown shows it instead of a bare "unavailable". A balance
+  // failure on its own is not a network failure (the network
+  // answered), so it records no error.
+  const txError =
+    tx.status === "rejected" ? classifyReadError(tx.reason) : null;
   return {
     txCount: tx.status === "fulfilled" ? tx.value : null,
     hasBalance: balance.status === "fulfilled" ? balance.value > BigInt(0) : null,
+    ...(txError ? { error: txError } : {}),
   };
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Classify a failed network read into the short reason code the UI
+ * shows (Area 1 — score transparency). Only the code is kept: raw
+ * RPC error messages can carry endpoint URLs and are never stored
+ * or returned. A timeout is the viem http transport giving up after
+ * 4 s; anything else is "unreachable".
+ */
+export function classifyReadError(error: unknown): "timeout" | "unreachable" {
+  const name = error instanceof Error ? error.name : "";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (
+    name === "TimeoutError" ||
+    /timed?\s?out/i.test(name) ||
+    /timed?\s?out|ETIMEDOUT/i.test(message)
+  ) {
+    return "timeout";
+  }
+  return "unreachable";
+}
 
 /**
  * Pure scoring from raw per-network signals over an explicit adapter
@@ -319,6 +353,11 @@ export function scoreFromAdapterSignals(
       hasBalance: signal.hasBalance,
       points: round1(points),
       maxPoints: adapter.cap ?? 0,
+      // A null txCount means the network could not be read: carry
+      // the reason (recorded by the read path, default
+      // "unreachable") so the UI can say why. A network that
+      // answered carries no error even if its balance read failed.
+      error: signal.txCount === null ? (signal.error ?? "unreachable") : null,
     };
   });
 
@@ -390,13 +429,15 @@ export async function humanityScore(
     const entries = await Promise.all(
       EVM_ADAPTERS.map(async (adapter) => {
         const signal = fetcher
-          ? await fetcher(adapter.id, key).catch(() => ({
+          ? await fetcher(adapter.id, key).catch((err: unknown) => ({
               txCount: null,
               hasBalance: null,
+              error: classifyReadError(err),
             }))
-          : await adapter.fetchSignal(key).catch(() => ({
+          : await adapter.fetchSignal(key).catch((err: unknown) => ({
               txCount: null,
               hasBalance: null,
+              error: classifyReadError(err),
             }));
         return [adapter.id, signal] as const;
       }),
