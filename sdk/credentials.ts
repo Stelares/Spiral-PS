@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTPayload } from "jose";
 import type { VerifiedCredential } from "./types";
 
