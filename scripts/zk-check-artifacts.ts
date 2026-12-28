@@ -226,7 +226,7 @@ const snapshotLiveMap: Record<string, string> = {
   "zk-vkey.json": join("lib", "zk-vkey.json"),
 };
 const snapshotJsonFiles = new Set(["chunks-manifest.json", "zk-vkey.json"]);
-let snapshotRows: Array<{ file: string; size: number; sha256: string }> = [];
+const snapshotRows: Array<{ file: string; size: number; sha256: string }> = [];
 let snapshotSelfOk = true;
 let snapshotLiveOk = true;
 try {
