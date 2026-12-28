@@ -975,3 +975,55 @@ td { color: var(--muted); }
   background: linear-gradient(165deg, var(--surface-3), var(--surface) 60%);
   padding: 1.2rem 1.4rem; margin-bottom: 1.3rem;
 }
+
+/* Admin — compact owner panel (2026-12-28): stat tiles, compact form
+ * rows and stacked key/value rows instead of wide tables, reusing the
+ * dashboard's card head, pass-facts and explorer-lookup patterns. */
+.admin-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem;
+  margin: 0 0 1rem;
+}
+.admin-stat {
+  border: 1px solid var(--border); border-radius: var(--radius-m);
+  background: var(--lime-ghost); padding: 1rem 1.1rem; min-width: 0;
+}
+.admin-stat strong {
+  display: block; font-size: 1.9rem; line-height: 1.1; color: var(--lime);
+  letter-spacing: -0.03em; overflow-wrap: anywhere;
+}
+.admin-stat span {
+  display: block; margin-top: 0.35rem; color: var(--faint);
+  font-family: var(--font-mono); font-size: 0.72rem;
+  letter-spacing: 0.12em; text-transform: uppercase;
+}
+.admin-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: 0.8rem; align-items: end;
+}
+.admin-form-row label { margin-top: 0; }
+.admin-form-row .btn-row { margin: 0; }
+.admin-key-row input { font-family: inherit; }
+.admin-rows { display: grid; margin: 1.2rem 0 0; }
+.admin-row { border-top: 1px solid var(--hairline); padding: 0.9rem 0; min-width: 0; }
+.admin-row:first-child { border-top: 0; padding-top: 0; }
+.admin-row-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.6rem 1rem; flex-wrap: wrap;
+}
+.admin-row-top code { overflow-wrap: anywhere; min-width: 0; }
+.admin-row-actions { display: inline-flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.admin-row .pass-facts { margin: 0.6rem 0 0; }
+.admin-row .pass-facts div { padding: 0.4rem 0; }
+.admin-newkey {
+  border: 1px solid var(--border-strong); background: var(--lime-ghost);
+  border-radius: var(--radius-m); padding: 1.1rem 1.2rem; margin: 1.2rem 0;
+}
+.admin-newkey p { margin: 0 0 0.6rem; }
+.admin-newkey p:last-child { margin-bottom: 0; }
+.admin-newkey .btn-row { margin: 0.9rem 0 0; }
+.admin-note { margin: 1.1rem 0 0; font-size: 0.92rem; }
+@media (max-width: 640px) {
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-form-row { grid-template-columns: 1fr; }
+}

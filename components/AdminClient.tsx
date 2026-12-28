@@ -192,92 +192,77 @@ export default function AdminClient({
 
   return (
     <>
-      <div className="page-hero-left">
-        <h1>Admin</h1>
-        <p className="lead">
-          Owner-only panel: guild plans, API keys and usage counts. Nothing here is public —
-          every page and API route checks the owner identity server-side and answers 404 to
-          everyone else.
-        </p>
+      <div className="dash-head dash-head-compact">
+        <div>
+          <span className="eyebrow">Owner only</span>
+          <h1>Admin</h1>
+          <p className="dash-sub">
+            Guild plans, API keys and usage — checked server-side, 404 to everyone else.
+          </p>
+        </div>
       </div>
 
-      <section className="card" aria-labelledby="admin-setup">
-        <h2 id="admin-setup">Setup</h2>
-        <p>
-          Access is an allowlist of one identity id, set as the{" "}
-          <code>SPIRALID_ADMIN_IDENTITY_ID</code> environment variable in the environment the
-          app runs in. It takes the owner&apos;s identity id from the session — while signed
-          in as Dev, <code>GET /api/auth/session</code> returns it as{" "}
-          <code>identityId</code>. When the variable is unset, nobody can open this panel.
-          Sessions without an identity (wallet-only) never pass.
-        </p>
-        <p>
-          Guild plans here do exactly what{" "}
-          <code>bun scripts/set-guild-plan.ts &lt;guildId&gt; &lt;plan&gt; [endsAt]</code>{" "}
-          does. API keys use the same issuance and HMAC-SHA256 storage as before — the full
-          key is shown once, at creation, and never again.
-        </p>
-      </section>
-
-      <section className="card" aria-labelledby="admin-usage">
-        <h2 id="admin-usage">Usage</h2>
+      <section className="card dash-card" aria-labelledby="admin-usage">
+        <div className="dash-card-head">
+          <h2 id="admin-usage">Usage</h2>
+        </div>
         {usage === null ? (
           <p>Database not configured — counts are unavailable.</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>What</th>
-                  <th>Count</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usageRows.map(([label, count]) => (
-                  <tr key={label}>
-                    <td>{label}</td>
-                    <td>{fmtCount(count)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="admin-stats">
+            {usageRows.map(([label, count]) => (
+              <div className="admin-stat" key={label}>
+                <strong>{fmtCount(count)}</strong>
+                <span>{label}</span>
+              </div>
+            ))}
           </div>
         )}
-        <p>Counts only — no row contents, no personal data on this screen.</p>
+        <p className="dash-row-note">Counts only — no row contents, no personal data on this screen.</p>
       </section>
 
-      <section className="card" aria-labelledby="admin-plans">
-        <h2 id="admin-plans">Guild plans</h2>
+      <section className="card dash-card" aria-labelledby="admin-plans">
+        <div className="dash-card-head">
+          <h2 id="admin-plans">Guild plans</h2>
+        </div>
         <form onSubmit={submitPlan}>
-          <label htmlFor="admin-guild-id">Guild ID</label>
-          <input
-            id="admin-guild-id"
-            type="text"
-            value={guildId}
-            onChange={(event) => setGuildId(event.target.value)}
-            placeholder="Discord server (guild) ID"
-            autoComplete="off"
-            required
-          />
-          <label htmlFor="admin-plan">Plan</label>
-          <select id="admin-plan" value={plan} onChange={(event) => setPlan(event.target.value)}>
-            {PLAN_IDS.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="admin-ends-at">Ends at (optional — required for campaign)</label>
-          <input
-            id="admin-ends-at"
-            type="datetime-local"
-            value={endsAt}
-            onChange={(event) => setEndsAt(event.target.value)}
-          />
-          <div className="btn-row">
-            <button className="btn btn-primary" type="submit" disabled={busy || !guildId.trim()}>
-              Set plan
-            </button>
+          <div className="admin-form-row">
+            <div>
+              <label htmlFor="admin-guild-id">Guild ID</label>
+              <input
+                id="admin-guild-id"
+                type="text"
+                value={guildId}
+                onChange={(event) => setGuildId(event.target.value)}
+                placeholder="Discord server (guild) ID"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-plan">Plan</label>
+              <select id="admin-plan" value={plan} onChange={(event) => setPlan(event.target.value)}>
+                {PLAN_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="admin-ends-at">Ends at (optional — required for campaign)</label>
+              <input
+                id="admin-ends-at"
+                type="datetime-local"
+                value={endsAt}
+                onChange={(event) => setEndsAt(event.target.value)}
+              />
+            </div>
+            <div className="btn-row">
+              <button className="btn btn-primary" type="submit" disabled={busy || !guildId.trim()}>
+                Set plan
+              </button>
+            </div>
           </div>
         </form>
         {planMessage ? <p role="status">{planMessage}</p> : null}
@@ -286,47 +271,45 @@ export default function AdminClient({
         ) : plans.length === 0 ? (
           <p>No guild plans stored yet. Every guild without a row is on the Free plan.</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Guild ID</th>
-                  <th>Plan</th>
-                  <th>Ends at</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plans.map((row) => (
-                  <tr key={row.guildId}>
-                    <td>
-                      <code>{row.guildId}</code>
-                    </td>
-                    <td>{row.plan}</td>
-                    <td>{fmtDate(row.endsAt)}</td>
-                    <td>{fmtDate(row.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="admin-rows">
+            {plans.map((row) => (
+              <div className="admin-row" key={row.guildId}>
+                <div className="admin-row-top">
+                  <code>{row.guildId}</code>
+                  <span className="badge">{row.plan}</span>
+                </div>
+                <dl className="pass-facts">
+                  <div>
+                    <dt>Ends at</dt>
+                    <dd>{fmtDate(row.endsAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>Updated</dt>
+                    <dd>{fmtDate(row.updatedAt)}</dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
           </div>
         )}
       </section>
 
-      <section className="card" aria-labelledby="admin-keys">
-        <h2 id="admin-keys">API keys</h2>
+      <section className="card dash-card" aria-labelledby="admin-keys">
+        <div className="dash-card-head">
+          <h2 id="admin-keys">API keys</h2>
+        </div>
         <form onSubmit={submitKey}>
           <label htmlFor="admin-key-name">Label for the new key</label>
-          <input
-            id="admin-key-name"
-            type="text"
-            value={keyName}
-            onChange={(event) => setKeyName(event.target.value)}
-            placeholder="e.g. Prize Cabin — platform"
-            autoComplete="off"
-            required
-          />
-          <div className="btn-row">
+          <div className="explorer-lookup-row admin-key-row">
+            <input
+              id="admin-key-name"
+              type="text"
+              value={keyName}
+              onChange={(event) => setKeyName(event.target.value)}
+              placeholder="e.g. Prize Cabin — platform"
+              autoComplete="off"
+              required
+            />
             <button className="btn btn-primary" type="submit" disabled={busy || !keyName.trim()}>
               Issue key
             </button>
@@ -334,7 +317,7 @@ export default function AdminClient({
         </form>
         {keyMessage ? <p role="status">{keyMessage}</p> : null}
         {newKey ? (
-          <div className="card" role="status">
+          <div className="admin-newkey" role="status">
             <p>
               <strong>New key for “{newKeyName}” — shown once, copy it now:</strong>
             </p>
@@ -360,93 +343,115 @@ export default function AdminClient({
         ) : keys.length === 0 ? (
           <p>No API keys issued yet.</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Label</th>
-                  <th>Prefix</th>
-                  <th>Created</th>
-                  <th>Uses</th>
-                  <th>Last used</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {keys.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.name}</td>
-                    <td>
+          <div className="admin-rows">
+            {keys.map((row) => (
+              <div className="admin-row" key={row.id}>
+                <div className="admin-row-top">
+                  <strong>{row.name}</strong>
+                  <span className="admin-row-actions">
+                    {row.revokedAt ? (
+                      <span className="state-pill">Revoked</span>
+                    ) : (
+                      <span className="badge">Active</span>
+                    )}
+                    {!row.revokedAt ? (
+                      <button
+                        className="btn btn-outline btn-sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => revokeKey(row.id, row.name)}
+                      >
+                        Revoke
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+                <dl className="pass-facts">
+                  <div>
+                    <dt>Prefix</dt>
+                    <dd>
                       <code>{row.prefix}</code>
-                    </td>
-                    <td>{fmtDate(row.createdAt)}</td>
-                    <td>{row.useCount.toLocaleString("en-US")}</td>
-                    <td>{fmtDate(row.lastUsedAt)}</td>
-                    <td>{row.revokedAt ? `Revoked ${fmtDate(row.revokedAt)}` : "Active"}</td>
-                    <td>
-                      {!row.revokedAt ? (
-                        <button
-                          className="btn btn-outline btn-sm"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => revokeKey(row.id, row.name)}
-                        >
-                          Revoke
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Created</dt>
+                    <dd>{fmtDate(row.createdAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>Uses</dt>
+                    <dd>{row.useCount.toLocaleString("en-US")}</dd>
+                  </div>
+                  <div>
+                    <dt>Last used</dt>
+                    <dd>{fmtDate(row.lastUsedAt)}</dd>
+                  </div>
+                  {row.revokedAt ? (
+                    <div>
+                      <dt>Revoked</dt>
+                      <dd>{fmtDate(row.revokedAt)}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </div>
+            ))}
           </div>
         )}
       </section>
 
-      <section className="card" aria-labelledby="admin-audit">
-        <h2 id="admin-audit">Audit log</h2>
+      <section className="card dash-card" aria-labelledby="admin-audit">
+        <div className="dash-card-head">
+          <h2 id="admin-audit">Audit log</h2>
+          <span className="small">Latest 50</span>
+        </div>
         {audit === null ? (
           <p>Database not configured — audit entries are unavailable.</p>
         ) : audit.length === 0 ? (
           <p>No admin actions recorded yet. Issuing or revoking a key and setting a guild plan each write one entry here.</p>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Action</th>
-                  <th>Target</th>
-                  <th>Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {audit.map((row) => (
-                  <tr key={row.id}>
-                    <td>{fmtDate(row.createdAt)}</td>
-                    <td>
-                      <code>{row.action}</code>
-                    </td>
-                    <td>
+          <div className="admin-rows">
+            {audit.map((row) => (
+              <div className="admin-row" key={row.id}>
+                <div className="admin-row-top">
+                  <code>{row.action}</code>
+                  <span className="small">{fmtDate(row.createdAt)}</span>
+                </div>
+                <dl className="pass-facts">
+                  <div>
+                    <dt>Target</dt>
+                    <dd>
                       <code>{row.target}</code>
-                    </td>
-                    <td>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Change</dt>
+                    <dd>
                       <code>
                         {row.before !== null && row.before !== undefined
                           ? `${JSON.stringify(row.before)} → `
                           : ""}
                         {JSON.stringify(row.after)}
                       </code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
           </div>
         )}
-        <p>Append-only: entries are never edited or deleted by the code. The request IP is stored only as a truncated hash.</p>
+        <p className="dash-row-note">Append-only: entries are never edited or deleted by the code. The request IP is stored only as a truncated hash.</p>
       </section>
+
+      <p className="notice admin-note">
+        Setup: access is an allowlist of one identity id, set as the{" "}
+        <code>SPIRALID_ADMIN_IDENTITY_ID</code> environment variable. It takes the
+        owner&apos;s identity id from the session — while signed in as Dev,{" "}
+        <code>GET /api/auth/session</code> returns it as <code>identityId</code>.
+        When the variable is unset, nobody can open this panel. Sessions without an
+        identity (wallet-only) never pass. Guild plans here do exactly what{" "}
+        <code>bun scripts/set-guild-plan.ts &lt;guildId&gt; &lt;plan&gt; [endsAt]</code>{" "}
+        does. API keys use the same issuance and HMAC-SHA256 storage as before —
+        the full key is shown once, at creation, and never again.
+      </p>
     </>
   );
 }

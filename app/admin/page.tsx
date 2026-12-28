@@ -30,7 +30,7 @@ export default async function AdminPage() {
     listAdminAudit(50),
   ]);
   return (
-    <div className="page">
+    <div className="wrap page">
       <AdminClient initialPlans={plans} initialKeys={keys} usage={usage} initialAudit={audit} />
     </div>
   );
