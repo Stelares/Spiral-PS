@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
 import { AUDIENCE_RE } from "@/lib/credential";
 import { RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
-import { resolveVerifyAudience } from "@/lib/scoped-nullifier";
+import { ACTION_ID_RE, APP_ID_RE, resolveVerifyAudience } from "@/lib/zk-audience";
 import {
   audienceToField,
   isFieldElement,
@@ -35,8 +35,8 @@ const Body = z
     proof: Proof,
     publicSignals: z.tuple([FieldElement, FieldElement, FieldElement, FieldElement]),
     audience: z.string().regex(AUDIENCE_RE).optional(),
-    appId: z.string().regex(AUDIENCE_RE).optional(),
-    actionId: z.string().regex(AUDIENCE_RE).optional(),
+    appId: z.string().regex(APP_ID_RE).optional(),
+    actionId: z.string().regex(ACTION_ID_RE).optional(),
   })
   .refine((body) => Boolean(body.audience) || (Boolean(body.appId) && Boolean(body.actionId)), {
     message: "audience or appId + actionId is required",
@@ -53,7 +53,7 @@ const Body = z
  * Checks, in order: Groth16 proof valid against the published
  * verification key; the audience field matches the named audience
  * (legacy `audience`, or the domain-separated encoding of
- * `appId` + `actionId` — see lib/scoped-nullifier.ts); the
+ * `appId` + `actionId` — see lib/zk-audience.ts); the
  * commitment is registered and unexpired; the nullifier was never
  * used for this audience. A replayed proof fails the nullifier check.
  */

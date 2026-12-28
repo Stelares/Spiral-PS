@@ -10,7 +10,7 @@ import {
   rateLimit,
 } from "@/lib/http";
 import { observeFundingCluster } from "@/lib/funding-cluster";
-import { explorerLinksFor } from "@/lib/score-transparency";
+import { explorerLinksFor } from "@/lib/score-explain";
 import { humanityScore } from "@/lib/score";
 import { getSession } from "@/lib/session";
 import { passNeedsRevalidation } from "@/lib/pass";

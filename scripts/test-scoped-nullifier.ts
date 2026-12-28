@@ -1,19 +1,12 @@
 /**
- * Per-app / per-action nullifier scope tests.
+ * Per-app / per-action nullifier scope tests against the canonical
+ * lib/zk-audience.ts encoding (`<appId>.<actionId>`).
  * Run: bun scripts/test-scoped-nullifier.ts
- *
- * Covers derivation, uniqueness, domain separation, and the verify
- * audience resolver. Circuit proving stays in scripts/test-zk.ts;
- * these checks prove the scoped audience is a valid circuit audience
- * and that different (app, action) pairs cannot collide.
  */
 import { AUDIENCE_RE } from "../lib/credential";
 import { scopedAudience as sdkScopedAudience } from "../sdk/nullifier";
 import { audienceToField, computeNullifier, nullifierHash, randomZkSecret } from "../lib/zk";
-import {
-  resolveVerifyAudience,
-  scopedAudience,
-} from "../lib/scoped-nullifier";
+import { composeScopedAudience, resolveVerifyAudience } from "../lib/zk-audience";
 
 let passed = 0;
 let total = 0;
@@ -24,21 +17,20 @@ function check(name: string, cond: boolean, extra = "") {
   else process.exitCode = 1;
 }
 
-const a = scopedAudience("discord", "claim-role");
-const b = scopedAudience("discord", "claim-role");
-const c = scopedAudience("discord", "enter-giveaway");
-const d = scopedAudience("guildxyz", "claim-role");
+const a = composeScopedAudience("discord", "claim-role");
+const b = composeScopedAudience("discord", "claim-role");
+const c = composeScopedAudience("discord", "enter-giveaway");
+const d = composeScopedAudience("guildxyz", "claim-role");
 
 check("scoped audience is deterministic", a === b);
 check("scoped audience matches AUDIENCE_RE", AUDIENCE_RE.test(a), a);
 check("different action → different audience", a !== c);
 check("different app → different audience", a !== d);
-check("scoped audience is 33 chars", a.length === 33);
-check("scoped audience starts with s", a.startsWith("s"));
+check("scoped audience is app.action", a === "discord.claim-role");
 
 let threw = false;
 try {
-  scopedAudience("bad id", "claim");
+  composeScopedAudience("bad.id", "claim");
 } catch {
   threw = true;
 }
@@ -82,7 +74,7 @@ check(
   (await computeNullifier(otherSecret, a)) !== n1,
 );
 
-check("SDK scoped audience matches the server helper", (await sdkScopedAudience("discord", "claim-role")) === a);
+check("SDK scoped audience matches the server helper", sdkScopedAudience("discord", "claim-role") === a);
 check("nullifier hash is deterministic", nullifierHash(n1) === nullifierHash(n1b));
 check("nullifier hash differs across actions (replay scope)", nullifierHash(n1) !== nullifierHash(n2));
 

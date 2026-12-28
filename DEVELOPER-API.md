@@ -150,9 +150,9 @@ header, and are never logged or hard-coded in examples.
 ## 2b. ZK proof verify (per-app / per-action nullifier)
 
 `POST /api/zk/verify` accepts either a legacy `audience` or
-`appId` + `actionId`. The pair is hashed to a domain-separated
-audience (`sdk/nullifier.ts`, `lib/scoped-nullifier.ts`) that the
-existing Groth16 circuit already accepts — no circuit recompile.
+`appId` + `actionId`. The pair composes to `<appId>.<actionId>`
+(`sdk/nullifier.ts`, `lib/zk-audience.ts`), which the existing
+Groth16 circuit already accepts — no circuit recompile.
 The circuit nullifier is `Poseidon(secret, audience)`, so the same
 identity yields a different nullifier per action. Replay of the
 same proof for the same scope is rejected.

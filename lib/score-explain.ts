@@ -145,3 +145,36 @@ export function improvementItems(input: {
   }
   return items;
 }
+
+/** Public explorer address pages, keyed by score-network id. */
+const EXPLORER_ADDRESS_BASE: Record<string, string> = {
+  ethereum: "https://etherscan.io/address/",
+  polygon: "https://polygonscan.com/address/",
+  base: "https://basescan.org/address/",
+  arbitrum: "https://arbiscan.io/address/",
+  optimism: "https://optimistic.etherscan.io/address/",
+  "polygon-amoy": "https://amoy.polygonscan.com/address/",
+};
+
+/** Public explorer URL for a wallet on one score network, or null. */
+export function explorerAddressUrl(networkId: string, address: string): string | null {
+  const base = EXPLORER_ADDRESS_BASE[networkId];
+  if (!base) return null;
+  const clean = address.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(clean)) return null;
+  return `${base}${clean}`;
+}
+
+/** Explorer links for every network in a breakdown, keyed by network id. */
+export function explorerLinksFor(
+  address: string | null | undefined,
+  breakdown: readonly { id: string }[],
+): Record<string, string> {
+  if (!address) return {};
+  const out: Record<string, string> = {};
+  for (const signal of breakdown) {
+    const url = explorerAddressUrl(signal.id, address);
+    if (url) out[signal.id] = url;
+  }
+  return out;
+}

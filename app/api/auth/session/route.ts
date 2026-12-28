@@ -2,7 +2,7 @@ import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passNeedsRevalidation, passPath } from "@/lib/pass";
 import { storedFundingCluster, type FundingClusterSignal } from "@/lib/funding-cluster";
-import { explorerLinksFor } from "@/lib/score-transparency";
+import { explorerLinksFor } from "@/lib/score-explain";
 import { humanityScore, type NetworkSignal } from "@/lib/score";
 import { getSession, rotateSessionIfDue } from "@/lib/session";
 import { getVerificationStateForSession, sessionVerificationFields } from "@/lib/verification";

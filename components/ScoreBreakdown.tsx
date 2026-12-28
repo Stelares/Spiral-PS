@@ -8,7 +8,7 @@ import {
   type ImproveItem,
 } from "@/lib/score-explain";
 import type { Dictionary } from "@/lib/i18n";
-import { explorerLinksFor } from "@/lib/score-transparency";
+import { explorerLinksFor } from "@/lib/score-explain";
 
 // Same "{name}" placeholder fill as DashboardClient: templates keep
 // word order per language; values are numbers, never copy.

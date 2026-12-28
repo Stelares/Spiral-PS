@@ -105,3 +105,31 @@ export function parseScopedAudience(audience: string): { appId: string; actionId
 export function isScopedAudience(audience: string): boolean {
   return parseScopedAudience(audience) !== null;
 }
+
+/**
+ * Resolve the audience a verify request is scoped to.
+ * Callers may send a raw `audience`, or `appId` + `actionId`.
+ * Sending both is allowed only when the raw audience equals the
+ * composed `<appId>.<actionId>` string.
+ */
+export function resolveVerifyAudience(input: {
+  audience?: string;
+  appId?: string;
+  actionId?: string;
+}): { audience: string; appId: string | null; actionId: string | null } {
+  const hasScope = input.appId !== undefined || input.actionId !== undefined;
+  if (hasScope) {
+    if (!input.appId || !input.actionId) {
+      throw new Error("appId and actionId must both be provided");
+    }
+    const scoped = composeScopedAudience(input.appId, input.actionId);
+    if (input.audience !== undefined && input.audience !== scoped) {
+      throw new Error("audience does not match appId + actionId");
+    }
+    return { audience: scoped, appId: input.appId, actionId: input.actionId };
+  }
+  if (!input.audience || !isPlainAudience(input.audience)) {
+    throw new Error("audience is required");
+  }
+  return { audience: input.audience, appId: null, actionId: null };
+}
