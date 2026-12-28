@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Example: verify a public Spiral Pass.
  * No API key needed (60 req/min). Run: bun sdk/examples/basic.ts

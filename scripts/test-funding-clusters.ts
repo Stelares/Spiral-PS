@@ -8,6 +8,7 @@
  * Run: bun scripts/test-funding-clusters.ts
  */
 import { hashIdentifier } from "../lib/sybil-cluster";
+import { loadSybilConfig } from "../lib/sybil-config";
 import {
   clusterWalletsFromHistory,
   runFundingClusterShadowSample,
@@ -170,5 +171,27 @@ const shadowOff = await runFundingClusterShadowSample(null, {
 check("shadow off returns null (kill switch respected)", shadowOff === null);
 if (prevShadow === undefined) delete process.env.SPIRALID_TRUST_SHADOW;
 else process.env.SPIRALID_TRUST_SHADOW = prevShadow;
+
+// Config override: raising the flag minimum hides the size-4 cluster.
+const prevFlagMin = process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN;
+const prevMedium = process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN;
+const prevHigh = process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN;
+process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN = "5";
+process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN = "7";
+process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN = "12";
+const raised = clusterWalletsFromHistory([
+  { walletId: wallet(1), firstFunderHash: funderAHash },
+  { walletId: wallet(2), firstFunderHash: funderAHash },
+  { walletId: wallet(3), firstFunderHash: funderAHash },
+  { walletId: wallet(4), firstFunderHash: funderAHash },
+]);
+check("config override: size-4 cluster is below the raised flag min", raised.clusters.length === 0);
+check("config override loader sees the raised flag min", loadSybilConfig().clusterFlagMin === 5);
+if (prevFlagMin === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN = prevFlagMin;
+if (prevMedium === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN = prevMedium;
+if (prevHigh === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN = prevHigh;
 
 console.log(`\n${passed}/${total} funding-cluster checks passed`);

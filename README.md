@@ -86,6 +86,9 @@ embeddable SVG badge for the Spiral Pass.
   Verified, cap 40, low-value use only)
 - `ZK-DESIGN.md` — real Groth16 ZK proofs (live; single-operator
   ceremony caveat stated honestly)
+- `docs/SYBIL-RESISTANCE.md` — anti-Sybil mechanism; production
+  thresholds are configured privately
+- `LICENSING.md` — which paths are BSL 1.1 vs Apache 2.0
 - `AUTH-FUNCTIONAL.md` — functional auth (wallet, Google, passkey,
   recovery codes) + Spiral Connect server
 - `DEVELOPER-API.md` — public verify API, SDK skeleton, signed-webhook
@@ -98,14 +101,8 @@ embeddable SVG badge for the Spiral Pass.
 
 Never commit a real `.env` — only `.env.example` with variable names.
 
-## License
+## Licensing
 
-This repository is licensed under the Business Source License 1.1
-(`LICENSE`, SPDX `BUSL-1.1`). You may copy, modify, create derivative
-works, redistribute, and make non-production use of the work.
-Production use requires a commercial license from Spiral ID
-(`Additional Use Grant: None`). On the Change Date (2030-12-28), or
-the fourth anniversary of the first publicly available distribution
-of a specific version, whichever comes first, that version converts
-to the Apache License, Version 2.0. The Business Source License is
-not an Open Source license.
+See [`LICENSING.md`](LICENSING.md). The application and backend are under
+the Business Source License 1.1 (`LICENSE`). The SDK (`sdk/`) and circuits
+(`circuits/`) are under the Apache License 2.0.

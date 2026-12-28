@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a defect in Spiral ID
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do **not** use this form for security
+        vulnerabilities. Email the contact in
+        [SECURITY.md](https://github.com/Stelares/Spiral-PS/blob/main/SECURITY.md)
+        and in https://www.spiralid.com/.well-known/security.txt.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Steps, request, or script that shows the bug.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App / UI
+        - API / backend
+        - SDK
+        - Circuits / ZK
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Git SHA, release, or "production" if you only saw this on spiralid.com.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Logs with secrets removed, screenshots, environment.

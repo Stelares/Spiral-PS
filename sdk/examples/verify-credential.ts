@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Example: verify a signed credential offline (no API call).
  * The credential JWT comes from the holder — never hard-code one.

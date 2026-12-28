@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { loadSybilConfig, SYBIL_CONFIG_DEFAULTS } from "./sybil-config";
 
 /**
  * Sybil cluster detection by common funding source — SHADOW ONLY,
@@ -94,7 +95,7 @@ export interface SybilCluster {
   size: number;
   /** Member wallet ids, SHA-256 hashed (first 12 hex) — never raw. */
   membersHashed: string[];
-  /** Size heuristic: >= 10 high, >= 5 medium, else low. */
+  /** Size heuristic from configured medium/high bands. */
   risk: ClusterRisk;
   /** Plain-words reason, with the size and the caveat. */
   reason: string;
@@ -113,13 +114,13 @@ export interface SybilClusterReport {
   summary: string;
 }
 
-/** Minimum cluster size to flag. Pairs are ordinary (same exchange,
- *  same on-ramp), so the default is 3. */
-export const SYBIL_CLUSTER_MIN_SIZE = 3;
-/** Size >= this → "high" risk label. */
-export const SYBIL_CLUSTER_HIGH_SIZE = 10;
-/** Size >= this → "medium" risk label. */
-export const SYBIL_CLUSTER_MEDIUM_SIZE = 5;
+/** Development fallback: minimum cluster size to flag. Live value
+ *  comes from `loadSybilConfig()`. Pairs stay ordinary. */
+export const SYBIL_CLUSTER_MIN_SIZE = SYBIL_CONFIG_DEFAULTS.clusterFlagMin;
+/** Development fallback: size >= this → "high" risk label. */
+export const SYBIL_CLUSTER_HIGH_SIZE = SYBIL_CONFIG_DEFAULTS.clusterHighMin;
+/** Development fallback: size >= this → "medium" risk label. */
+export const SYBIL_CLUSTER_MEDIUM_SIZE = SYBIL_CONFIG_DEFAULTS.clusterMediumMin;
 
 /** SHA-256, first 12 hex chars, of a normalised identifier.
  *  Normalisation: trim + lowercase (addresses and tx hashes are
@@ -137,8 +138,9 @@ export function isFundingSourceHash(value: string | null | undefined): value is 
 }
 
 function riskForSize(size: number): ClusterRisk {
-  if (size >= SYBIL_CLUSTER_HIGH_SIZE) return "high";
-  if (size >= SYBIL_CLUSTER_MEDIUM_SIZE) return "medium";
+  const config = loadSybilConfig();
+  if (size >= config.clusterHighMin) return "high";
+  if (size >= config.clusterMediumMin) return "medium";
   return "low";
 }
 
@@ -160,7 +162,7 @@ export function detectFundingClusters(
   wallets: ClusterWalletInput[],
   opts: { minClusterSize?: number } = {},
 ): SybilClusterReport {
-  const minSize = opts.minClusterSize ?? SYBIL_CLUSTER_MIN_SIZE;
+  const minSize = opts.minClusterSize ?? loadSybilConfig().clusterFlagMin;
   const groups = new Map<string, { kind: "first-funder" | "funding-tx"; members: string[] }>();
   let unknownFundingCount = 0;
 

@@ -1,4 +1,5 @@
 import { PASS_REVALIDATION_DAYS, passNeedsRevalidation } from "./pass";
+import { loadSybilConfig, SYBIL_CONFIG_DEFAULTS } from "./sybil-config";
 
 /**
  * Anomaly heuristics + score decay — SHADOW ONLY, never a decision.
@@ -59,11 +60,11 @@ export interface AnomalyFlag {
  *  counts as "long inactivity". 180 days: a wallet asleep for half
  *  a year that suddenly transacts is worth observing; shorter gaps
  *  are ordinary (people come back after a few months). */
-export const ACTIVITY_SPIKE_MIN_DORMANT_DAYS = 180;
+export const ACTIVITY_SPIKE_MIN_DORMANT_DAYS = SYBIL_CONFIG_DEFAULTS.spikeMinDormantDays;
 /** Minimum transactions inside the recent window for a spike. */
-export const ACTIVITY_SPIKE_MIN_RECENT_TX = 5;
+export const ACTIVITY_SPIKE_MIN_RECENT_TX = SYBIL_CONFIG_DEFAULTS.spikeMinRecentTx;
 /** Length of the recent window in days when the caller omits it. */
-export const ACTIVITY_SPIKE_DEFAULT_WINDOW_DAYS = 30;
+export const ACTIVITY_SPIKE_DEFAULT_WINDOW_DAYS = SYBIL_CONFIG_DEFAULTS.spikeWindowDays;
 
 export interface ActivitySpikeInput {
   /**
@@ -95,7 +96,8 @@ export function detectActivitySpike(input: ActivitySpikeInput): AnomalyFlag {
   const id = "activity-spike-after-inactivity";
   const dormant = input.dormantDaysBeforeWindow;
   const recent = input.recentTxCount;
-  const windowDays = input.windowDays ?? ACTIVITY_SPIKE_DEFAULT_WINDOW_DAYS;
+  const config = loadSybilConfig();
+  const windowDays = input.windowDays ?? config.spikeWindowDays;
   if (dormant === null || dormant === undefined || !Number.isFinite(dormant)) {
     return {
       id,
@@ -119,12 +121,12 @@ export function detectActivitySpike(input: ActivitySpikeInput): AnomalyFlag {
     input.walletAgeDays !== null && input.walletAgeDays !== undefined && Number.isFinite(input.walletAgeDays)
       ? `; wallet first seen ${Math.floor(input.walletAgeDays)} days ago`
       : "";
-  if (dormant < ACTIVITY_SPIKE_MIN_DORMANT_DAYS || recent < ACTIVITY_SPIKE_MIN_RECENT_TX) {
+  if (dormant < config.spikeMinDormantDays || recent < config.spikeMinRecentTx) {
     return {
       id,
       raised: false,
       subScore: 0,
-      reason: `activity spike: not raised — dormant ${Math.floor(dormant)} days (floor ${ACTIVITY_SPIKE_MIN_DORMANT_DAYS}), ${Math.floor(recent)} txs in the last ${windowDays} days (floor ${ACTIVITY_SPIKE_MIN_RECENT_TX})${ageNote}`,
+      reason: `activity spike: not raised — dormant ${Math.floor(dormant)} days (floor ${config.spikeMinDormantDays}), ${Math.floor(recent)} txs in the last ${windowDays} days (floor ${config.spikeMinRecentTx})${ageNote}`,
       dataKnown: true,
     };
   }
@@ -132,8 +134,8 @@ export function detectActivitySpike(input: ActivitySpikeInput): AnomalyFlag {
     100,
     Math.round(
       50 +
-        Math.min(25, (dormant - ACTIVITY_SPIKE_MIN_DORMANT_DAYS) / 12) +
-        Math.min(25, recent - ACTIVITY_SPIKE_MIN_RECENT_TX),
+        Math.min(25, (dormant - config.spikeMinDormantDays) / 12) +
+        Math.min(25, recent - config.spikeMinRecentTx),
     ),
   );
   return {
@@ -167,9 +169,9 @@ export interface GasPeriodSummary {
 }
 
 /** Minimum txs sampled per period before a shift is trusted. */
-export const GAS_PATTERN_MIN_TX_PER_PERIOD = 5;
+export const GAS_PATTERN_MIN_TX_PER_PERIOD = SYBIL_CONFIG_DEFAULTS.gasMinTxPerPeriod;
 /** Mean gas price must move by at least this factor to count as abrupt. */
-export const GAS_PATTERN_MIN_RATIO = 3;
+export const GAS_PATTERN_MIN_RATIO = SYBIL_CONFIG_DEFAULTS.gasMinRatio;
 
 export interface GasPatternInput {
   baseline: GasPeriodSummary;
@@ -189,6 +191,7 @@ export interface GasPatternInput {
  */
 export function detectGasPatternChange(input: GasPatternInput): AnomalyFlag {
   const id = "abrupt-gas-pattern-change";
+  const config = loadSybilConfig();
   const b = input.baseline;
   const r = input.recent;
   const bMean = b.meanGwei;
@@ -209,26 +212,26 @@ export function detectGasPatternChange(input: GasPatternInput): AnomalyFlag {
     };
   }
   if (
-    (bTx !== null && bTx !== undefined && bTx < GAS_PATTERN_MIN_TX_PER_PERIOD) ||
-    (rTx !== null && rTx !== undefined && rTx < GAS_PATTERN_MIN_TX_PER_PERIOD)
+    (bTx !== null && bTx !== undefined && bTx < config.gasMinTxPerPeriod) ||
+    (rTx !== null && rTx !== undefined && rTx < config.gasMinTxPerPeriod)
   ) {
     return {
       id,
       raised: false,
       subScore: 0,
-      reason: `gas-pattern change: unknown — too few sampled transactions per period (baseline ${bTx ?? "unknown"}, recent ${rTx ?? "unknown"}, need >= ${GAS_PATTERN_MIN_TX_PER_PERIOD} each)`,
+      reason: `gas-pattern change: unknown — too few sampled transactions per period (baseline ${bTx ?? "unknown"}, recent ${rTx ?? "unknown"}, need >= ${config.gasMinTxPerPeriod} each)`,
       dataKnown: false,
     };
   }
   const ratio = rMean / bMean;
   const direction = ratio >= 1 ? "rose" : "fell";
   const magnitude = ratio >= 1 ? ratio : 1 / ratio;
-  if (magnitude < GAS_PATTERN_MIN_RATIO) {
+  if (magnitude < config.gasMinRatio) {
     return {
       id,
       raised: false,
       subScore: 0,
-      reason: `gas-pattern change: not raised — mean gas price moved ${direction} ${magnitude.toFixed(2)}x (baseline ${bMean} gwei → recent ${rMean} gwei, floor ${GAS_PATTERN_MIN_RATIO}x)`,
+      reason: `gas-pattern change: not raised — mean gas price moved ${direction} ${magnitude.toFixed(2)}x (baseline ${bMean} gwei → recent ${rMean} gwei, floor ${config.gasMinRatio}x)`,
       dataKnown: true,
     };
   }
@@ -266,9 +269,9 @@ export interface BridgeUsageSummary {
 }
 
 /** Minimum txs in the window before a share is trusted. */
-export const BRIDGE_USAGE_MIN_TX = 5;
+export const BRIDGE_USAGE_MIN_TX = SYBIL_CONFIG_DEFAULTS.bridgeMinTx;
 /** Share of txs via bridges/withdrawals that counts as "bridge-only". */
-export const BRIDGE_USAGE_MIN_SHARE = 0.8;
+export const BRIDGE_USAGE_MIN_SHARE = SYBIL_CONFIG_DEFAULTS.bridgeMinShare;
 
 /**
  * Pure: is the wallet used (almost) only to withdraw via bridges?
@@ -283,6 +286,7 @@ export const BRIDGE_USAGE_MIN_SHARE = 0.8;
  */
 export function detectBridgeOnlyUsage(input: BridgeUsageSummary): AnomalyFlag {
   const id = "bridge-only-withdrawal-usage";
+  const config = loadSybilConfig();
   const total = input.totalTxCount;
   const bridge = input.bridgeTxCount;
   if (
@@ -298,22 +302,22 @@ export function detectBridgeOnlyUsage(input: BridgeUsageSummary): AnomalyFlag {
       dataKnown: false,
     };
   }
-  if (total < BRIDGE_USAGE_MIN_TX) {
+  if (total < config.bridgeMinTx) {
     return {
       id,
       raised: false,
       subScore: 0,
-      reason: `bridge-only usage: not raised — only ${Math.floor(total)} txs in the window (need >= ${BRIDGE_USAGE_MIN_TX} to judge a share)`,
+      reason: `bridge-only usage: not raised — only ${Math.floor(total)} txs in the window (need >= ${config.bridgeMinTx} to judge a share)`,
       dataKnown: true,
     };
   }
   const share = Math.max(0, Math.min(1, bridge / total));
-  if (share < BRIDGE_USAGE_MIN_SHARE) {
+  if (share < config.bridgeMinShare) {
     return {
       id,
       raised: false,
       subScore: 0,
-      reason: `bridge-only usage: not raised — ${Math.floor(bridge)}/${Math.floor(total)} txs (${Math.round(share * 100)}%) via bridges/withdrawals (floor ${Math.round(BRIDGE_USAGE_MIN_SHARE * 100)}%)`,
+      reason: `bridge-only usage: not raised — ${Math.floor(bridge)}/${Math.floor(total)} txs (${Math.round(share * 100)}%) via bridges/withdrawals (floor ${Math.round(config.bridgeMinShare * 100)}%)`,
       dataKnown: true,
     };
   }
@@ -418,9 +422,9 @@ export function detectAnomalies(input: AnomalyInput = {}): AnomalyReport {
  * Unknown last activity → NO decay (factor 1): unknown is not
  * stale, it is unmeasured.
  */
-export const SCORE_DECAY_GRACE_DAYS = 30;
-export const SCORE_DECAY_PER_DAY = 0.002;
-export const SCORE_DECAY_FLOOR = 0.5;
+export const SCORE_DECAY_GRACE_DAYS = SYBIL_CONFIG_DEFAULTS.decayGraceDays;
+export const SCORE_DECAY_PER_DAY = SYBIL_CONFIG_DEFAULTS.decayPerDay;
+export const SCORE_DECAY_FLOOR = SYBIL_CONFIG_DEFAULTS.decayFloor;
 
 export interface DecayedScore {
   /** Live V1 score, 0–100, unchanged (echoed for comparison). */
@@ -463,19 +467,20 @@ export function applyScoreDecay(
     };
   }
   const days = Math.floor(daysSinceLastActivity);
-  if (days <= SCORE_DECAY_GRACE_DAYS) {
+  const config = loadSybilConfig();
+  if (days <= config.decayGraceDays) {
     return {
       liveScore: Math.round(live * 10) / 10,
       decayedScore: Math.round(live * 10) / 10,
       decayFactor: 1,
       daysSinceLastActivity: days,
       decayed: false,
-      reason: `score decay: not applied — last activity ${days} days ago, inside the ${SCORE_DECAY_GRACE_DAYS}-day grace period`,
+      reason: `score decay: not applied — last activity ${days} days ago, inside the ${config.decayGraceDays}-day grace period`,
     };
   }
   const factor = Math.max(
-    SCORE_DECAY_FLOOR,
-    1 - (days - SCORE_DECAY_GRACE_DAYS) * SCORE_DECAY_PER_DAY,
+    config.decayFloor,
+    1 - (days - config.decayGraceDays) * config.decayPerDay,
   );
   const decayed = Math.round(live * factor * 10) / 10;
   return {
@@ -484,7 +489,7 @@ export function applyScoreDecay(
     decayFactor: Math.round(factor * 1000) / 1000,
     daysSinceLastActivity: days,
     decayed: true,
-    reason: `score decay: applied — last activity ${days} days ago (${days - SCORE_DECAY_GRACE_DAYS} days past the ${SCORE_DECAY_GRACE_DAYS}-day grace), factor ${Math.round(factor * 1000) / 1000} (floor ${SCORE_DECAY_FLOOR}); display only — the stored/live score and the seal are unchanged`,
+    reason: `score decay: applied — last activity ${days} days ago (${days - config.decayGraceDays} days past the ${config.decayGraceDays}-day grace), factor ${Math.round(factor * 1000) / 1000} (floor ${config.decayFloor}); display only — the stored/live score and the seal are unchanged`,
   };
 }
 
