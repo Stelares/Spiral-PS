@@ -4,10 +4,10 @@ Prove you're human. Spiral ID is proof of humanity for the age of AI — no
 documents, no biometrics. Verify once with your wallet, pass a fresh
 human check, and earn the Verified Human seal (score 50+, human check
 valid 30 days, wallet active 90+ days — legacy seals verified before
-2026-12-19 keep the seal while the score is fresh; see `TRUST-ENGINE.md`
-§ "Verificação — bar A ativado como decisão (P1)"). Share your Spiral
-Pass anywhere: `spiralid.com/@yourhandle` or the short
-`spiralid.com/p/<code>`. Wallet-free accounts (Google sign-in or passkey)
+2026-12-19 keep the seal while the score is fresh; see `SECURITY.md`
+for the verification bar). Share your Spiral Pass anywhere:
+`spiralid.com/@yourhandle` or the short `spiralid.com/p/<code>`.
+Wallet-free accounts (Google sign-in or passkey)
 can reach Basic Verified — an authenticated account plus a fresh human
 check, never the Verified Human seal.
 
@@ -81,10 +81,7 @@ embeddable SVG badge for the Spiral Pass.
 
 ## Docs in this repo
 
-- `DESIGN.md` — design references, system and layout rules
 - `SECURITY.md` — security model, score engine, API keys, next phase
-- `TRUST-ENGINE.md` — Trust Engine V2 (shadow in production, V1 decides),
-  wallet-age source, verification bar A
 - `SOCIAL-VERIFY.md` — no-wallet Discord verification (Community
   Verified, cap 40, low-value use only)
 - `ZK-DESIGN.md` — real Groth16 ZK proofs (live; single-operator
@@ -99,8 +96,6 @@ embeddable SVG badge for the Spiral Pass.
 - `PASS-EVOLUTION.md` — Spiral Pass: QR, trust levels, revocation,
   90-day revalidation
 - `SPIRAL-CONNECT.md` — Spiral Connect helpers + demo
-- `LEGAL-REVIEW-2026-12-17.md` — internal legal review (NOT legal
-  advice; drafts unpublished, lawyer still needed)
 - `SECURITY-AUDIT-SCOPE.md` — external audit / bug bounty scope
   (prepared, not hired/launched)
 
