@@ -9,6 +9,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHmac, createPrivateKey, hkdfSync } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SignJWT } from "jose";
 
 export {};
@@ -261,11 +263,14 @@ const unknownRes = await webhookPost(
 check("webhook unknown event type still returns 200", unknownRes.status === 200);
 
 // ---------- P1-5: production fail-closed (child process, real NODE_ENV) ----------
+const credentialModule = pathToFileURL(
+  join(dirname(fileURLToPath(import.meta.url)), "../lib/credential.ts"),
+).href;
 const prodCheck = spawnSync(
   "bun",
   [
     "-e",
-    `const { issueCredential } = await import("/home/hatch/workspace/spiral-id-v2/lib/credential.ts");
+    `const { issueCredential } = await import(${JSON.stringify(credentialModule)});
      try {
        await issueCredential({ passId: "spiral_0123456789abcdef0123456789abcdef", score: 0.9, isVerified: true, audience: "x" });
        console.log("NO_THROW");
