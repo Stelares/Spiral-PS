@@ -432,6 +432,10 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
     assert(disclaimer.test(dict.docs.basicNote), `${label}: docs.basicNote disclaims the seal`);
     assert(dict.docs.basicCredentialStrong.includes("Basic Verified"), `${label}: docs.basicCredentialStrong names the level`);
     assert(disclaimer.test(dict.docs.basicCredentialTextD), `${label}: docs.basicCredentialTextD disclaims the seal`);
+    // Dashboard (DashboardClient.tsx renders these keys): the level
+    // name and the no-pass explanation that disclaims the seal.
+    assert(dict.dashboard.basicVerifiedHeading.includes("Basic Verified"), `${label}: dashboard.basicVerifiedHeading names the level`);
+    assert(disclaimer.test(dict.dashboard.noPass.basicIntroB), `${label}: dashboard.noPass.basicIntroB disclaims the seal`);
   }
 
   // 2. Source seams: each surface actually renders those dictionary keys.
@@ -449,10 +453,15 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
   assert(docs.includes("d.basicNote"), "docs renders docs.basicNote");
   assert(docs.includes("d.basicCredentialStrong"), "docs renders docs.basicCredentialStrong");
   assert(docs.includes("d.basicCredentialTextD"), "docs renders docs.basicCredentialTextD");
+  const dashboard = readFileSync(join(root, "components/DashboardClient.tsx"), "utf8");
+  assert(dashboard.includes("d.basicVerifiedHeading"), "DashboardClient renders dashboard.basicVerifiedHeading");
+  assert(dashboard.includes("d.noPass.basicIntroB"), "DashboardClient renders dashboard.noPass.basicIntroB");
 
   // 3. Surfaces that still carry literal copy in source keep the old check.
+  // (DashboardClient.tsx used to be here; its Basic Verified copy is
+  // dict-driven now, so it is covered by the resolved-dict assertions
+  // in part 1 and the seams in part 2 instead.)
   const literalFiles = [
-    "components/DashboardClient.tsx",
     "DEVELOPER-API.md",
     "SPIRAL-CONNECT.md",
   ];
