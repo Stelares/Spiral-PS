@@ -104,7 +104,13 @@ export async function GET(request: Request, { params }: Props) {
   if (!ipRate.allowed) {
     return fail("Too many requests", 429, "RATE_LIMITED", rateLimitHeaders(ipRate));
   }
-  const rateHeaders = rateLimitHeaders(ipRate);
+  const rateHeaders = {
+    ...rateLimitHeaders(ipRate),
+    // Short public cache: the score engine already caches a wallet
+    // read for 60s, so a 15s CDN/browser cache cuts repeat lookups
+    // without serving a stale seal for long. Private 404s stay uncached.
+    "Cache-Control": "public, max-age=15, stale-while-revalidate=30",
+  };
   const { id } = await params;
   // The public URL form is /api/verify/@handle (home + docs): strip
   // a leading "@" before any lookup so @demo / @<handle> resolve

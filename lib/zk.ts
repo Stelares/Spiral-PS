@@ -249,7 +249,10 @@ export async function verifyZkProof(proof: unknown, publicSignals: unknown): Pro
     if (!publicSignals.every(isFieldElement)) return false;
     // A proof for "Verified Human" must claim a threshold of at least 1:
     // threshold 0 would make the statement trivial (any band qualifies).
-    if (BigInt(publicSignals[2] as string) < 1n) return false;
+    const threshold = BigInt(publicSignals[2] as string);
+    // Threshold 0 is trivial; anything above 2 is outside the circuit's
+    // band range {0,1,2} and cannot be a statement this key verifies.
+    if (threshold < 1n || threshold > 2n) return false;
     const p = proof as ZkProof;
     // snarkjs unstringifies first: fromObject() needs BigInts, not
     // the JSON decimal strings. Passing strings silently produces

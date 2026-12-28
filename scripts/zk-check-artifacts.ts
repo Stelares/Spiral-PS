@@ -157,6 +157,26 @@ try {
 }
 check("vkey exported from shipped zkey matches lib/zk-vkey.json", vkeyMatch, vkeyDetail);
 
+// 4b. Ceremony-v1 snapshot: until an MPC ceremony replaces the live
+// key, the archived vkey must stay parsed-JSON equal to the live one.
+// After a new ceremony this check is expected to fail until the
+// snapshot docs are updated — that is the point of the archive.
+const archiveVkeyPath = join(root, "circuits", "archive", "ceremony-v1", "zk-vkey.json");
+if (existsSync(archiveVkeyPath)) {
+  try {
+    const live = JSON.parse(readFileSync(join(root, "lib", "zk-vkey.json"), "utf8")) as unknown;
+    const archived = JSON.parse(readFileSync(archiveVkeyPath, "utf8")) as unknown;
+    check(
+      "ceremony-v1 snapshot vkey matches live lib/zk-vkey.json",
+      JSON.stringify(live) === JSON.stringify(archived),
+    );
+  } catch (err) {
+    check("ceremony-v1 snapshot vkey matches live lib/zk-vkey.json", false, ` (${String(err)})`);
+  }
+} else {
+  check("ceremony-v1 snapshot vkey is present", false, " (circuits/archive/ceremony-v1/zk-vkey.json missing)");
+}
+
 // 5. Artifact URLs carry the version (cache-busting).
 check("artifact version is a positive integer", Number.isInteger(ZK_ARTIFACT_VERSION) && ZK_ARTIFACT_VERSION >= 1);
 check("wasm url carries the artifact version", ZK_WASM_URL === `/zk/spiral-human.wasm?v=${ZK_ARTIFACT_VERSION}`);

@@ -80,7 +80,10 @@ What it does NOT prove (honest limits, also on /trust and /docs):
 - **Offline:** fetch `/.well-known/zk-vkey.json`, run
   `snarkjs.groth16.verify(vkey, publicSignals, proof)`. No API call,
   no tracking of where the proof is used.
-- **Via API:** `POST /api/zk/verify` with `{proof, publicSignals}`.
+- **Via API:** `POST /api/zk/verify` with `{proof, publicSignals, audience}`
+  or `{proof, publicSignals, appId, actionId}`. The pair `(appId, actionId)`
+  is hashed to a domain-separated audience (`lib/scoped-nullifier.ts`) so
+  one identity can prove once per action without a circuit change.
   The server: verifies the Groth16 proof, checks the commitment is
   registered and unexpired, checks the nullifier was never used for
   this audience, then records the nullifier

@@ -63,6 +63,13 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }],
       },
       {
+        // Public verification keys. The ZK vkey changes only with a
+        // new ceremony (ZK_ARTIFACT_VERSION); JWKS changes on key
+        // rotation. Both are safe to cache at the edge.
+        source: "/.well-known/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=86400" }],
+      },
+      {
         // Service worker must never be served stale: browsers check it
         // for updates, and a cached copy would pin an old worker.
         source: "/sw.js",

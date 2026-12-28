@@ -26,6 +26,7 @@ import {
 } from "@/lib/zk";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 const Body = z.object({
   commitment: z.string().refine(isFieldElement, "commitment must be a bn128 field element"),

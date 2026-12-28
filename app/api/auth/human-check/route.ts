@@ -2,9 +2,11 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import {
   RATE_LIMIT_20_PER_MIN,
+  RATE_LIMIT_60_PER_MIN,
   RATE_LIMIT_WINDOW_1D_MS,
   RATE_LIMIT_WINDOW_1H_MS,
   fail,
+  guardIpLimit,
   guardedRoute,
   handleError,
   ok,
@@ -52,8 +54,10 @@ const bodySchema = z.object({
  * already has an identity session and the check is configured, a
  * fresh single-use nonce is issued for the widget attempt.
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const limited = await guardIpLimit(request, "human-check-config", RATE_LIMIT_60_PER_MIN, { withHeaders: true });
+    if (limited) return limited;
     const configured = isHumanCheckConfigured();
     if (!configured) return ok({ configured: false, siteKey: null, nonce: null });
     const session = await getSession().catch(() => null);
