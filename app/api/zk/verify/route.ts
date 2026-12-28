@@ -3,6 +3,11 @@ import { ensureSchema, getDb } from "@/lib/db";
 import { AUDIENCE_RE } from "@/lib/credential";
 import { RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import {
+  ACTION_ID_RE,
+  APP_ID_RE,
+  composeScopedAudience,
+} from "@/lib/zk-audience";
+import {
   audienceToField,
   isFieldElement,
   nullifierHash,
@@ -28,11 +33,17 @@ const Proof = z.object({
   curve: z.literal("bn128"),
 });
 
-const Body = z.object({
-  proof: Proof,
-  publicSignals: z.tuple([FieldElement, FieldElement, FieldElement, FieldElement]),
-  audience: z.string().regex(AUDIENCE_RE),
-});
+const Body = z
+  .object({
+    proof: Proof,
+    publicSignals: z.tuple([FieldElement, FieldElement, FieldElement, FieldElement]),
+    audience: z.string().regex(AUDIENCE_RE).optional(),
+    appId: z.string().regex(APP_ID_RE).optional(),
+    actionId: z.string().regex(ACTION_ID_RE).optional(),
+  })
+  .refine((body) => Boolean(body.audience) || (Boolean(body.appId) && Boolean(body.actionId)), {
+    message: "audience or appId + actionId is required",
+  });
 
 /**
  * Verifies a Spiral ID zero-knowledge proof of humanity.
@@ -43,16 +54,50 @@ const Body = z.object({
  * which is exactly the anti-replay property.
  *
  * Checks, in order: Groth16 proof valid against the published
- * verification key; the audience field matches the named audience;
- * the commitment is registered and unexpired; the nullifier was never
- * used for this audience. A replayed proof fails the nullifier check.
+ * verification key; the audience field matches the named audience
+ * (legacy `audience`, or the scoped audience composed from
+ * `appId` + `actionId` as `<appId>.<actionId>` — see
+ * lib/zk-audience.ts; no circuit change, the composed string is
+ * still just an audience); the commitment is registered and
+ * unexpired; the nullifier was never used for this audience. A
+ * replayed proof fails the nullifier check, and a proof recorded
+ * for one app+action cannot be replayed for another.
  */
 export async function POST(request: Request) {
   try {
     if (!(await rateLimit(clientKey(request, "zk-verify"), RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
-    const { proof, publicSignals, audience } = Body.parse((await readJson(request)) ?? {});
+    const parsed = Body.parse((await readJson(request)) ?? {});
+    const { proof, publicSignals, audience: rawAudience, appId: rawAppId, actionId: rawActionId } = parsed;
+    // Resolve the audience: a scoped request composes
+    // `<appId>.<actionId>`; a legacy request sends the audience
+    // verbatim. Sending both is allowed only when the audience
+    // equals the composed scope, so a proof cannot be replayed
+    // under a different label.
+    let audience: string;
+    let appId: string | null = null;
+    let actionId: string | null = null;
+    if (rawAppId !== undefined || rawActionId !== undefined) {
+      if (!rawAppId || !rawActionId) {
+        return fail("appId and actionId must both be provided", 400, "VALIDATION_ERROR");
+      }
+      try {
+        const scoped = composeScopedAudience(rawAppId, rawActionId);
+        if (rawAudience !== undefined && rawAudience !== scoped) {
+          return fail("audience does not match appId + actionId", 400, "VALIDATION_ERROR");
+        }
+        audience = scoped;
+        appId = rawAppId;
+        actionId = rawActionId;
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : "Invalid audience scope", 400, "VALIDATION_ERROR");
+      }
+    } else if (rawAudience !== undefined) {
+      audience = rawAudience;
+    } else {
+      return fail("audience or appId + actionId is required", 400, "VALIDATION_ERROR");
+    }
     const [commitment, nullifier, thresholdBand, audienceField] = publicSignals;
     if (audienceToField(audience) !== audienceField) {
       return fail("Audience does not match the proof", 400, "AUDIENCE_MISMATCH");
@@ -87,6 +132,8 @@ export async function POST(request: Request) {
       verifiedHuman: true,
       thresholdBand: Number(thresholdBand),
       audience,
+      ...(appId ? { appId } : {}),
+      ...(actionId ? { actionId } : {}),
       commitment,
     });
   } catch (error) {

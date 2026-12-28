@@ -8,16 +8,24 @@ import ScoreRing from "./ScoreRing";
 import NotificationsBell, { type NotificationItem } from "./NotificationsBell";
 import { DOCS_URL } from "@/lib/subdomains";
 import { formatDateShortForLocale } from "@/lib/date";
+import {
+  improvementItems,
+  networkHeadroom,
+  networkWhy,
+  type ImproveItem,
+} from "@/lib/score-explain";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import type { SessionVerificationState } from "@/lib/verification";
 import {
   ZK_SECRET_STORAGE_KEY,
+  ZkProveError,
   computeCommitment,
   preloadZkArtifacts,
   proveHuman,
   randomZkSecret,
   scoreBandIndex,
 } from "@/lib/zk-prove";
+import { composeScopedAudience, isPlainAudience } from "@/lib/zk-audience";
 
 interface NetworkSignal {
   id: string;
@@ -27,6 +35,8 @@ interface NetworkSignal {
   hasBalance: boolean | null;
   points: number;
   maxPoints: number;
+  /** Why the read failed, when txCount is null (from lib/score.ts). */
+  error?: "timeout" | "unreachable" | null;
 }
 
 interface PassInfo {
@@ -45,6 +55,9 @@ interface PassInfo {
   checkedNetworks?: number;
   totalNetworks?: number;
   scoreComplete?: boolean;
+  /** True when the last score read is older than 90 days (lib/pass.ts). */
+  needsRevalidation?: boolean;
+  explorerLinks?: Record<string, string>;
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
@@ -152,6 +165,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [apiKeys, setApiKeys] = useState<ApiKeyInfo[] | null>(null);
@@ -164,6 +178,12 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [basicCredentialAudience, setBasicCredentialAudience] = useState("");
   const [basicCredential, setBasicCredential] = useState<string | null>(null);
   const [zkAudience, setZkAudience] = useState("");
+  // Per-app / per-action scoping (Area 2): when both are filled
+  // the proof is scoped to `<appId>.<actionId>` instead of the
+  // plain audience above — same secret, separate nullifier per
+  // app+action, so the proof can't be replayed elsewhere.
+  const [zkAppId, setZkAppId] = useState("");
+  const [zkActionId, setZkActionId] = useState("");
   const [zkSecret, setZkSecret] = useState<string | null>(() => {
     // Lazy initializer (not an effect): the secret lives in this
     // browser's localStorage so the same device can prove again.
@@ -178,6 +198,18 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [zkCommitment, setZkCommitment] = useState<string | null>(null);
   const [zkProofJson, setZkProofJson] = useState<string | null>(null);
   const [zkVerified, setZkVerified] = useState(false);
+  // Live preview of the scoped audience (null when app/action are
+  // empty or invalid — the plain audience is used instead).
+  const zkScopedPreview: string | null = (() => {
+    const appId = zkAppId.trim();
+    const actionId = zkActionId.trim();
+    if (appId === "" || actionId === "") return null;
+    try {
+      return composeScopedAudience(appId, actionId);
+    } catch {
+      return null;
+    }
+  })();
   const [qrFor, setQrFor] = useState<{ url: string; data: string } | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -391,6 +423,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         totalNetworks: number;
         scoreComplete: boolean;
         scoreUpdatedAt: string;
+        needsRevalidation: boolean;
+        explorerLinks?: Record<string, string>;
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -407,6 +441,8 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               totalNetworks: result.totalNetworks,
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
+              needsRevalidation: result.needsRevalidation,
+              explorerLinks: result.explorerLinks ?? current.explorerLinks,
             }
           : current,
       );
@@ -547,13 +583,29 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
 
   /** Step 2 — prove in the browser for one audience, then verify via
    *  the API. Verifying consumes the proof for that audience (the
-   *  nullifier is recorded), so only verify a proof you mean to use. */
+   *  nullifier is recorded), so only verify a proof you mean to use.
+   *  When app + action are both filled, the audience is the scoped
+   *  `<appId>.<actionId>` form; otherwise the plain audience above.
+   *  Either way the secret never leaves the browser — the proof is
+   *  computed here and only the proof + public signals are sent. */
   async function proveZk() {
     if (!pass || !zkSecret || !zkCommitment) return;
-    const audience = zkAudience.trim();
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(audience)) {
-      setError(d.zkAudienceInvalid);
-      return;
+    const appId = zkAppId.trim();
+    const actionId = zkActionId.trim();
+    let audience: string;
+    if (appId !== "" || actionId !== "") {
+      try {
+        audience = composeScopedAudience(appId, actionId);
+      } catch {
+        setError(d.zkScopedInvalid);
+        return;
+      }
+    } else {
+      audience = zkAudience.trim();
+      if (!isPlainAudience(audience)) {
+        setError(d.zkAudienceInvalid);
+        return;
+      }
     }
     setBusy("zk");
     setError("");
@@ -568,7 +620,18 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
       setZkVerified(result.verifiedHuman);
       setNotice(d.zkProofVerified);
     } catch (err) {
-      setError(err instanceof Error ? err.message : d.zkProofFailed);
+      // proveHuman throws a coded ZkProveError: show the localized
+      // message for the failure mode the user can act on (missing
+      // files, timeout) instead of the prover's raw error. Anything
+      // else — including a proof the circuit rejected — falls back
+      // to the generic message.
+      if (err instanceof ZkProveError && err.code === "artifact-load") {
+        setError(d.zkProofArtifactFailed);
+      } else if (err instanceof ZkProveError && err.code === "proof-timeout") {
+        setError(d.zkProofTimeout);
+      } else {
+        setError(d.zkProofFailed);
+      }
     } finally {
       setBusy(null);
     }
@@ -607,10 +670,23 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         <span className="eyebrow">{dict.common.dashboard}</span>
         <Image src="/logo.png" alt="" width={84} height={125} priority />
         <h1 className="dash-empty-title">{d.loadErrorTitle}</h1>
-        <p>{d.loadErrorText}</p>
+        <p role="alert">{d.loadErrorText}</p>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={load}>
-            {d.tryAgain}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={reloading}
+            onClick={async () => {
+              setReloading(true);
+              try {
+                await load();
+              } finally {
+                setReloading(false);
+              }
+            }}
+          >
+            {reloading ? <span className="spinner" aria-hidden="true" /> : null}
+            {reloading ? d.loading : d.tryAgain}
           </button>
           <Link className="btn btn-outline" href={verifyHref}>
             {dict.common.getVerified}
@@ -652,6 +728,46 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const scorePct = pass ? Math.round(pass.score * 100) : 0;
   const txCount = pass?.txCount ?? null;
   const breakdown = pass?.breakdown ?? [];
+  // Area 1 — score transparency: actionable guidance derived from
+  // the actual breakdown (lib/score-explain.ts), never invented.
+  const improveList = improvementItems({
+    breakdown,
+    activeNetworks: pass?.activeNetworks ?? 0,
+    breadthPoints: pass?.breadthPoints ?? 0,
+    balancePoints: pass?.balancePoints ?? 0,
+  });
+  const improveText = (item: ImproveItem): string => {
+    switch (item.kind) {
+      case "network":
+        return fill(d.scorePanel.improveNetwork, {
+          label: item.label,
+          n: item.points,
+          m: item.maxPoints,
+          h: item.headroom,
+        });
+      case "breadth":
+        return fill(d.scorePanel.improveBreadth, {
+          n: item.breadthPoints,
+          a: item.activeNetworks,
+          h: item.availablePoints,
+        });
+      case "balance":
+        return fill(d.scorePanel.improveBalance, {
+          n: item.balancePoints,
+          h: item.availablePoints,
+        });
+    }
+  };
+  // Why one network scored what it did, from its visible numbers.
+  const signalWhy = (signal: NetworkSignal): string => {
+    const why = networkWhy(signal);
+    if (why === "near-cap") {
+      return fill(d.scorePanel.whyNearCap, { n: networkHeadroom(signal) });
+    }
+    if (why === "no-activity") return d.scorePanel.whyNoActivity;
+    if (why === "below-active") return d.scorePanel.whyBelowActive;
+    return d.scorePanel.whyDiminishing;
+  };
   const pointsMissing = Math.max(0, 50 - scorePct);
   const handleChanged = pass ? handle !== (pass.handle ?? "") : false;
   const handleValid = HANDLE_RE.test(handle);
@@ -816,6 +932,77 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
     if (SECTIONS.some((entry) => entry.id === id)) selectSection(id);
   };
 
+  // Onboarding checklist (Area 3): verify → pass → seal, each from
+  // real account state, each linking where the work happens (the
+  // seal step opens the Score panel, which says exactly what is
+  // still missing). Rendered only while something is pending — a
+  // finished account never sees it.
+  type OnboardingItem = {
+    id: string;
+    label: string;
+    hint: string;
+    done: boolean;
+    href?: string;
+    section?: SectionId;
+  };
+  const onboardingItems: OnboardingItem[] = [
+    {
+      id: "verify",
+      label: d.onboarding.verifyLabel,
+      hint: d.onboarding.verifyHint,
+      done: verification ? verification.state !== "account" : pass !== null,
+      href: verifyHref,
+    },
+    {
+      id: "pass",
+      label: d.onboarding.passLabel,
+      hint: d.onboarding.passHint,
+      done: pass !== null,
+      href: verifyHref,
+    },
+    {
+      id: "seal",
+      label: d.onboarding.sealLabel,
+      hint: d.onboarding.sealHint,
+      done: verifiedHuman,
+      section: "score",
+    },
+  ];
+  const onboardingIncomplete = onboardingItems.some((item) => !item.done);
+
+  const renderOnboarding = () =>
+    onboardingIncomplete ? (
+      <div className="dash-onboarding">
+        <h3>{d.onboarding.title}</h3>
+        <ol>
+          {onboardingItems.map((item, index) => (
+            <li key={item.id} className={item.done ? "done" : ""}>
+              <a
+                href={item.section ? `#${item.section}` : item.href}
+                aria-label={`${item.label} — ${item.done ? d.done : d.onboarding.pending}`}
+                onClick={
+                  item.section
+                    ? (e) => {
+                        e.preventDefault();
+                        selectSection(item.section as SectionId);
+                      }
+                    : undefined
+                }
+              >
+                <span className="dash-onboarding-dot" aria-hidden="true">
+                  {item.done ? "✓" : index + 1}
+                </span>
+                <span>
+                  <strong>{item.label}</strong>
+                  <small>{item.hint}</small>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) : null;
+
   const steps = pass
     ? d.passPanel.steps.map((label, i) => ({
         label,
@@ -951,6 +1138,24 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         {error ? (
           <p className="status status-error dash-status" role="alert">{error}</p>
         ) : null}
+        {/* A background refresh can fail after the session already
+            loaded (e.g. the reload at the end of a recheck): the
+            full-page load error never renders then, so the failure
+            was silent. Show it here, with a retry that re-runs load. */}
+        {loadError ? (
+          <p className="status status-error dash-status" role="alert">
+            {d.loadErrorText}{" "}
+            <button
+              type="button"
+              className="dash-inline-retry"
+              onClick={() => {
+                void load();
+              }}
+            >
+              {d.tryAgain}
+            </button>
+          </p>
+        ) : null}
 
       {!pass ? (
         <>
@@ -1040,6 +1245,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             </>
           ) : (
             <>
+              <h2 className="dash-empty-title">{d.noPass.signedInTitle}</h2>
               <p>
                 {d.noPass.signedInText}
               </p>
@@ -1059,6 +1265,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               </p>
             </>
           )}
+          {renderOnboarding()}
         </section>
 
         {/* No pass yet: the other four panels still exist, so every menu
@@ -1243,6 +1450,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                 {pass.isPublic ? d.overview.viewPublicPass : d.overview.previewPrivate}
               </Link>
             </div>
+            {renderOnboarding()}
           </section>
 
           {/* 2 · Spiral Pass */}
@@ -1429,10 +1637,33 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             <p className="dash-row-note dash-breakdown-intro">
               {d.scorePanel.intro}
             </p>
+            <div className="dash-score-how">
+              <h3>{d.scorePanel.howTitle}</h3>
+              <p className="dash-row-note">{d.scorePanel.howFormula}</p>
+              <ul>
+                <li>{d.scorePanel.howCaps}</li>
+                <li>{d.scorePanel.howBreadth}</li>
+                <li>{d.scorePanel.howBalance}</li>
+              </ul>
+              <p className="dash-row-note">{d.scorePanel.howHonesty}</p>
+            </div>
             {breakdown.length === 0 ? (
-              <p className="dash-row-note">
-                {d.scorePanel.signalsUnavailable}
-              </p>
+              <>
+                <p className="dash-row-note">
+                  {d.scorePanel.signalsUnavailable}
+                </p>
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy !== null}
+                    onClick={recheckScore}
+                  >
+                    {busy === "recheck" ? <span className="spinner" aria-hidden="true" /> : null}
+                    {d.overview.recheckScore}
+                  </button>
+                </div>
+              </>
             ) : (
               <div className="dash-signals">
                 {breakdown.map((signal, signalIndex) => (
@@ -1455,15 +1686,27 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                     </div>
                     <p className="dash-row-note">
                       {signal.txCount === null
-                        ? d.scorePanel.signalUnavailableDetail
+                        ? [
+                            d.scorePanel.signalUnavailableDetail,
+                            signal.error === "timeout"
+                              ? d.scorePanel.signalErrorTimeout
+                              : d.scorePanel.signalErrorUnreachable,
+                          ].join(" · ")
                         : [
                             fill(
                               signal.txCount === 1 ? d.scorePanel.txSentOne : d.scorePanel.txSentOther,
                               { n: signal.txCount },
                             ),
-                            ...(signal.hasBalance ? [d.scorePanel.holdsBalance] : []),
+                            signal.hasBalance === true
+                              ? d.scorePanel.holdsBalance
+                              : signal.hasBalance === false
+                                ? d.scorePanel.noBalance
+                                : null,
                             ...(signal.testnet ? [d.scorePanel.testnetWeight] : []),
-                          ].join(" · ")}
+                            signalWhy(signal),
+                          ]
+                            .filter((part): part is string => part !== null)
+                            .join(" · ")}
                     </p>
                   </div>
                 ))}
@@ -1475,11 +1718,25 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                     </span>
                   </div>
                   <p className="dash-row-note">
-                    {fill(d.scorePanel.bonusDetail, { a: pass.breadthPoints ?? 0, b: pass.balancePoints ?? 0 })}
+                    {fill(d.scorePanel.bonusDetail, { a: pass.breadthPoints ?? 0, b: pass.balancePoints ?? 0, n: pass.activeNetworks ?? 0 })}
                   </p>
                 </div>
               </div>
             )}
+            {breakdown.length > 0 ? (
+              <div className="dash-improve">
+                <h3>{d.scorePanel.improveTitle}</h3>
+                {improveList.length === 0 ? (
+                  <p className="dash-row-note">{d.scorePanel.improveCeiling}</p>
+                ) : (
+                  <ul>
+                    {improveList.map((item, index) => (
+                      <li key={`${item.kind}-${index}`}>{improveText(item)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
             <dl className="pass-facts dash-facts">
               <div>
                 <dt>{d.noPass.sealThreshold}</dt>
@@ -1510,6 +1767,9 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                 <dd>{lastChecked ?? "—"}</dd>
               </div>
             </dl>
+            <p className="dash-row-note">
+              {pass.needsRevalidation ? d.scorePanel.scoreStale : d.scorePanel.scoreFresh}
+            </p>
             {!verifiedHuman ? (
               <p className="dash-row-note">
                 {d.scorePanel.nextStep}{" "}
@@ -1517,6 +1777,24 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   ? fill(d.scorePanel.nextStepMissing, { missing: missingLabels.join(", ") })
                   : d.scorePanel.nextStepDefault}
               </p>
+            ) : null}
+            {pass.explorerLinks && Object.keys(pass.explorerLinks).length > 0 ? (
+              <div className="dash-improve">
+                <h3>{d.scorePanel.evidenceTitle}</h3>
+                <ul>
+                  {breakdown.map((signal) => {
+                    const href = pass.explorerLinks?.[signal.id];
+                    if (!href) return null;
+                    return (
+                      <li key={signal.id}>
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {fill(d.scorePanel.evidenceLink, { network: signal.label })}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ) : null}
           </section>
 
@@ -1759,6 +2037,35 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                               {d.devPanel.proveVerify}
                             </button>
                           </div>
+                          <p className="dash-row-note">{d.zkScopedNote}</p>
+                          <div className="dash-handle-controls dash-key-create">
+                            <label htmlFor="zk-app-id" className="sr-only">{d.zkAppLabel}</label>
+                            <input
+                              id="zk-app-id"
+                              value={zkAppId}
+                              onChange={(e) => setZkAppId(e.target.value)}
+                              placeholder={d.zkAppPlaceholder}
+                              maxLength={32}
+                              autoComplete="off"
+                            />
+                            <label htmlFor="zk-action-id" className="sr-only">{d.zkActionLabel}</label>
+                            <input
+                              id="zk-action-id"
+                              value={zkActionId}
+                              onChange={(e) => setZkActionId(e.target.value)}
+                              placeholder={d.zkActionPlaceholder}
+                              maxLength={32}
+                              autoComplete="off"
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") proveZk();
+                              }}
+                            />
+                          </div>
+                          {zkScopedPreview ? (
+                            <p className="dash-row-note">
+                              {d.zkScopedAudienceLabel}: <code>{zkScopedPreview}</code>
+                            </p>
+                          ) : null}
                           {zkVerified ? (
                             <p className="dash-row-note">{d.devPanel.zkVerifiedNote}</p>
                           ) : null}

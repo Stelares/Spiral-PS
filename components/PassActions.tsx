@@ -31,11 +31,11 @@ export default function PassActions({ url, dict = en }: { url: string; dict?: Di
 
   return (
     <div>
-      <div className="btn-row" style={{ justifyContent: "center" }}>
+      <div className="btn-row" style={{ justifyContent: "flex-start" }}>
         <button type="button" className="btn btn-primary" onClick={share}>{d.shareBtn}</button>
         <button type="button" className="btn btn-outline" onClick={copy}>{d.copyBtn}</button>
       </div>
-      <p className="status" aria-live="polite" style={{ textAlign: "center" }}>{notice}</p>
+      <p className="status" aria-live="polite" style={{ textAlign: "left" }}>{notice}</p>
     </div>
   );
 }

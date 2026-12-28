@@ -9,6 +9,7 @@
  */
 import { DEMO_PASS, DEMO_SCORE_BREAKDOWN } from "../lib/pass";
 import { scoreToPct } from "../lib/score";
+import { improvementItems, networkWhy } from "../lib/score-explain";
 
 let passed = 0;
 let failed = 0;
@@ -52,6 +53,46 @@ check(
   "demo balance points match networks holding a balance (2 pts each, mainnets only)",
   d.balancePoints === d.breakdown.filter((n) => !n.testnet && n.hasBalance).length * 2,
   `balance=${d.balancePoints}`,
+);
+
+// Area 1 — the explain helper derives the public-pass guidance from
+// this demo data: Optimism (1 tx) is below the active mark, the
+// biggest headroom is Optimism's, breadth has 2 points left
+// (12 of 14), and the balance bonus is already maxed (no item).
+const demoWhy = Object.fromEntries(d.breakdown.map((n) => [n.id, networkWhy(n)]));
+check(
+  "demo why: optimism below active, ethereum diminishing",
+  demoWhy.optimism === "below-active" && demoWhy.ethereum === "diminishing",
+  JSON.stringify(demoWhy),
+);
+const demoItems = improvementItems({
+  breakdown: d.breakdown,
+  activeNetworks: d.activeNetworks,
+  breadthPoints: d.breadthPoints,
+  balancePoints: d.balancePoints,
+});
+check(
+  "demo improve: 3 networks + breadth, no balance item",
+  demoItems.length === 4 &&
+    demoItems.filter((i) => i.kind === "network").length === 3 &&
+    demoItems.filter((i) => i.kind === "breadth").length === 1 &&
+    demoItems.filter((i) => i.kind === "balance").length === 0,
+  demoItems.map((i) => i.kind).join(","),
+);
+const demoBreadth = demoItems.find((i) => i.kind === "breadth");
+check(
+  "demo improve: breadth has 2 points left (12 of 14)",
+  demoBreadth !== undefined && demoBreadth.kind === "breadth" && demoBreadth.availablePoints === 2,
+  `available=${demoBreadth?.kind === "breadth" ? demoBreadth.availablePoints : "?"}`,
+);
+const demoTop = demoItems.find((i) => i.kind === "network");
+check(
+  "demo improve: biggest headroom first (optimism, 17 pts)",
+  demoTop !== undefined &&
+    demoTop.kind === "network" &&
+    demoTop.label === "Optimism" &&
+    demoTop.headroom === 17,
+  `top=${demoTop?.kind === "network" ? `${demoTop.label} ${demoTop.headroom}` : "?"}`,
 );
 
 console.log(`${passed} passed, ${failed} failed`);

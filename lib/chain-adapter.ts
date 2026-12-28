@@ -22,6 +22,14 @@ export interface RawSignal {
   txCount: number | null;
   /** Whether the address holds any native balance; null when unreachable. */
   hasBalance: boolean | null;
+  /**
+   * Short machine-readable reason the read failed, when txCount is
+   * null — "timeout" when the RPC did not answer in time, otherwise
+   * "unreachable". Never a raw error message (those can carry RPC
+   * URLs). Lets the UI say WHY a network is unavailable instead of
+   * just "unavailable". Absent means "no failure recorded".
+   */
+  error?: "timeout" | "unreachable" | null;
 }
 
 /** Chain family. New families extend this union; "other" is the fallback. */

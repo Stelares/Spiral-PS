@@ -198,7 +198,7 @@ Shipping a new ceremony is a deployment event, not a file swap:
 3. Replace `lib/zk-vkey.json` and `circuits/build/*.zkey` /
    `*.ptau` with the ceremony outputs. Keep the old files (see
    rollback below) — do not overwrite them in place without a copy.
-4. Run `bun scripts/test-zk.ts` (15 checks) and
+4. Run `bun scripts/test-zk.ts` (43 checks) and
    `bun scripts/zk-check-artifacts.ts` locally, then verify in
    production: fetch `/.well-known/zk-vkey.json` and confirm it
    equals the ceremony vkey; prove once in the browser and verify
@@ -338,7 +338,7 @@ audit the system end to end, these are the pieces and their roles:
    record (`ZK-DESIGN.md` §1–§3): what is proved, what is not.
 2. Rebuild from source (`circuits/README.md` §3) and compare the
    vkey with the shipped one (§5.3 there).
-3. Run `bun scripts/test-zk.ts` (15 checks) and
+3. Run `bun scripts/test-zk.ts` (43 checks) and
    `bun scripts/zk-check-artifacts.ts` (manifest + vkey match).
 4. Fetch `/.well-known/zk-vkey.json` from production and compare
    it with `lib/zk-vkey.json` in the repo.

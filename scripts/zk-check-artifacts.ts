@@ -11,10 +11,19 @@
  *  3. Every chunk in public/zk/chunks/manifest.json hashes correctly
  *     and each assembled file matches its manifest hash + size.
  *  4. The verification key exported from the shipped zkey matches
- *     lib/zk-vkey.json (parsed JSON comparison).
+ *     lib/zk-vkey.json (parsed JSON comparison, key-order
+ *     insensitive — a vkey is JSON, so byte SHA is meaningless;
+ *     see docs/mpc-ceremony-runbook.md §3.4).
  *  5. The artifact URLs carry ZK_ARTIFACT_VERSION (cache-busting).
  *  6. The circom compiler version, when a binary is available
  *     (CIRCOM_BIN or `circom` on PATH) — informational only.
+ *  7. The ceremony-v1 snapshot manifest
+ *     (circuits/archive/ceremony-v1/README.md) is self-consistent
+ *     and the live artifacts still match it — i.e. nothing in
+ *     circuits/build, public/zk or lib/zk-vkey.json drifted from
+ *     the setup that shipped. Binary files compare by SHA-256;
+ *     JSON files (zk-vkey.json, chunks-manifest.json) compare by
+ *     canonical parsed JSON, never byte SHA.
  *
  * Exit code 0 when every check passes, 1 otherwise.
  * The full prove/verify test lives in scripts/test-zk.ts.
@@ -43,6 +52,25 @@ function check(name: string, ok: boolean, extra = "") {
 
 function sha256(data: Buffer): string {
   return createHash("sha256").update(data).digest("hex");
+}
+
+/**
+ * Canonical JSON: same data, same string, regardless of key order
+ * or whitespace. Two vkeys (or manifests) that differ only in
+ * formatting compare equal; two that differ in any value do not.
+ * JSON.stringify on the raw parsed objects is order-sensitive, so
+ * it would flag a re-exported vkey as different when only snarkjs's
+ * key order changed.
+ */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 function pkgVersion(name: string): string | null {
@@ -147,7 +175,7 @@ try {
   } else {
     const exported = JSON.parse(readFileSync(exportedPath, "utf8")) as unknown;
     const shipped = JSON.parse(readFileSync(join(root, "lib", "zk-vkey.json"), "utf8")) as unknown;
-    vkeyMatch = JSON.stringify(exported) === JSON.stringify(shipped);
+    vkeyMatch = canonicalJson(exported) === canonicalJson(shipped);
     if (!vkeyMatch) vkeyDetail = " (exported vkey differs from lib/zk-vkey.json)";
   }
 } catch (err) {
@@ -161,6 +189,119 @@ check("vkey exported from shipped zkey matches lib/zk-vkey.json", vkeyMatch, vke
 check("artifact version is a positive integer", Number.isInteger(ZK_ARTIFACT_VERSION) && ZK_ARTIFACT_VERSION >= 1);
 check("wasm url carries the artifact version", ZK_WASM_URL === `/zk/spiral-human.wasm?v=${ZK_ARTIFACT_VERSION}`);
 check("zkey url carries the artifact version", ZK_ZKEY_URL === `/zk/spiral-human.zkey?v=${ZK_ARTIFACT_VERSION}`);
+
+// 7. Ceremony-v1 snapshot manifest: the archive README records
+// the SHA-256 + size of every file of the setup that shipped
+// (circuits/archive/ceremony-v1/README.md). Two checks: (a) the
+// snapshot is self-consistent — every archived file matches its
+// recorded hash; (b) the LIVE artifacts still match the snapshot —
+// nothing in circuits/build, public/zk or lib/zk-vkey.json drifted
+// from the shipped setup. Binary files compare by SHA-256; the two
+// JSON files compare by canonical parsed JSON (see canonicalJson
+// above — vkey equality is parsed-JSON, never byte SHA).
+const snapshotDir = join(root, "circuits", "archive", "ceremony-v1");
+const snapshotRowRe = /^\|\s*`([^`]+)`\s*\|\s*(\d+)\s*\|\s*`([0-9a-f]{64})`\s*\|/;
+// Archive path -> live repo path. The two JSON files are compared
+// by canonical parsed JSON, everything else by byte SHA-256.
+const snapshotLiveMap: Record<string, string> = {
+  "chunks-manifest.json": join("public", "zk", "chunks", "manifest.json"),
+  "pot12_0000.ptau": join("circuits", "build", "pot12_0000.ptau"),
+  "pot12_0001.ptau": join("circuits", "build", "pot12_0001.ptau"),
+  "pot12_final.ptau": join("circuits", "build", "pot12_final.ptau"),
+  "spiral-human.circom": join("circuits", "spiral-human.circom"),
+  "spiral-human.r1cs": join("circuits", "build", "spiral-human.r1cs"),
+  "spiral-human.sym": join("circuits", "build", "spiral-human.sym"),
+  "spiral-human.wasm": join("public", "zk", "spiral-human.wasm"),
+  "spiral-human.zkey": join("public", "zk", "spiral-human.zkey"),
+  "spiral-human_0000.zkey": join("circuits", "build", "spiral-human_0000.zkey"),
+  "spiral-human_0001.zkey": join("circuits", "build", "spiral-human_0001.zkey"),
+  "spiral-human_js/generate_witness.js": join("circuits", "build", "spiral-human_js", "generate_witness.js"),
+  "spiral-human_js/spiral-human.wasm": join("circuits", "build", "spiral-human_js", "spiral-human.wasm"),
+  "spiral-human_js/witness_calculator.js": join(
+    "circuits",
+    "build",
+    "spiral-human_js",
+    "witness_calculator.js",
+  ),
+  "zk-vkey.json": join("lib", "zk-vkey.json"),
+};
+const snapshotJsonFiles = new Set(["chunks-manifest.json", "zk-vkey.json"]);
+const snapshotRows: Array<{ file: string; size: number; sha256: string }> = [];
+let snapshotSelfOk = true;
+let snapshotLiveOk = true;
+try {
+  const readme = readFileSync(join(snapshotDir, "README.md"), "utf8");
+  for (const line of readme.split("\n")) {
+    const m = snapshotRowRe.exec(line.trim());
+    if (m) snapshotRows.push({ file: m[1], size: Number(m[2]), sha256: m[3] });
+  }
+  if (snapshotRows.length === 0) {
+    snapshotSelfOk = false;
+    snapshotLiveOk = false;
+    console.log("  FAIL ceremony-v1 snapshot manifest: no file rows parsed from README.md");
+  }
+  for (const row of snapshotRows) {
+    const archivedPath = join(snapshotDir, row.file);
+    const liveRel = snapshotLiveMap[row.file];
+    if (!liveRel) {
+      snapshotSelfOk = false;
+      snapshotLiveOk = false;
+      console.log(`  FAIL ceremony-v1 snapshot: no live mapping for ${row.file}`);
+      continue;
+    }
+    // (a) Archived file matches its own recorded hash + size.
+    if (!existsSync(archivedPath)) {
+      snapshotSelfOk = false;
+      console.log(`  FAIL ceremony-v1 snapshot: archived file missing: ${row.file}`);
+    } else {
+      const archived = readFileSync(archivedPath);
+      if (archived.length !== row.size || sha256(archived) !== row.sha256) {
+        snapshotSelfOk = false;
+        console.log(`  FAIL ceremony-v1 snapshot: archived ${row.file} differs from its recorded hash/size`);
+      }
+    }
+    // (b) Live file matches the snapshot.
+    const livePath = join(root, liveRel);
+    if (!existsSync(livePath)) {
+      snapshotLiveOk = false;
+      console.log(`  FAIL ceremony-v1 snapshot: live file missing: ${liveRel}`);
+      continue;
+    }
+    if (snapshotJsonFiles.has(row.file)) {
+      try {
+        const liveJson = JSON.parse(readFileSync(livePath, "utf8")) as unknown;
+        const archivedJson = JSON.parse(readFileSync(archivedPath, "utf8")) as unknown;
+        if (canonicalJson(liveJson) !== canonicalJson(archivedJson)) {
+          snapshotLiveOk = false;
+          console.log(`  FAIL ceremony-v1 snapshot: live ${liveRel} differs from snapshot (parsed JSON)`);
+        }
+      } catch (err) {
+        snapshotLiveOk = false;
+        console.log(`  FAIL ceremony-v1 snapshot: live ${liveRel} unreadable as JSON: ${String(err)}`);
+      }
+    } else {
+      const live = readFileSync(livePath);
+      if (live.length !== row.size || sha256(live) !== row.sha256) {
+        snapshotLiveOk = false;
+        console.log(`  FAIL ceremony-v1 snapshot: live ${liveRel} differs from snapshot hash/size`);
+      }
+    }
+  }
+} catch (err) {
+  snapshotSelfOk = false;
+  snapshotLiveOk = false;
+  console.log(`  FAIL ceremony-v1 snapshot manifest unreadable: ${String(err)}`);
+}
+check(
+  "ceremony-v1 snapshot manifest is self-consistent",
+  snapshotSelfOk,
+  snapshotRows.length > 0 ? ` (${snapshotRows.length} files)` : "",
+);
+check(
+  "live artifacts match the ceremony-v1 snapshot",
+  snapshotLiveOk,
+  snapshotRows.length > 0 ? ` (${snapshotRows.length} files)` : "",
+);
 
 // 6. Circom compiler version — informational only: the check is about
 // the shipped artifacts, and the compiler is an external binary that

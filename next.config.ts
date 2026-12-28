@@ -54,13 +54,30 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
       {
-        // Versioned social image (?v=2): safe to cache hard.
-        source: "/og.png",
+        // Versioned social images (?v=2 in lib/page-meta.ts): safe
+        // to cache hard. All three locale variants carry the same
+        // version query; bumping it busts every cache.
+        source: "/:file(og.png|og-pt-BR.png|og-es.png)",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        // robots.txt / sitemap.xml / manifest: public, generated
+        // from code, content changes only on a deploy or a content
+        // pass. An hour of edge cache + background revalidation is
+        // safe; a deploy is not held back by a stale copy for long.
+        source: "/:file(robots.txt|sitemap.xml|manifest.webmanifest)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=86400" }],
       },
       {
         source: "/:file(logo.png|favicon.png|apple-touch-icon.png|icon-192.png|icon-512.png|icon-maskable-192.png|icon-maskable-512.png)",
         headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }],
+      },
+      {
+        // Public verification keys. The ZK vkey changes only with a
+        // new ceremony (ZK_ARTIFACT_VERSION); JWKS changes on key
+        // rotation. Both are safe to cache at the edge.
+        source: "/.well-known/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=86400" }],
       },
       {
         // Service worker must never be served stale: browsers check it

@@ -20,6 +20,33 @@
 .dash-steps li.active .dash-step-dot { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 12px rgb(190 242 100 / 0.35); }
 .dash-steps li.done .dash-step-dot { background: var(--lime); border-color: var(--lime); color: #000; }
 
+/* Onboarding checklist (Area 3): verify → pass → seal, from real
+ * account state. Full-width row at the bottom of Overview; the
+ * component returns null once everything is done, so a finished
+ * account never sees it. Each item is a 44px link to where the
+ * work happens. */
+.dash-onboarding { grid-column: 1 / -1; border-top: 1px solid var(--hairline); padding-top: 1.2rem; margin-top: 0.4rem; text-align: left; }
+.dash-onboarding h3 { font-size: 1.05rem; margin-bottom: 0.7rem; }
+.dash-onboarding ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.dash-onboarding li a {
+  display: flex; gap: 0.8rem; align-items: flex-start;
+  min-height: 2.75rem; padding: 0.6rem 0.8rem; border-radius: var(--radius-m);
+  border: 1px solid var(--border); background: var(--lime-ghost); color: var(--text);
+}
+.dash-onboarding li a:hover { text-decoration: none; border-color: var(--border-strong); }
+.dash-onboarding-dot {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; margin-top: 0.1rem;
+  font-size: 0.85rem; font-weight: 700;
+  background: var(--lime-faint); color: var(--lime); border: 1px solid var(--border);
+}
+.dash-onboarding li.done .dash-onboarding-dot { background: var(--lime); border-color: var(--lime); color: #000; }
+.dash-onboarding li strong { display: block; font-size: 0.98rem; }
+.dash-onboarding li small { display: block; color: var(--faint); font-size: 0.9rem; }
+.dash-onboarding li.done strong { color: var(--muted); }
+/* No-pass overview is a centered empty state: keep the list narrow. */
+.dash-empty .dash-onboarding { max-width: 460px; margin: 1.4rem auto 0; }
+
 .dash-row { padding: 1.15rem 0; border-top: 1px solid var(--hairline); }
 .dash-row h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
 .dash-row label { margin-top: 0; }
@@ -205,11 +232,50 @@
   background: var(--lime-ghost); color: var(--muted);
 }
 .pass-embed { margin-top: 1.1rem; padding-top: 1rem; }
+/* Area 7 — Spiral Pass polish (2026-12-28), existing tokens only. */
+/* Seal bar: the 50-point seal mark is a visible white tick at 50%
+ * (same tick as the dashboard threshold track) — the ring alone
+ * never says where the seal starts. Overflow must be visible or
+ * the tick is clipped by .pass-bar's hidden overflow. */
+.pass-bar-seal { position: relative; overflow: visible; }
+.pass-bar-seal::after {
+  content: ""; position: absolute; left: 50%; top: -3px; width: 2px; height: 12px;
+  background: #fff; border-radius: 2px;
+}
+/* QR/share block: a heading over the actions, and a caption under
+ * the QR so the code reads as "scan to open", not decoration. */
+.pass-qr-col { display: grid; justify-items: center; gap: 0.45rem; flex: none; }
+.pass-qr-caption { font-size: 0.78rem; color: var(--muted); text-align: center; max-width: 112px; }
+.pass-share-heading { margin: 0 0 0.55rem; font-size: 0.98rem; }
+/* Private-pass banner at the top of the public pass page: the
+ * private-preview signal is visible before the card, not only in
+ * the note below the long score breakdown. Reuses
+ * .pass-private-note's dashed box. */
+.pass-page-private { margin: 0 0 1.1rem; }
+/* Inline retry inside a dashboard error status: same lime link
+ * treatment as other inline actions, keyboard-focusable button. */
+.dash-inline-retry {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--lime); font: inherit; font-weight: 650;
+  text-decoration: underline; text-underline-offset: 2px;
+}
 /* Public Pass score breakdown (Phase 1): same .dash-signals rows as the
  * dashboard, inside the pass card — existing tokens only. */
 .pass-score-breakdown { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid var(--hairline); text-align: left; }
 .pass-score-breakdown h3 { margin: 0 0 0.6rem; font-size: 1.05rem; }
-.pass-score-breakdown .pass-facts { margin-top: 1.2rem; }
+.pass-score-breakdown .pass-facts { margin-top: 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pass-score-breakdown .pass-facts dd { white-space: normal; }
+/* Score transparency (Area 1): formula explainer + improvement list,
+ * shared by the dashboard score panel and the public pass breakdown.
+ * Existing tokens only; lists read as muted notes, like the rest of
+ * the panel. */
+.dash-score-how { margin: 0 0 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid var(--hairline); }
+.dash-score-how h3, .dash-improve h3 { margin: 0 0 0.45rem; font-size: 0.98rem; }
+.dash-score-how ul, .dash-improve ul { margin: 0.45rem 0 0.6rem; padding-left: 1.1rem; display: grid; gap: 0.3rem; font-size: 0.86rem; color: var(--muted); }
+.dash-score-how ul li::marker, .dash-improve ul li::marker { color: var(--lime); }
+.dash-score-how .dash-row-note { margin: 0.35rem 0 0; }
+.dash-improve { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--hairline); }
+.dash-improve .dash-row-note { margin-top: 0.35rem; }
 @media (max-width: 640px) {
   /* Mobile review 2026-12-19: the 3-column row (seal + text + ring)
    * squeezed the text to ~170px — "Verified Human" broke in two,

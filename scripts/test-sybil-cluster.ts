@@ -9,6 +9,7 @@ import {
   clusterFlagForWallet,
   detectFundingClusters,
   hashIdentifier,
+  isFundingSourceHash,
   SYBIL_CLUSTER_HIGH_SIZE,
   SYBIL_CLUSTER_MEDIUM_SIZE,
   SYBIL_CLUSTER_MIN_SIZE,
@@ -189,5 +190,82 @@ check("flag reason names the caveat", (flagged?.reason ?? "").includes("NOT proo
 check("hashIdentifier null in, null out", hashIdentifier(null) === null);
 check("hashIdentifier blank in, null out", hashIdentifier("   ") === null);
 check("hashIdentifier is 12 hex", /^[0-9a-f]{12}$/.test(hashIdentifier(funderA) ?? ""));
+
+// --- pre-hashed first funder (Area 2: DerivedHistoryFeatures.firstFunderHash) ---
+
+const funderAHash = hashIdentifier(funderA) ?? "";
+const hashedReport = detectFundingClusters([
+  { walletId: wallet(81), firstFunderHash: funderAHash },
+  { walletId: wallet(82), firstFunderHash: funderAHash },
+  { walletId: wallet(83), firstFunderHash: funderAHash },
+]);
+check(
+  "pre-hashed funder groups wallets",
+  hashedReport.clusters.length === 1 && hashedReport.clusters[0]?.size === 3,
+);
+check(
+  "pre-hashed cluster key is the funder hash itself (no double-hashing)",
+  hashedReport.clusters[0]?.fundingSourceHash === funderAHash,
+);
+check(
+  "pre-hashed cluster kind is first-funder",
+  hashedReport.clusters[0]?.fundingSourceKind === "first-funder",
+);
+
+// Raw and pre-hashed for the SAME funder land in one cluster.
+const mixedReport = detectFundingClusters([
+  { walletId: wallet(91), firstFunder: funderA },
+  { walletId: wallet(92), firstFunderHash: funderAHash },
+  { walletId: wallet(93), firstFunder: funderA },
+]);
+check(
+  "raw + pre-hashed same funder cluster together",
+  mixedReport.clusters.length === 1 && mixedReport.clusters[0]?.size === 3,
+);
+
+// An invalid pre-hashed value is ignored; the raw funder is tried instead.
+const invalidHashReport = detectFundingClusters([
+  { walletId: wallet(101), firstFunder: funderA, firstFunderHash: "not-a-hash" },
+  { walletId: wallet(102), firstFunder: funderA, firstFunderHash: "abc" },
+  { walletId: wallet(103), firstFunder: funderA, firstFunderHash: "ABCDEF123456" },
+]);
+check(
+  "invalid pre-hashed funder falls back to the raw funder",
+  invalidHashReport.clusters.length === 1 &&
+    invalidHashReport.clusters[0]?.size === 3 &&
+    invalidHashReport.clusters[0]?.fundingSourceHash === funderAHash,
+);
+
+// --- CEX-size handling: a big shared funder is still only a flag ---
+
+const cexReport = detectFundingClusters(
+  Array.from({ length: 25 }, (_, i) => ({
+    walletId: wallet(200 + i),
+    firstFunder: funderA,
+  })),
+);
+check("25 wallets on one funder form one cluster", cexReport.clusters.length === 1 && cexReport.clusters[0]?.size === 25);
+check("25-wallet cluster is high risk by size", cexReport.clusters[0]?.risk === "high");
+check(
+  "big-cluster reason still carries the CEX caveat",
+  (cexReport.clusters[0]?.reason ?? "").includes("centralised-exchange hot wallet"),
+);
+check(
+  "big-cluster reason still says flag only, never a penalty",
+  (cexReport.clusters[0]?.reason ?? "").includes("Flag for human review only; never a penalty"),
+);
+check(
+  "report carries no penalty/score/seal field",
+  !("penalty" in cexReport) && !("score" in cexReport) && !("seal" in cexReport),
+);
+check(
+  "cluster flag lookup finds a member of the big cluster",
+  clusterFlagForWallet(cexReport, wallet(210))?.size === 25,
+);
+
+check("isFundingSourceHash accepts 12 lowercase hex", isFundingSourceHash(funderAHash));
+check("isFundingSourceHash rejects uppercase", !isFundingSourceHash(funderAHash.toUpperCase()));
+check("isFundingSourceHash rejects short hashes", !isFundingSourceHash("abc123"));
+check("isFundingSourceHash rejects null", !isFundingSourceHash(null));
 
 console.log(`\n${passed}/${total} sybil-cluster checks passed`);

@@ -565,6 +565,25 @@ export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, 
     walletAgeTier: v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown",
     partial: v2.partial,
     ...(v2.solanaShadow !== undefined ? { solanaShadow: v2.solanaShadow } : {}),
+    // Funding-cluster flag (Area 2, shadow-only): present only
+    // when the caller computed experimental signals with a cluster
+    // batch — no live caller does yet, so this field is normally
+    // absent. Hashes and counts only; the note carries the
+    // CEX hot-wallet caveat in plain words, because a shared
+    // funder is NOT proof of Sybil. Flag only, never a penalty,
+    // never a score or seal input.
+    ...(v2.experimental?.clusterFlag
+      ? {
+          cluster: {
+            sharedFunderWith: v2.experimental.clusterFlag.size,
+            risk: v2.experimental.clusterFlag.risk,
+            fundingSourceHash: v2.experimental.clusterFlag.fundingSourceHash,
+            note:
+              `Shared funder with ${v2.experimental.clusterFlag.size} wallets — flag only, not a penalty. ` +
+              "A shared funder is not proof of Sybil: a centralised-exchange hot wallet funds unrelated users the same way.",
+          },
+        }
+      : {}),
     note: "Experimental Trust Engine v2 preview — does not affect your score, seal, or eligibility. V1 remains the only decision.",
   };
 }

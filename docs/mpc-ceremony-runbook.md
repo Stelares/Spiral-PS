@@ -51,7 +51,7 @@ to sign, and no deposit. Nobody sends or receives money at any step.
 | 5. Phase 2, sequential: each contributor runs `zkey contribute` + `zkey verify`, publishes hash + entropy string before handing on | Contributors | 1–2 days |
 | 6. Coordinator: `zkey export verificationkey` → `lib/zk-vkey.json`; assembles transcript (§5) and publishes it in the repo | Coordinator | Same day |
 | 7. Ship: bump `ZK_ARTIFACT_VERSION` 1 → 2; replace `public/zk/spiral-human.wasm` + `.zkey`, re-split chunks (`scripts/split-zk-artifacts.py`), update `public/zk/chunks/manifest.json` via `scripts/assemble-zk.ts`; replace `lib/zk-vkey.json` + `circuits/build/` outputs; archive ceremony-v1 | Coordinator + ID | 1 day |
-| 8. Verify: `bun scripts/test-zk.ts` (15 checks) + `bun scripts/zk-check-artifacts.ts` locally; deploy; confirm `/.well-known/zk-vkey.json` equals the ceremony vkey; one browser proof verified offline with snarkjs | ID | Deploy day |
+| 8. Verify: `bun scripts/test-zk.ts` (43 checks) + `bun scripts/zk-check-artifacts.ts` locally; deploy; confirm `/.well-known/zk-vkey.json` equals the ceremony vkey; one browser proof verified offline with snarkjs | ID | Deploy day |
 | 9. Announce: update `ZK-DESIGN.md` §5, `circuits/README.md` §1, `/trust` + `/docs` wording — "single-operator local ceremony" becomes "multi-party ceremony, N contributors, transcript <link>"; publish vkey + transcript before or with the deploy | ID + Dev | With deploy |
 
 The ceremony itself is ~2–4 days of wall-clock if contributors
@@ -262,7 +262,7 @@ different whitespace and therefore different byte SHAs — see §3.4.
 3. Replace `lib/zk-vkey.json` and `circuits/build/*.zkey` /
    `*.ptau` with the ceremony outputs. Keep the old files — do not
    overwrite them in place without a copy.
-4. Run `bun scripts/test-zk.ts` (15 checks) and
+4. Run `bun scripts/test-zk.ts` (43 checks) and
    `bun scripts/zk-check-artifacts.ts` locally, then verify in
    production: fetch `/.well-known/zk-vkey.json` and confirm it
    equals the ceremony vkey (parsed-JSON equality, not byte SHA —
@@ -295,7 +295,7 @@ different whitespace and therefore different byte SHAs — see §3.4.
 
 Before the deploy is announced, all of these must pass:
 
-- [ ] `bun scripts/test-zk.ts` — 15 checks, all green.
+- [ ] `bun scripts/test-zk.ts` — 43 checks, all green.
 - [ ] `bun scripts/zk-check-artifacts.ts` — manifest hashes match;
       vkey exported from the shipped zkey matches `lib/zk-vkey.json`.
 - [ ] Production: `/.well-known/zk-vkey.json` equals the ceremony

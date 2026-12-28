@@ -64,6 +64,58 @@ check(
   `checked=${partial.checkedNetworks}/${partial.totalNetworks} score=${partial.score}`,
 );
 
+// Area 1 — failure reasons: a network that could not be read carries
+// its reason code ("unreachable" here), a network that answered
+// carries no error. The score itself is unchanged by the reason.
+check(
+  "failed networks carry an error reason, read ones carry none",
+  partial.breakdown
+    .filter((n) => n.txCount === null)
+    .every((n) => n.error === "unreachable") &&
+    partial.breakdown
+      .filter((n) => n.txCount !== null)
+      .every((n) => n.error === null),
+  `errors=${partial.breakdown.map((n) => `${n.id}:${n.error ?? "-"}`).join(",")}`,
+);
+
+// A read that times out classifies as "timeout", not "unreachable".
+const timedOut = await humanityScore("0x0000000000000000000000000000000000000001", async () => {
+  const err = new Error("request timed out");
+  err.name = "TimeoutError";
+  throw err;
+});
+check(
+  "timeout reads classify as timeout",
+  timedOut.checkedNetworks === 0 &&
+    timedOut.breakdown.every((n) => n.txCount === null && n.error === "timeout"),
+  `errors=${timedOut.breakdown.map((n) => n.error).join(",")}`,
+);
+
+// Explain mirrors (lib/score-explain.ts): the constants the UI
+// explains with must match the formula. Full activity on all five
+// mainnets with a balance maxes both bonuses.
+const full = withSignals({
+  ethereum: { txCount: 100, hasBalance: true },
+  polygon: { txCount: 100, hasBalance: true },
+  base: { txCount: 100, hasBalance: true },
+  arbitrum: { txCount: 100, hasBalance: true },
+  optimism: { txCount: 100, hasBalance: true },
+});
+check(
+  "explain mirrors: breadth max 14, balance max 6, 5 active",
+  full.breadthPoints === 14 && full.balancePoints === 6 && full.activeNetworks === 5,
+  `breadth=${full.breadthPoints} balance=${full.balancePoints} active=${full.activeNetworks}`,
+);
+const twoActive = withSignals({
+  ethereum: { txCount: 5, hasBalance: true },
+  polygon: { txCount: 5, hasBalance: true },
+});
+check(
+  "explain mirrors: 2 active mainnets pay 5 breadth points",
+  twoActive.breadthPoints === 5 && twoActive.activeNetworks === 2,
+  `breadth=${twoActive.breadthPoints}`,
+);
+
 // RPC failures: everything down = nothing checked (callers keep stored score).
 const outage = await humanityScore("0x0000000000000000000000000000000000000001", async () => {
   throw new Error("rpc down");

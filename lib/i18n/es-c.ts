@@ -292,6 +292,7 @@ export const esC = {
     ogScoreLabel: "Puntuación de Humanidad / 100",
   },
   passCard: {
+    passAria: "Spiral Pass",
     demoBadge: "Pase de demostración",
     privateBadge: "Vista previa privada",
     verifiedBadge: "Verificado",
@@ -318,6 +319,9 @@ export const esC = {
     embedSummary: "Incrusta este sello en tu sitio",
     embedText: "Muestra tu sello en cualquier lugar con este fragmento:",
     qrAltA: "Código QR con enlace a este Spiral Pass: ",
+    shareHeading: "Comparte tu pase",
+    qrCaption: "Escanea para abrir",
+    scoreBarAria: "Puntuación de humanidad: {n} de 100. El sello empieza en 50.",
     badgeAlt: "Vista previa del sello de Spiral Pass",
     shareTitle: "Spiral Pass — Humano Verificado",
     shareText: "Prueba de humanidad, verificada con Spiral ID.",
@@ -360,6 +364,26 @@ export const esC = {
     breakdownThreshold: "Umbral del sello",
     breakdownThresholdValue: "50 / 100 puntos + verificación humana + cartera de 90 días",
     breakdownTestnetBadge: "Testnet",
+    breakdownHow:
+      "Los puntos por red usan rendimientos decrecientes — las primeras transacciones valen más — con un límite por red (Ethereum 55, Polygon 22, Base 22, Arbitrum 18, Optimism 18, Amoy testnet 5). La actividad en varias mainnets suma hasta 14 puntos de bonificación; mantener saldo nativo suma hasta 6. La puntuación es una señal de actividad on-chain: hace que los ataques de bots y Sybil sean caros, no prueba humanidad por sí sola, y ningún sistema es a prueba de IA.",
+    breakdownErrorTimeout: "Tiempo agotado: la red no respondió a tiempo.",
+    breakdownErrorUnreachable: "No se pudo contactar con los RPC públicos de esta red.",
+    breakdownWhyNoActivity: "Aún no hay transacciones en esta red: 0 puntos.",
+    breakdownWhyBelowActive: "Menos de 3 transacciones, así que no cuenta como activa para la bonificación de amplitud.",
+    breakdownWhyNearCap: "Cerca del límite: solo quedan {n} puntos aquí.",
+    breakdownWhyDiminishing: "Rendimientos decrecientes: las primeras transacciones valieron más.",
+    breakdownNoBalance: "sin saldo nativo",
+    breakdownBonusesDetail: "{n} de 5 mainnets activas · {m} mainnets mantienen saldo nativo",
+    breakdownImproveTitle: "Cómo podría crecer esta puntuación",
+    breakdownImproveNetwork: "{label}: {n} de {m} puntos. Todavía hay hasta {h} puntos más disponibles en esta red.",
+    breakdownImproveBreadth:
+      "Bonificación de amplitud: {n} puntos ahora, {a} de 5 mainnets activas. Hasta {h} puntos más.",
+    breakdownImproveBalance:
+      "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
+    breakdownImproveCeiling:
+      "Esta puntuación está en el techo de esta fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+    breakdownEvidenceTitle: "Evidencia on-chain",
+    breakdownEvidenceLink: "Ver actividad en {network}",
   },
   about: {
     metaTitle: "Acerca de",

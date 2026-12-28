@@ -90,16 +90,19 @@ export default async function PassPageView({ idOrCode }: { idOrCode: string }) {
         <h1>{verifiedHuman ? <>{d.verifiedTitleA}<span className="accent">{d.verifiedTitleB}</span></> : <>{d.passTitleA}<span className="accent">{d.passTitleB}</span></>}</h1>
         <p className="lead">{d.leadA}{dict.common.noDocs}{d.leadB}</p>
       </div>
-      <div className="rise rise-1">
-        <PassCard pass={pass} privatePreview={privatePreview} />
-      </div>
+      {/* Private preview is signalled at the top of the page, before
+          the card — the note below the card alone is easy to miss
+          after the long score breakdown. Same strings, moved up. */}
       {privatePreview ? (
-        <p className="center">
+        <p className="pass-private-note pass-page-private">
           {d.privateNoteA}
           <Link href={APP_URL}>{d.dashboardLink}</Link>
           {d.privateNoteB}
         </p>
       ) : null}
+      <div className="rise rise-1">
+        <PassCard pass={pass} privatePreview={privatePreview} />
+      </div>
       <div className="btn-row pass-page-actions">
         <Link className="btn btn-primary" href="/verify">{dict.common.getVerified}</Link>
         <Link className="btn btn-outline" href="/pass">{d.aboutPass}</Link>

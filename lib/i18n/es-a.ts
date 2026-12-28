@@ -216,6 +216,9 @@ export const esA = {
     noPasskeyLink: "Crea una",
     noPasskeySuffix:
       " — sin billetera. Tras iniciar sesión, vuelves aquí directamente para la verificación humana.",
+    // El inicio con passkey y su creación quedan detrás de esta
+    // opción en el móvil; Google sigue siendo la vía principal visible.
+    moreOptions: "Más opciones de inicio de sesión",
   },
   verifyFlow: {
     linkTitle: "Vincular una billetera",
@@ -223,6 +226,14 @@ export const esA = {
     linkText:
       "Vincular una billetera añade tu historial on-chain como evidencia a tu perfil. Es opcional: por sí solo no demuestra que eres humano.",
     steps: ["Conectar", "Firmar", "Puntuar", "Sello"],
+    // Resumen móvil en 3 pasos en /verify (Área 3): elegir un
+    // método, verificarse, listo — más simple que `steps`, que es
+    // el progreso de la tarjeta de billetera. Solo ≤640px.
+    mobileSteps: ["Elige un método", "Verifícate", "Listo"],
+    mobileStepsAria: "Tu progreso de verificación",
+    // Las demás billeteras detectadas quedan detrás de esta opción
+    // en el móvil; la primera billetera sigue siendo el botón principal.
+    otherWallets: "Otras billeteras",
     verifyWith: "Verificar con ",
     verifying: "Verificando…",
     tryAgain: "Intentar de nuevo",
@@ -296,6 +307,10 @@ export const esA = {
     failedAtSuffixB: ". Toca Intentar de nuevo.",
     stageNames: { connect: "conexión", nonce: "nonce", sign: "firma", verify: "verificación" },
     scoreSoFarSuffix: " hasta ahora. ",
+    progressAria: "Progreso de la verificación",
+    progressLabel: "{n}% completado",
+    openInCoinbase: "Abrir en Coinbase Wallet",
+    continueNext: "Continuar",
   },
   googleButton: {
     continue: "Continuar con Google",

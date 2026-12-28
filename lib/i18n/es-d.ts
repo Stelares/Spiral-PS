@@ -716,9 +716,36 @@ export const esD = {
     zkProofVerified:
       "Prueba de conocimiento cero verificada: no se reveló billetera ni puntuación exacta.",
     zkProofFailed: "No se pudo crear la prueba ZK.",
+    zkProofArtifactFailed:
+      "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
+    zkProofTimeout:
+      "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
+    zkScopedInvalid:
+      "La app y la acción deben tener entre 1 y 32 caracteres: letras, números, guion o guion bajo, sin puntos.",
+    zkAppLabel: "ID de la app",
+    zkAppPlaceholder: "App — p. ej., mi-app-discord",
+    zkActionLabel: "ID de la acción",
+    zkActionPlaceholder: "Acción — p. ej., votar",
+    zkScopedNote:
+      "Limita la prueba a una app + una acción: el mismo secreto prueba por separado por app y acción, así una prueba no se puede reutilizar en otro lugar. Deja ambos en blanco para probar para la audiencia de arriba.",
+    zkScopedAudienceLabel: "Audiencia con ámbito",
     loadErrorTitle: "No se pudo cargar tu panel",
     loadErrorText: "Comprueba tu conexión e inténtalo de nuevo.",
     tryAgain: "Intentar de nuevo",
+    loading: "Cargando…",
+    // Lista de inicio (Área 3): verificar → pass → sello, según el
+    // estado real de la cuenta. Solo se muestra mientras algo esté
+    // pendiente: una cuenta completa nunca la ve.
+    onboarding: {
+      title: "Qué hacer ahora",
+      pending: "Pendiente",
+      verifyLabel: "Verifica tu cuenta",
+      verifyHint: "Haz la verificación humana — sin billetera — o vincula una billetera.",
+      passLabel: "Crea tu Spiral Pass",
+      passHint: "Verifícate una vez y tu pass se crea con tu puntuación.",
+      sealLabel: "Obtén el sello Verified Human",
+      sealHint: "Puntuación 50+, una verificación humana reciente y una billetera activa desde hace más de 90 días.",
+    },
     mobileScoreVerified: "Verified Human, puntuación {n} de 100",
     mobileScoreUnverified: "Puntuación {n} de 100, aún no verificado",
     bell: {
@@ -793,6 +820,7 @@ export const esD = {
         "Vincular una billetera es opcional: añade evidencia on-chain para el sello Verified Human.",
       walletLinkedTitle: "Tu billetera está vinculada",
       walletLinkedText: "Verifícate una vez para crear tu Spiral Pass y calcular tu puntuación.",
+      signedInTitle: "Has iniciado sesión",
       signedInText:
         "Tienes la sesión iniciada. Una verificación humana lleva un minuto y no necesita billetera; vincular una billetera añade tu historial on-chain como evidencia; Discord también funciona sin billetera.",
       takeHumanCheck: "Haz la verificación humana",
@@ -908,12 +936,44 @@ export const esD = {
       signalUnavailableDetail: "No se pudo leer por ahora; nunca cuenta en tu contra.",
       txSentOne: "{n} transacción enviada",
       txSentOther: "{n} transacciones enviadas",
+      signalErrorTimeout: "Tiempo agotado: la red no respondió a tiempo.",
+      signalErrorUnreachable: "No se pudo contactar con los RPC públicos de esta red.",
+      whyNoActivity: "Aún no hay transacciones en esta red: 0 puntos.",
+      whyBelowActive: "Menos de 3 transacciones, así que no cuenta como activa para la bonificación de amplitud.",
+      whyNearCap: "Cerca del límite: solo quedan {n} puntos aquí.",
+      whyDiminishing: "Rendimientos decrecientes: las primeras transacciones valieron más.",
       holdsBalance: "tiene saldo",
+      noBalance: "sin saldo nativo",
       testnetWeight: "testnet, peso bajo",
       testnetBadge: "Testnet",
       bonuses: "Bonificaciones",
       bonusPoints: "+{n} puntos",
-      bonusDetail: "Actividad en varias redes +{a} puntos · saldos nativos +{b} puntos",
+      bonusDetail: "Actividad en varias redes +{a} puntos ({n} de 5 mainnets activas) · saldos nativos +{b} puntos",
+      howTitle: "Cómo funciona la puntuación",
+      howFormula:
+        "Cada red paga puntos con rendimientos decrecientes: las primeras transacciones valen más y las siguientes cada vez menos. Cada red tiene un límite: ninguna red por sí sola sostiene la puntuación.",
+      howCaps:
+        "Límites: Ethereum 55 · Polygon 22 · Base 22 · Arbitrum 18 · Optimism 18 · Polygon Amoy testnet 5.",
+      howBreadth:
+        "Bonificación de amplitud: hasta +14 puntos por actividad en varias mainnets; una red cuenta como activa con 3 o más transacciones.",
+      howBalance:
+        "Bonificación de saldo: +2 puntos por cada mainnet donde la billetera mantiene saldo nativo, hasta +6.",
+      howHonesty:
+        "La puntuación es una señal de actividad on-chain. Hace que los ataques de bots y Sybil sean caros: no prueba humanidad por sí sola, y ningún sistema es a prueba de IA.",
+      improveTitle: "Cómo mejorar tu puntuación",
+      improveNetwork: "{label}: {n} de {m} puntos. Todavía hay hasta {h} puntos más disponibles en esta red.",
+      improveBreadth:
+        "Bonificación de amplitud: {n} puntos ahora, {a} de 5 mainnets activas. Hasta {h} puntos más.",
+      improveBalance:
+        "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
+      improveCeiling:
+        "Tu puntuación está en el techo de esta fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+      evidenceTitle: "Evidencia on-chain",
+      evidenceLink: "Ver actividad en {network}",
+      scoreStale:
+        "Esta puntuación tiene más de 90 días: necesita revalidación. Pulsa Recalcular puntuación para renovarla. Tu sello se mantiene hasta que la actualices.",
+      scoreFresh:
+        "La puntuación se actualiza automáticamente cada vez que abres el panel y cuando pulsas Recalcular puntuación. Después de 90 días sin una lectura nueva, el pase se marca para revalidación; el sello en sí no se retira.",
       stillNeededSealActive: "Nada — sello activo",
       pointsOne: "{n} punto",
       pointsOther: "{n} puntos",
@@ -945,7 +1005,8 @@ export const esD = {
       keyNamePlaceholder: "Nombre de la clave — p. ej., bot de Discord",
       createKey: "Crear clave",
       loadingKeys: "Cargando tus claves…",
-      noKeys: "Aún no hay claves de API.",
+      noKeys:
+        "Aún no hay claves de API. Crea una arriba: tu comunidad la usa para verificar pases con la API.",
       keyCreated: "Creada el {date}",
       keyUsesOne: "{n} uso",
       keyUsesOther: "{n} usos",

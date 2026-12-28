@@ -1,6 +1,7 @@
 import Link from "next/link";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { PasskeyLoginButton } from "@/components/PasskeyButtons";
+import VerifySecondaryOptions from "@/components/VerifySecondaryOptions";
 import { getDictionary } from "@/lib/i18n-server";
 
 /**
@@ -40,15 +41,23 @@ export default async function VerifyWithoutWallet() {
         <strong>{dict.common.basicVerified}</strong>
         {d.textB}
       </p>
+      {/* One clear primary path on mobile (Area 3): Google stays
+          visible; the passkey sign-in and the create-one link
+          collapse behind a disclosure on phones. On desktop the
+          disclosure is open, so both options still show inline. */}
       <div className="btn-row" style={{ justifyContent: "center", marginBottom: "0.8rem" }}>
         <GoogleSignInButton next="/verify" />
-        <PasskeyLoginButton returnTo="/verify" dict={dict} />
       </div>
-      <p className="small" style={{ textAlign: "center", marginBottom: 0 }}>
-        {d.noPasskeyPrefix}
-        <Link href="/sign-in?mode=create&return=/verify">{d.noPasskeyLink}</Link>
-        {d.noPasskeySuffix}
-      </p>
+      <VerifySecondaryOptions summary={d.moreOptions}>
+        <div className="btn-row" style={{ justifyContent: "center", marginBottom: "0.8rem" }}>
+          <PasskeyLoginButton returnTo="/verify" dict={dict} />
+        </div>
+        <p className="small" style={{ textAlign: "center", marginBottom: 0 }}>
+          {d.noPasskeyPrefix}
+          <Link href="/sign-in?mode=create&return=/verify">{d.noPasskeyLink}</Link>
+          {d.noPasskeySuffix}
+        </p>
+      </VerifySecondaryOptions>
     </section>
   );
 }

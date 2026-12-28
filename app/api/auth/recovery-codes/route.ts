@@ -1,4 +1,4 @@
-import { RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardOrigin, handleError, ok, rateLimit } from "@/lib/http";
+import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit } from "@/lib/http";
 import { getSession } from "@/lib/session";
 import { generateRecoveryCodes, IdentityError } from "@/lib/auth-identity";
 
@@ -14,6 +14,13 @@ export async function POST(request: Request) {
   try {
     const origin = guardOrigin(request);
     if (origin) return origin;
+    // Area 5: 20/min per IP with standard headers, mirroring
+    // /api/auth/recover (20/min IP + 5/min per identity). The
+    // per-identity limit caps one account; the IP limit caps
+    // regeneration floods across many sessions from one IP — each
+    // regeneration invalidates all old unused codes.
+    const limited = await guardIpLimit(request, "recovery-codes-ip", RATE_LIMIT_20_PER_MIN, { withHeaders: true });
+    if (limited) return limited;
     const session = await getSession().catch(() => null);
     if (!session?.identityId) return fail("Sign in required", 401, "UNAUTHORIZED");
     if (!(await rateLimit(`recovery-codes:${session.identityId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {

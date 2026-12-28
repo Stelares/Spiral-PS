@@ -1,7 +1,23 @@
 import { getDictionary } from "@/lib/i18n-server";
 import { DEMO_SCORE_BREAKDOWN } from "@/lib/pass";
 import { humanityScore, scoreToPct, type HumanityResult } from "@/lib/score";
+import {
+  explorerLinksFor,
+  improvementItems,
+  networkHeadroom,
+  networkWhy,
+  type ImproveItem,
+} from "@/lib/score-explain";
 import type { Dictionary } from "@/lib/i18n";
+
+// Same "{name}" placeholder fill as DashboardClient: templates keep
+// word order per language; values are numbers, never copy.
+function fill(template: string, values: Record<string, string | number>): string {
+  return Object.entries(values).reduce(
+    (out, [key, value]) => out.split(`{${key}}`).join(String(value)),
+    template,
+  );
+}
 
 /**
  * Public score breakdown for a wallet Spiral Pass, rendered inside
@@ -51,7 +67,7 @@ export default async function ScoreBreakdown({
   // passes always show their live breakdown below.
   if (demo) {
     return (
-      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} />
+      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} ownerAddress={null} />
     );
   }
   if (!ownerAddress) {
@@ -73,7 +89,7 @@ export default async function ScoreBreakdown({
     );
   }
 
-  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} />;
+  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} ownerAddress={ownerAddress} />;
 }
 
 /** Shared breakdown rendering for a live read and for the demo pass. */
@@ -82,15 +98,61 @@ function BreakdownView({
   result,
   demo,
   dict,
+  ownerAddress,
 }: {
   scorePct: number;
   result: HumanityResult;
   demo: boolean;
   dict: Dictionary;
+  ownerAddress: string | null;
 }) {
   const d = dict.passCard;
+  // One lookup per render, not one per signal (was recomputed inside
+  // the map below on the branch).
+  const evidenceLinks = explorerLinksFor(ownerAddress, result.breakdown);
   const pointsToSeal = Math.max(0, 50 - scorePct);
   const totalThisRead = scoreToPct(result.score);
+  // Same transparency as the owner dashboard (Area 1): why each
+  // network scored what it did, and what could still grow the score
+  // — derived from this read, never invented. Demo data explains
+  // itself the same way; it stays clearly labelled above.
+  const improveList = improvementItems({
+    breakdown: result.breakdown,
+    activeNetworks: result.activeNetworks,
+    breadthPoints: result.breadthPoints,
+    balancePoints: result.balancePoints,
+  });
+  const improveText = (item: ImproveItem): string => {
+    switch (item.kind) {
+      case "network":
+        return fill(d.breakdownImproveNetwork, {
+          label: item.label,
+          n: item.points,
+          m: item.maxPoints,
+          h: item.headroom,
+        });
+      case "breadth":
+        return fill(d.breakdownImproveBreadth, {
+          n: item.breadthPoints,
+          a: item.activeNetworks,
+          h: item.availablePoints,
+        });
+      case "balance":
+        return fill(d.breakdownImproveBalance, {
+          n: item.balancePoints,
+          h: item.availablePoints,
+        });
+    }
+  };
+  const signalWhy = (signal: HumanityResult["breakdown"][number]): string => {
+    const why = networkWhy(signal);
+    if (why === "near-cap") {
+      return fill(d.breakdownWhyNearCap, { n: networkHeadroom(signal) });
+    }
+    if (why === "no-activity") return d.breakdownWhyNoActivity;
+    if (why === "below-active") return d.breakdownWhyBelowActive;
+    return d.breakdownWhyDiminishing;
+  };
 
   return (
     <section className="pass-score-breakdown" aria-labelledby="score-breakdown-title">
@@ -99,6 +161,7 @@ function BreakdownView({
         {demo ? d.breakdownDemoIntro : d.breakdownLiveIntro}{" "}
         {d.breakdownSealNote}
       </p>
+      <p className="dash-row-note">{d.breakdownHow}</p>
       {!result.complete ? (
         <p className="dash-row-note">
           {d.breakdownPartialA}
@@ -133,8 +196,22 @@ function BreakdownView({
             </div>
             <p className="dash-row-note">
               {signal.txCount === null
-                ? d.breakdownCouldNotRead
-                : `${signal.txCount}${signal.txCount === 1 ? d.breakdownTxSingular : d.breakdownTxPlural}${signal.hasBalance ? d.breakdownHoldsBalance : ""}${signal.testnet ? d.breakdownTestnet : ""}`}
+                ? [
+                    d.breakdownCouldNotRead,
+                    signal.error === "timeout"
+                      ? d.breakdownErrorTimeout
+                      : d.breakdownErrorUnreachable,
+                  ].join(" · ")
+                : [
+                    `${signal.txCount}${signal.txCount === 1 ? d.breakdownTxSingular : d.breakdownTxPlural}`,
+                    signal.hasBalance === true
+                      ? d.breakdownHoldsBalance
+                      : signal.hasBalance === false
+                        ? ` · ${d.breakdownNoBalance}`
+                        : "",
+                    signal.testnet ? d.breakdownTestnet : "",
+                    ` · ${signalWhy(signal)}`,
+                  ].join("")}
             </p>
           </div>
         ))}
@@ -150,7 +227,25 @@ function BreakdownView({
             {result.balancePoints}
             {d.breakdownBonusesTextC}
           </p>
+          <p className="dash-row-note">
+            {fill(d.breakdownBonusesDetail, {
+              n: result.activeNetworks,
+              m: result.balancePoints / 2,
+            })}
+          </p>
         </div>
+      </div>
+      <div className="dash-improve">
+        <h3>{d.breakdownImproveTitle}</h3>
+        {improveList.length === 0 ? (
+          <p className="dash-row-note">{d.breakdownImproveCeiling}</p>
+        ) : (
+          <ul>
+            {improveList.map((item, index) => (
+              <li key={`${item.kind}-${index}`}>{improveText(item)}</li>
+            ))}
+          </ul>
+        )}
       </div>
       <dl className="pass-facts">
         <div>
@@ -177,6 +272,24 @@ function BreakdownView({
           <dd>{d.breakdownThresholdValue}</dd>
         </div>
       </dl>
+      {!demo && ownerAddress ? (
+        <div className="dash-improve">
+          <h3>{d.breakdownEvidenceTitle}</h3>
+          <ul>
+            {result.breakdown.map((signal) => {
+              const href = evidenceLinks[signal.id];
+              if (!href) return null;
+              return (
+                <li key={signal.id}>
+                  <a href={href} target="_blank" rel="noreferrer">
+                    {fill(d.breakdownEvidenceLink, { network: signal.label })}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

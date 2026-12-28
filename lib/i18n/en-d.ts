@@ -715,9 +715,36 @@ export const enD = {
     zkProofVerified:
       "Zero-knowledge proof verified — no wallet or exact score was revealed.",
     zkProofFailed: "Could not create the ZK proof.",
+    zkProofArtifactFailed:
+      "Could not load the proving files. Check your connection and try again.",
+    zkProofTimeout:
+      "Proving took too long on this device. Close other tabs and try again.",
+    zkScopedInvalid:
+      "App and action must be 1–32 characters: letters, numbers, dash or underscore — no dots.",
+    zkAppLabel: "App ID",
+    zkAppPlaceholder: "App — e.g. my-discord-app",
+    zkActionLabel: "Action ID",
+    zkActionPlaceholder: "Action — e.g. vote",
+    zkScopedNote:
+      "Scope the proof to one app + action: the same secret proves separately per app and action, so a proof can't be replayed elsewhere. Leave both blank to prove for the audience above instead.",
+    zkScopedAudienceLabel: "Scoped audience",
     loadErrorTitle: "Couldn't load your dashboard",
     loadErrorText: "Check your connection and try again.",
     tryAgain: "Try Again",
+    loading: "Loading…",
+    // Onboarding checklist (Area 3): verify → pass → seal, from
+    // real account state. Shown only while something is pending —
+    // a finished account never sees it.
+    onboarding: {
+      title: "What to do next",
+      pending: "To do",
+      verifyLabel: "Verify your account",
+      verifyHint: "Take the human check — no wallet needed — or link a wallet.",
+      passLabel: "Create your Spiral Pass",
+      passHint: "Verify once and your pass is created with your score.",
+      sealLabel: "Earn the Verified Human seal",
+      sealHint: "Score 50+, a fresh human check, and a wallet active 90+ days.",
+    },
     mobileScoreVerified: "Verified Human, score {n} of 100",
     mobileScoreUnverified: "Score {n} of 100, not verified yet",
     bell: {
@@ -791,6 +818,7 @@ export const enD = {
         "Linking a wallet is optional — it adds on-chain evidence toward the Verified Human seal.",
       walletLinkedTitle: "Your wallet is linked",
       walletLinkedText: "Verify once to create your Spiral Pass and compute your score.",
+      signedInTitle: "You're signed in",
       signedInText:
         "You're signed in. A human check takes a minute and needs no wallet; linking a wallet adds your on-chain history as evidence; Discord works without a wallet too.",
       takeHumanCheck: "Take the Human Check",
@@ -906,12 +934,44 @@ export const enD = {
       signalUnavailableDetail: "Could not be read just now — it never counts against you.",
       txSentOne: "{n} transaction sent",
       txSentOther: "{n} transactions sent",
+      signalErrorTimeout: "Timed out — the network didn't answer in time.",
+      signalErrorUnreachable: "Could not reach this network's public RPCs.",
+      whyNoActivity: "No transactions yet on this network — 0 points.",
+      whyBelowActive: "Under 3 transactions, so it doesn't count as active for the breadth bonus.",
+      whyNearCap: "Near the cap — only {n} pts left here.",
+      whyDiminishing: "Diminishing returns: the first transactions counted most.",
       holdsBalance: "holds a balance",
+      noBalance: "no native balance",
       testnetWeight: "testnet, small weight",
       testnetBadge: "Testnet",
       bonuses: "Bonuses",
       bonusPoints: "+{n} pts",
-      bonusDetail: "Multi-network activity +{a} pts · native balances +{b} pts",
+      bonusDetail: "Multi-network activity +{a} pts ({n} of 5 mainnets active) · native balances +{b} pts",
+      howTitle: "How the score works",
+      howFormula:
+        "Each network pays points with diminishing returns: the first transactions count most, later ones add less and less. Every network has a cap — no single network can carry the score alone.",
+      howCaps:
+        "Caps: Ethereum 55 · Polygon 22 · Base 22 · Arbitrum 18 · Optimism 18 · Polygon Amoy testnet 5.",
+      howBreadth:
+        "Breadth bonus: up to +14 points for activity on several mainnets — a network counts as active with 3+ transactions.",
+      howBalance:
+        "Balance bonus: +2 points per mainnet where the wallet holds a native balance, up to +6.",
+      howHonesty:
+        "The score is an on-chain activity signal. It makes bots and Sybil attacks expensive — it does not prove humanity on its own, and no system is AI-proof.",
+      improveTitle: "How to improve your score",
+      improveNetwork: "{label} — {n} of {m} pts. Up to {h} more points are still available on this network.",
+      improveBreadth:
+        "Breadth bonus — {n} pts now, {a} of 5 mainnets active. Up to {h} more points.",
+      improveBalance:
+        "Balance bonus — {n} of 6 pts. Up to {h} more points for holding a native balance on more mainnets (+2 each).",
+      improveCeiling:
+        "Your score is at the ceiling of this formula — every network is near its cap and both bonuses are maxed.",
+      evidenceTitle: "On-chain evidence",
+      evidenceLink: "View {network} activity",
+      scoreStale:
+        "This score is over 90 days old — it needs revalidation. Press Recheck Score to refresh it. Your seal stays until you recheck.",
+      scoreFresh:
+        "Scores refresh automatically each time you open the dashboard, and when you press Recheck Score. After 90 days without a fresh read, the pass is flagged for revalidation — the seal itself is not removed.",
       stillNeededSealActive: "Nothing — seal active",
       pointsOne: "{n} point",
       pointsOther: "{n} points",
@@ -942,7 +1002,8 @@ export const enD = {
       keyNamePlaceholder: "Key name — e.g. Discord bot",
       createKey: "Create Key",
       loadingKeys: "Loading your keys…",
-      noKeys: "No API keys yet.",
+      noKeys:
+        "No API keys yet. Create one above — your community uses it to verify passes with the API.",
       keyCreated: "Created {date}",
       keyUsesOne: "{n} use",
       keyUsesOther: "{n} uses",

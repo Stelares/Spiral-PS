@@ -216,6 +216,9 @@ export const ptBRA = {
     noPasskeyLink: "Crie uma",
     noPasskeySuffix:
       " — sem carteira. Depois de entrar, você volta direto aqui para o human check.",
+    // A passkey e a criação ficam atrás desta opção no celular;
+    // o Google continua sendo o caminho principal visível.
+    moreOptions: "Mais opções de login",
   },
   verifyFlow: {
     linkTitle: "Vincular uma carteira",
@@ -223,6 +226,14 @@ export const ptBRA = {
     linkText:
       "Vincular uma carteira adiciona seu histórico on-chain como evidência ao seu perfil. É opcional — por si só, não prova que você é humano.",
     steps: ["Conectar", "Assinar", "Pontuar", "Selo"],
+    // Visão geral móvel em 3 passos no /verify (Área 3): escolher
+    // um método, verificar, pronto — mais simples que `steps`
+    // acima, que é o progresso do cartão da carteira. Só ≤640px.
+    mobileSteps: ["Escolha um método", "Verifique-se", "Pronto"],
+    mobileStepsAria: "Seu progresso de verificação",
+    // Outras carteiras detectadas ficam atrás desta opção no
+    // celular; a primeira carteira continua sendo o botão principal.
+    otherWallets: "Outras carteiras",
     verifyWith: "Verificar com ",
     verifying: "Verificando…",
     tryAgain: "Tentar novamente",
@@ -296,6 +307,10 @@ export const ptBRA = {
     failedAtSuffixB: ". Toque em Tentar novamente.",
     stageNames: { connect: "conexão", nonce: "nonce", sign: "assinatura", verify: "verificação" },
     scoreSoFarSuffix: " até agora. ",
+    progressAria: "Progresso da verificação",
+    progressLabel: "{n}% concluído",
+    openInCoinbase: "Abrir na Coinbase Wallet",
+    continueNext: "Continuar",
   },
   googleButton: {
     continue: "Continuar com o Google",
