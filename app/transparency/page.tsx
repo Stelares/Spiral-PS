@@ -25,8 +25,9 @@ export async function generateMetadata(): Promise<Metadata> {
  *  Nothing here is invented. Fields we do not have a verified answer
  *  for say "To be confirmed" instead of guessing — jurisdiction,
  *  registered address, team names and a dedicated security contact are
- *  all still to be confirmed. The only legal name on record is the one
- *  on the Stripe account: UPPE STORE LTDA. */
+ *  all still to be confirmed. No legal entity name is published: the
+ *  operator is shown as Spiral ID, per Dev's decision 2026-12-28. The
+ *  Stripe account's legal entity is unchanged and is not named here. */
 export default async function TransparencyPage() {
   const dict = await getDictionary();
   const locale = await getLocale();
