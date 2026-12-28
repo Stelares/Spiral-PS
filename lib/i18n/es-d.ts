@@ -728,6 +728,20 @@ export const esD = {
     loadErrorTitle: "No se pudo cargar tu panel",
     loadErrorText: "Comprueba tu conexión e inténtalo de nuevo.",
     tryAgain: "Intentar de nuevo",
+    loading: "Cargando…",
+    // Lista de inicio (Área 3): verificar → pass → sello, según el
+    // estado real de la cuenta. Solo se muestra mientras algo esté
+    // pendiente: una cuenta completa nunca la ve.
+    onboarding: {
+      title: "Qué hacer ahora",
+      pending: "Pendiente",
+      verifyLabel: "Verifica tu cuenta",
+      verifyHint: "Haz la verificación humana — sin billetera — o vincula una billetera.",
+      passLabel: "Crea tu Spiral Pass",
+      passHint: "Verifícate una vez y tu pass se crea con tu puntuación.",
+      sealLabel: "Obtén el sello Verified Human",
+      sealHint: "Puntuación 50+, una verificación humana reciente y una billetera activa desde hace más de 90 días.",
+    },
     mobileScoreVerified: "Verified Human, puntuación {n} de 100",
     mobileScoreUnverified: "Puntuación {n} de 100, aún no verificado",
     bell: {

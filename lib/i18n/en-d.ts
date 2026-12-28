@@ -727,6 +727,20 @@ export const enD = {
     loadErrorTitle: "Couldn't load your dashboard",
     loadErrorText: "Check your connection and try again.",
     tryAgain: "Try Again",
+    loading: "Loading…",
+    // Onboarding checklist (Area 3): verify → pass → seal, from
+    // real account state. Shown only while something is pending —
+    // a finished account never sees it.
+    onboarding: {
+      title: "What to do next",
+      pending: "To do",
+      verifyLabel: "Verify your account",
+      verifyHint: "Take the human check — no wallet needed — or link a wallet.",
+      passLabel: "Create your Spiral Pass",
+      passHint: "Verify once and your pass is created with your score.",
+      sealLabel: "Earn the Verified Human seal",
+      sealHint: "Score 50+, a fresh human check, and a wallet active 90+ days.",
+    },
     mobileScoreVerified: "Verified Human, score {n} of 100",
     mobileScoreUnverified: "Score {n} of 100, not verified yet",
     bell: {

@@ -20,6 +20,33 @@
 .dash-steps li.active .dash-step-dot { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 12px rgb(190 242 100 / 0.35); }
 .dash-steps li.done .dash-step-dot { background: var(--lime); border-color: var(--lime); color: #000; }
 
+/* Onboarding checklist (Area 3): verify → pass → seal, from real
+ * account state. Full-width row at the bottom of Overview; the
+ * component returns null once everything is done, so a finished
+ * account never sees it. Each item is a 44px link to where the
+ * work happens. */
+.dash-onboarding { grid-column: 1 / -1; border-top: 1px solid var(--hairline); padding-top: 1.2rem; margin-top: 0.4rem; text-align: left; }
+.dash-onboarding h3 { font-size: 1.05rem; margin-bottom: 0.7rem; }
+.dash-onboarding ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.dash-onboarding li a {
+  display: flex; gap: 0.8rem; align-items: flex-start;
+  min-height: 2.75rem; padding: 0.6rem 0.8rem; border-radius: var(--radius-m);
+  border: 1px solid var(--border); background: var(--lime-ghost); color: var(--text);
+}
+.dash-onboarding li a:hover { text-decoration: none; border-color: var(--border-strong); }
+.dash-onboarding-dot {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; margin-top: 0.1rem;
+  font-size: 0.85rem; font-weight: 700;
+  background: var(--lime-faint); color: var(--lime); border: 1px solid var(--border);
+}
+.dash-onboarding li.done .dash-onboarding-dot { background: var(--lime); border-color: var(--lime); color: #000; }
+.dash-onboarding li strong { display: block; font-size: 0.98rem; }
+.dash-onboarding li small { display: block; color: var(--faint); font-size: 0.9rem; }
+.dash-onboarding li.done strong { color: var(--muted); }
+/* No-pass overview is a centered empty state: keep the list narrow. */
+.dash-empty .dash-onboarding { max-width: 460px; margin: 1.4rem auto 0; }
+
 .dash-row { padding: 1.15rem 0; border-top: 1px solid var(--hairline); }
 .dash-row h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
 .dash-row label { margin-top: 0; }

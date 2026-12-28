@@ -728,6 +728,20 @@ export const ptBRD = {
     loadErrorTitle: "Não foi possível carregar seu painel",
     loadErrorText: "Verifique sua conexão e tente novamente.",
     tryAgain: "Tentar novamente",
+    loading: "Carregando…",
+    // Checklist de início (Área 3): verificar → pass → selo, a
+    // partir do estado real da conta. Só aparece enquanto algo
+    // estiver pendente — uma conta pronta nunca vê isso.
+    onboarding: {
+      title: "O que fazer agora",
+      pending: "A fazer",
+      verifyLabel: "Verifique sua conta",
+      verifyHint: "Faça o human check — sem carteira — ou vincule uma carteira.",
+      passLabel: "Crie seu Spiral Pass",
+      passHint: "Verifique-se uma vez e seu pass é criado com sua pontuação.",
+      sealLabel: "Ganhe o selo Verified Human",
+      sealHint: "Pontuação 50+, um human check recente e uma carteira ativa há mais de 90 dias.",
+    },
     mobileScoreVerified: "Verified Human, pontuação {n} de 100",
     mobileScoreUnverified: "Pontuação {n} de 100, ainda não verificado",
     bell: {

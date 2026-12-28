@@ -163,6 +163,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [apiKeys, setApiKeys] = useState<ApiKeyInfo[] | null>(null);
@@ -656,8 +657,21 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         <h1 className="dash-empty-title">{d.loadErrorTitle}</h1>
         <p>{d.loadErrorText}</p>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={load}>
-            {d.tryAgain}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={reloading}
+            onClick={async () => {
+              setReloading(true);
+              try {
+                await load();
+              } finally {
+                setReloading(false);
+              }
+            }}
+          >
+            {reloading ? <span className="spinner" aria-hidden="true" /> : null}
+            {reloading ? d.loading : d.tryAgain}
           </button>
           <Link className="btn btn-outline" href={verifyHref}>
             {dict.common.getVerified}
@@ -903,6 +917,77 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
     if (SECTIONS.some((entry) => entry.id === id)) selectSection(id);
   };
 
+  // Onboarding checklist (Area 3): verify → pass → seal, each from
+  // real account state, each linking where the work happens (the
+  // seal step opens the Score panel, which says exactly what is
+  // still missing). Rendered only while something is pending — a
+  // finished account never sees it.
+  type OnboardingItem = {
+    id: string;
+    label: string;
+    hint: string;
+    done: boolean;
+    href?: string;
+    section?: SectionId;
+  };
+  const onboardingItems: OnboardingItem[] = [
+    {
+      id: "verify",
+      label: d.onboarding.verifyLabel,
+      hint: d.onboarding.verifyHint,
+      done: verification ? verification.state !== "account" : pass !== null,
+      href: verifyHref,
+    },
+    {
+      id: "pass",
+      label: d.onboarding.passLabel,
+      hint: d.onboarding.passHint,
+      done: pass !== null,
+      href: verifyHref,
+    },
+    {
+      id: "seal",
+      label: d.onboarding.sealLabel,
+      hint: d.onboarding.sealHint,
+      done: verifiedHuman,
+      section: "score",
+    },
+  ];
+  const onboardingIncomplete = onboardingItems.some((item) => !item.done);
+
+  const renderOnboarding = () =>
+    onboardingIncomplete ? (
+      <div className="dash-onboarding">
+        <h3>{d.onboarding.title}</h3>
+        <ol>
+          {onboardingItems.map((item, index) => (
+            <li key={item.id} className={item.done ? "done" : ""}>
+              <a
+                href={item.section ? `#${item.section}` : item.href}
+                aria-label={`${item.label} — ${item.done ? d.done : d.onboarding.pending}`}
+                onClick={
+                  item.section
+                    ? (e) => {
+                        e.preventDefault();
+                        selectSection(item.section as SectionId);
+                      }
+                    : undefined
+                }
+              >
+                <span className="dash-onboarding-dot" aria-hidden="true">
+                  {item.done ? "✓" : index + 1}
+                </span>
+                <span>
+                  <strong>{item.label}</strong>
+                  <small>{item.hint}</small>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) : null;
+
   const steps = pass
     ? d.passPanel.steps.map((label, i) => ({
         label,
@@ -1146,6 +1231,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               </p>
             </>
           )}
+          {renderOnboarding()}
         </section>
 
         {/* No pass yet: the other four panels still exist, so every menu
@@ -1330,6 +1416,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                 {pass.isPublic ? d.overview.viewPublicPass : d.overview.previewPrivate}
               </Link>
             </div>
+            {renderOnboarding()}
           </section>
 
           {/* 2 · Spiral Pass */}

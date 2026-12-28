@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import VerifyFlow from "@/components/VerifyFlow";
+import VerifySteps from "@/components/VerifySteps";
 import VerifyWithoutWallet from "@/components/VerifyWithoutWallet";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
 import { hreflangAlternates, localizePath } from "@/lib/i18n";
@@ -80,6 +81,11 @@ export default async function VerifyPage({
           <span><b>0</b>{d.mechanism3}</span>
         </div>
       </div>
+
+      {/* Mobile-only 3-step progress (Area 3): choose a method →
+          verify → done, from the real session state. Desktop keeps
+          the hero + cards with no extra chrome. */}
+      <VerifySteps dict={dict} signedIn={Boolean(session)} />
 
       {/* The two verification entries share one wrapper so their
           visual order can swap by viewport without duplicating either

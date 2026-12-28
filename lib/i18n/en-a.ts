@@ -216,6 +216,9 @@ export const enA = {
     noPasskeyLink: "Create one",
     noPasskeySuffix:
       " — no wallet needed. After signing in you come right back here for the human check.",
+    // Passkey sign-in + create collapse behind this on mobile;
+    // Google stays the single visible primary path.
+    moreOptions: "More sign-in options",
   },
   verifyFlow: {
     linkTitle: "Link a wallet",
@@ -223,6 +226,14 @@ export const enA = {
     linkText:
       "Linking a wallet adds your on-chain history as evidence to your profile. It is optional — it does not by itself prove you are human.",
     steps: ["Connect", "Sign", "Score", "Seal"],
+    // Mobile 3-step overview on /verify (Area 3): choose a method,
+    // verify, done — coarser than `steps` above, which is the
+    // wallet card's own progress. Shown ≤640px only.
+    mobileSteps: ["Choose method", "Verify", "Done"],
+    mobileStepsAria: "Your verification progress",
+    // Extra detected wallets collapse behind this on mobile; the
+    // first wallet stays the single primary button.
+    otherWallets: "Other wallets",
     verifyWith: "Verify with ",
     verifying: "Verifying…",
     tryAgain: "Try Again",
@@ -296,13 +307,6 @@ export const enA = {
     failedAtSuffixB: ". Please tap Try Again.",
     stageNames: { connect: "connect", nonce: "nonce", sign: "sign", verify: "verify" },
     scoreSoFarSuffix: " so far. ",
-    progressAria: "Verification progress",
-    progressLabel: "{n}% complete",
-    openInCoinbase: "Open in Coinbase Wallet",
-    successSeal: "Verified Human — your seal is ready.",
-    successHumanCheck: "Wallet linked. Continue to the human check, or open the dashboard.",
-    successScore: "Score recorded. Continue to your dashboard.",
-    continueNext: "Continue",
   },
   googleButton: {
     continue: "Continue with Google",

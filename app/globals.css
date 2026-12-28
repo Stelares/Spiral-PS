@@ -159,7 +159,7 @@ strong { color: var(--text); font-weight: 650; }
 }
 .btn-ghost { background: transparent; color: var(--muted); }
 .btn-ghost:hover { color: var(--text); text-decoration: none; }
-.btn-sm { min-height: 2.5rem; padding: 0.5rem 1.25rem; font-size: 0.95rem; }
+.btn-sm { min-height: 2.75rem; padding: 0.5rem 1.25rem; font-size: 0.95rem; }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 0.8rem; margin: 1.8rem 0; }
 .spinner {
@@ -539,6 +539,35 @@ input[type="checkbox"] {
 .flow-steps li.done { color: var(--muted); }
 .flow-steps li.done::before { background: var(--lime-dim); border-color: var(--lime-dim); }
 .flow-steps li.done::after, .flow-steps li.active::after { border-top-color: var(--lime-dim); }
+
+/* Mobile 3-step progress on /verify (Area 3): hidden on desktop,
+ * same dot language as .flow-steps. */
+.verify-steps { display: none; }
+@media (max-width: 640px) {
+  .verify-steps { display: flex; margin: 0 auto 1.8rem; }
+}
+
+/* Secondary choices behind one disclosure on mobile (Area 3).
+ * Open on desktop — the summary hides there and the content
+ * renders inline, unchanged. On phones the summary is a 44px
+ * tappable row with a + that turns into × when open. */
+.verify-more { margin-top: 0.4rem; }
+.verify-more > summary {
+  min-height: 2.75rem; display: flex; align-items: center; justify-content: center; gap: 0.4rem;
+  color: var(--muted); font-weight: 600; cursor: pointer; list-style: none;
+  border-radius: var(--radius-s);
+}
+.verify-more > summary::-webkit-details-marker { display: none; }
+.verify-more > summary:hover { color: var(--lime); }
+.verify-more > summary::after {
+  content: "+"; color: var(--lime); font-size: 1.25rem; font-weight: 400; line-height: 1;
+  transition: transform 0.25s var(--ease);
+}
+.verify-more[open] > summary::after { transform: rotate(45deg); }
+@media (min-width: 641px) {
+  .verify-more { margin-top: 0; }
+  .verify-more > summary { display: none; }
+}
 
 /* Dashboard */
 .dash-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 2rem; }
