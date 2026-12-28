@@ -13,6 +13,12 @@
  * ("explain mirrors" checks), so a formula change fails loudly
  * instead of silently desyncing the explanation. If the formula
  * changes, update this file and its strings in the same commit.
+ *
+ * It also builds the verifiable on-chain evidence links (public
+ * explorer URLs) for a breakdown — the Area 1 "check it yourself"
+ * half. The explorer bases are the only new constants here: the
+ * score engine (lib/score.ts) does not know about explorers, and
+ * this module must stay viem-free so client components can use it.
  */
 
 /** The most the breadth bonus can pay (5 active mainnets). */
@@ -144,4 +150,42 @@ export function improvementItems(input: {
     });
   }
   return items;
+}
+
+/** Public block-explorer address-page prefix per score network. */
+export const EXPLORER_ADDRESS_BASES: Readonly<Record<string, string>> = {
+  ethereum: "https://etherscan.io/address/",
+  polygon: "https://polygonscan.com/address/",
+  base: "https://basescan.org/address/",
+  arbitrum: "https://arbiscan.io/address/",
+  optimism: "https://optimistic.etherscan.io/address/",
+  "polygon-amoy": "https://amoy.polygonscan.com/address/",
+};
+
+/**
+ * Public explorer URL for a wallet on one score network, or null.
+ * The address is validated (0x + 40 hex chars) so a malformed
+ * address yields no link instead of a broken one; an unknown
+ * network id yields null.
+ */
+export function explorerAddressUrl(networkId: string, address: string): string | null {
+  const base = EXPLORER_ADDRESS_BASES[networkId];
+  if (!base) return null;
+  const clean = address.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(clean)) return null;
+  return `${base}${clean}`;
+}
+
+/** Explorer links for every readable network, keyed by network id. */
+export function explorerLinksFor(
+  address: string | null | undefined,
+  breakdown: readonly { id: string }[],
+): Record<string, string> {
+  if (!address) return {};
+  const out: Record<string, string> = {};
+  for (const signal of breakdown) {
+    const url = explorerAddressUrl(signal.id, address);
+    if (url) out[signal.id] = url;
+  }
+  return out;
 }
