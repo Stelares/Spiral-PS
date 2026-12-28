@@ -2,7 +2,7 @@
   "name": "spiral-id",
   "version": "1.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "type": "module",
   "engines": {
     "node": "22.x"
