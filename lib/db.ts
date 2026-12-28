@@ -507,13 +507,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS v2_social_passes_provider_hash_key ON v2_socia
 ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_stripe_orders_guild_hash_idx ON v2_stripe_orders (guild_id_hash);
 CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (sampled_at);
--- Funding-cluster observation (2026-12-28): SHA-256 (first 12 hex) of
--- the earliest observed incoming funder. Never a raw address. Null
--- until history is read (Alchemy key configured) or when no incoming
--- transfer was observed. Used only to group wallets that share a
--- funding source; see lib/funding-cluster.ts.
-ALTER TABLE v2_users ADD COLUMN IF NOT EXISTS first_funder_hash TEXT;
-CREATE INDEX IF NOT EXISTS v2_users_first_funder_hash_idx ON v2_users (first_funder_hash);
 `;
 
 /**
