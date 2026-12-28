@@ -4,5 +4,6 @@ out/
 .env
 .env*.local
 *.log
+*.tar.gz
 .DS_Store
 tsconfig.tsbuildinfo
