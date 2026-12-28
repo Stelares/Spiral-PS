@@ -1,0 +1,42 @@
+name: Feature request
+description: Suggest an improvement to Spiral ID
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first, then the change you want. Security
+        reports belong in [SECURITY.md](https://github.com/Stelares/Spiral-PS/blob/main/SECURITY.md),
+        not in a public issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What should Spiral ID do instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App / UI
+        - API / backend
+        - SDK
+        - Circuits / ZK
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

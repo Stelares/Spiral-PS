@@ -268,4 +268,25 @@ check("isFundingSourceHash rejects uppercase", !isFundingSourceHash(funderAHash.
 check("isFundingSourceHash rejects short hashes", !isFundingSourceHash("abc123"));
 check("isFundingSourceHash rejects null", !isFundingSourceHash(null));
 
+// Env override: risk bands follow SPIRALID_SYBIL_CLUSTER_* when set.
+const prevMedium = process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN;
+const prevHigh = process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN;
+const prevFlag = process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN;
+process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN = "3";
+process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN = "4";
+process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN = "8";
+const overriddenRisk = detectFundingClusters([
+  { walletId: wallet(1), firstFunder: funderA },
+  { walletId: wallet(2), firstFunder: funderA },
+  { walletId: wallet(3), firstFunder: funderA },
+  { walletId: wallet(4), firstFunder: funderA },
+]);
+check("config override: size 4 becomes medium risk", overriddenRisk.clusters[0]?.risk === "medium");
+if (prevFlag === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_FLAG_MIN = prevFlag;
+if (prevMedium === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_MEDIUM_MIN = prevMedium;
+if (prevHigh === undefined) delete process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN;
+else process.env.SPIRALID_SYBIL_CLUSTER_HIGH_MIN = prevHigh;
+
 console.log(`\n${passed}/${total} sybil-cluster checks passed`);

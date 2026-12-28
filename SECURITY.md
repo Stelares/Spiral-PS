@@ -1,5 +1,17 @@
 # Spiral ID — Security
 
+## Reporting a vulnerability
+
+Report security issues privately. Do not open a public GitHub issue.
+
+- Email: **legal@spiralid.com** (the contact published in
+  `https://www.spiralid.com/.well-known/security.txt`)
+- Policy: https://www.spiralid.com/trust
+- Preferred languages: English, Portuguese
+
+Include the affected URL or component, reproduction steps, and impact.
+Please give us time to investigate before any public disclosure.
+
 How the big platforms protect data, what Spiral ID adopts now, and what is
 deliberately left for later. Written 2026-12-15 alongside a full audit.
 
@@ -274,7 +286,7 @@ Implemented and published in this phase:
   ciphertext. Runbook below.
 - **PWA manifest** (`app/manifest.ts`, existing icons, black theme) and
   **RFC 9116 `/.well-known/security.txt`** (contact
-  privacy@spiralid.com, policy /trust).
+  legal@spiralid.com, policy /trust).
 - **Health/monitoring**: `/api/health` reports database, RPC and
   rate-limit store separately with latency and store kind, still
   `no-store`, no configuration values. Point an uptime monitor at it
