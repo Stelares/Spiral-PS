@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminNotFoundResponse, logAdminAction, requireAdmin } from "@/lib/admin";
 import { createApiKey, listAllApiKeys, revokeApiKeyById } from "@/lib/api-keys";
-import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit, guardOrigin } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,9 @@ export async function GET(request: Request) {
  * carry one (sign in with a wallet-linked session).
  */
 export async function POST(request: Request) {
+  // P2-1 (2026-12-28): CSRF origin check first — see guild-plan.
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
   if (limited) return limited;
   const session = await requireAdmin();
@@ -67,6 +70,9 @@ export async function POST(request: Request) {
 
 /** Admin: revoke a key by id. Body: { id }. Revocation is immediate. */
 export async function DELETE(request: Request) {
+  // P2-1 (2026-12-28): DELETE is state-changing too — same guard.
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
   if (limited) return limited;
   const session = await requireAdmin();

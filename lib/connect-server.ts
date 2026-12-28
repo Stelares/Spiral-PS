@@ -183,6 +183,10 @@ CREATE INDEX IF NOT EXISTS v2_revoked_tokens_expires_idx ON v2_revoked_tokens (e
 
 interface ConnectStore {
   getClient(clientId: string): Promise<OAuthClient | null>;
+  /** P2-2 (2026-12-28): every registered client id, so logout can
+   *  revoke a user's refresh tokens across all clients without a
+   *  client_id being named. */
+  listClientIds(): Promise<string[]>;
   upsertClient(client: OAuthClient): Promise<void>;
   /** Re-hash migration only: replaces the stored secret hash, nothing else. */
   updateClientSecretHash(clientId: string, hash: string): Promise<void>;
@@ -233,6 +237,12 @@ function pgStore(pool: Pool): ConnectStore {
         isPublic: row.is_public,
         clientSecretHash: row.client_secret_hash,
       };
+    },
+    async listClientIds() {
+      const { rows } = await pool.query<{ client_id: string }>(
+        "SELECT client_id FROM v2_oauth_clients",
+      );
+      return rows.map((row) => row.client_id);
     },
     async upsertClient(client) {
       await pool.query(
@@ -375,6 +385,9 @@ function memoryStore(): ConnectStore {
   return {
     async getClient(clientId) {
       return clients.get(clientId) ?? null;
+    },
+    async listClientIds() {
+      return [...clients.keys()];
     },
     async upsertClient(client) {
       clients.set(client.clientId, client);
@@ -1045,6 +1058,39 @@ export async function revokeToken(tokenOrJti: string): Promise<boolean> {
 export async function revokeAllRefreshTokens(subject: string): Promise<number> {
   await ensureConnectSchema();
   return activeStore().revokeRefreshForSubject(subject, Date.now());
+}
+
+/**
+ * P2-2 (2026-12-28) — revoke every live refresh token for a user,
+ * across ALL registered clients, without a client_id being named.
+ * Subjects are pairwise per (pass-or-identity, client), so the
+ * subject for each registered client is derived and revoked in
+ * turn (pass-based subjects and identity-based subjects alike).
+ * Returns the number of tokens revoked. No schema change: the
+ * client list comes from the existing v2_oauth_clients table
+ * (in-memory map in dev/test). Limitation, by design: tokens issued
+ * for a client that has since been de-registered cannot be reached
+ * this way — but a de-registered client can no longer exchange a
+ * refresh token either (getClient returns null at exchange time).
+ */
+export async function revokeAllRefreshTokensForUser(opts: {
+  passId?: string | null;
+  identityId?: string | null;
+}): Promise<number> {
+  await ensureConnectSchema();
+  const store = activeStore();
+  const clientIds = await store.listClientIds();
+  const now = Date.now();
+  let revoked = 0;
+  for (const clientId of clientIds) {
+    const subjects = new Set<string>();
+    if (opts.passId) subjects.add(connectSubjectForPass(opts.passId, clientId));
+    if (opts.identityId) subjects.add(connectSubjectForIdentity(opts.identityId, clientId));
+    for (const subject of subjects) {
+      revoked += await store.revokeRefreshForSubject(subject, now);
+    }
+  }
+  return revoked;
 }
 
 /** Revoke a subject's authorization for one client (consent withdrawn). */

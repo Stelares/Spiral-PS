@@ -11,6 +11,12 @@
  *   2. session, other identity -> GET /admin 404, GET /api/admin/usage 404
  *   3. session, allowlisted identity -> GET /admin 200,
  *      GET /api/admin/usage 503 (gate passed; no database configured)
+ *   4. POST /api/admin/guild-plan without an Origin header -> 403
+ *      CSRF_REJECTED (P2-1, 2026-12-28: admin POSTs have a CSRF
+ *      origin guard). Node fetch sends no Origin by default, so the
+ *      no-Origin case is what an unguarded cross-site POST looks
+ *      like. (Same-origin Origin + no session -> 404 is covered at
+ *      handler level in test-session-security-2026-12-28.ts.)
  *
  * Local only: the server binds to 127.0.0.1, DATABASE_URL and the
  * other pool env names are blanked so no production database is
@@ -88,10 +94,16 @@ try {
   // 1. No session.
   check("no session -> GET /admin", (await fetch(`${BASE}/admin`)).status, 404);
   check("no session -> GET /api/admin/usage", (await fetch(`${BASE}/api/admin/usage`)).status, 404);
+  // P2-1: no Origin header -> 403 CSRF_REJECTED (guard runs before
+  // the admin gate). A same-origin Origin + no session -> 404 (the
+  // gate) is covered at handler level in
+  // test-session-security-2026-12-28.ts — node fetch cannot set the
+  // Origin header (forbidden header name), so it cannot be driven
+  // over live HTTP from this script.
   check(
-    "no session -> POST /api/admin/guild-plan",
+    "no session -> POST /api/admin/guild-plan (no Origin)",
     (await fetch(`${BASE}/api/admin/guild-plan`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status,
-    404,
+    403,
   );
 
   // 2. Session with a different identity.
