@@ -307,6 +307,10 @@ export const enA = {
     failedAtSuffixB: ". Please tap Try Again.",
     stageNames: { connect: "connect", nonce: "nonce", sign: "sign", verify: "verify" },
     scoreSoFarSuffix: " so far. ",
+    progressAria: "Verification progress",
+    progressLabel: "{n}% complete",
+    openInCoinbase: "Open in Coinbase Wallet",
+    continueNext: "Continue",
   },
   googleButton: {
     continue: "Continue with Google",

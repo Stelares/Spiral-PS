@@ -75,6 +75,13 @@ async function discoverWallets(timeoutMs = 1200): Promise<WalletOption[]> {
   return dedupeWalletOptions(entries);
 }
 
+// Progress-bar label (Area 3, restored from the parallel
+// implementation): the verify flow has 4 steps, so step n is n*25%.
+function fillProgress(template: string, step: number): string {
+  const pct = step <= 0 ? 0 : Math.min(100, step * 25);
+  return template.split("{n}").join(String(pct));
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return Promise.race([
     promise,
@@ -99,7 +106,9 @@ async function apiPost<T>(path: string, body: unknown, fail?: (status: number) =
     return json.data as T;
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error("The server took too long to respond. Check your connection and try again.");
+      // Sentinel, not copy: the caller maps SERVER_SLOW to the
+      // localized dict.verifyFlow.serverSlow string.
+      throw new Error("SERVER_SLOW");
     }
     throw err;
   } finally {
@@ -216,8 +225,9 @@ function HumanCheckSection({ dict }: { dict: Dictionary }) {
       const text = err instanceof Error ? err.message : "";
       setStatus("failed");
       setMessage(
-        text ||
-          dict.verifyFlow.humanCheckUnavailable,
+        text === "SERVER_SLOW"
+          ? dict.verifyFlow.serverSlow
+          : text || dict.verifyFlow.humanCheckUnavailable,
       );
       // A fresh attempt needs a fresh nonce; the Try Again button
       // below fetches one and re-renders the widget.
@@ -227,7 +237,7 @@ function HumanCheckSection({ dict }: { dict: Dictionary }) {
       submittingRef.current = false;
       if (mountedRef.current) setSubmitting(false);
     }
-  }, []);
+  }, [dict.verifyFlow.humanCheckFailed, dict.verifyFlow.humanCheckUnavailable, dict.verifyFlow.requestFailedPrefix, dict.verifyFlow.requestFailedSuffix, dict.verifyFlow.serverSlow]);
 
   const renderWidget = useCallback(async () => {
     try {
@@ -270,7 +280,7 @@ function HumanCheckSection({ dict }: { dict: Dictionary }) {
         setMessage(dict.verifyFlow.humanCheckCouldNotLoad);
       }
     }
-  }, [submitToken]);
+  }, [submitToken, dict.verifyFlow.challengeExpired, dict.verifyFlow.humanCheckCouldNotLoad, dict.verifyFlow.humanCheckLoadFailed]);
 
   useEffect(() => {
     // Initial human-check load on mount; setState happens after the
@@ -418,6 +428,11 @@ export default function VerifyFlow({
   const [isMobile] = useState(
     () => typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
   );
+  // Success destination, shown as an explicit Continue button (Area 3,
+  // restored from the parallel implementation) instead of an instant
+  // auto-navigation — on mobile the instant jump reads as the flow
+  // vanishing before the user sees the result.
+  const [doneHref, setDoneHref] = useState<string | null>(null);
 
   useEffect(() => {
     void discoverWallets(800).then(setWallets);
@@ -433,7 +448,7 @@ export default function VerifyFlow({
   }, []);
 
   async function verify(chosen?: WalletOption) {
-    setBusy(true); setError(""); setStatus(dict.verifyFlow.lookingForWallet); setStep(1);
+    setBusy(true); setError(""); setDoneHref(null); setStatus(dict.verifyFlow.lookingForWallet); setStep(1);
     let stage: Stage = "connect";
     let walletName = chosen?.name ?? "your wallet";
     try {
@@ -526,33 +541,35 @@ export default function VerifyFlow({
       // Where to land after signing: Discord linking keeps its own
       // nextPath. `return=app` and the default both go to the app
       // dashboard, which lives on app.spiralid.com — never
-      // www.spiralid.com/dashboard (the old address). A full
-      // navigation, not router.push, forces a fresh page load that
-      // reads the session cookie the verify call just set; a
-      // client-side push to www/dashboard left users on the
-      // logged-out empty state ("Prove you're human" + Get
-      // Verified) even though the signature had verified and the
-      // session existed.
-      if (nextPath) {
-        // A Connect authorize URL is a route handler, not a page:
-        // client-side routing cannot navigate to it, so use a full
-        // navigation (which also reads the fresh session cookie).
-        if (nextPath.startsWith("/api/")) {
-          window.location.assign(nextPath);
-        } else {
-          router.push(nextPath);
-          router.refresh();
-        }
-      } else {
-        window.location.assign(APP_URL);
-      }
+      // www.spiralid.com/dashboard (the old address). The destination
+      // is stored, not navigated to yet: the Continue button below
+      // performs the navigation, so the user sees the result first.
+      // A Connect authorize URL is a route handler, not a page, so it
+      // still needs a full navigation (which also reads the fresh
+      // session cookie the verify call just set); a client-side push
+      // to www/dashboard left users on the logged-out empty state
+      // ("Prove you're human" + Get Verified) even though the
+      // signature had verified and the session existed.
+      const destination = nextPath ?? APP_URL;
+      setDoneHref(destination);
     } catch (err) {
-      setError(friendlyError(err, stage, walletName, dict));
+      const raw = err instanceof Error ? err.message : "";
+      setError(raw === "SERVER_SLOW" ? dict.verifyFlow.serverSlow : friendlyError(err, stage, walletName, dict));
       setStatus("");
       setStep(0);
     } finally {
       setBusy(false);
     }
+  }
+
+  function continueAfterSuccess() {
+    if (!doneHref) return;
+    if (doneHref.startsWith("/api/") || doneHref.startsWith("http")) {
+      window.location.assign(doneHref);
+      return;
+    }
+    router.push(doneHref);
+    router.refresh();
   }
 
   const noWallet = wallets !== null && wallets.length === 0;
@@ -577,7 +594,7 @@ export default function VerifyFlow({
         </p>
       ) : null}
 
-      <ol className="flow-steps" aria-label="Verification progress">
+      <ol className="flow-steps" aria-label={dict.verifyFlow.progressAria}>
         {STEPS.map((label, i) => {
           const n = i + 1;
           const cls = step === n ? "active" : step > n ? "done" : "";
@@ -588,6 +605,19 @@ export default function VerifyFlow({
           );
         })}
       </ol>
+      <div
+        className="verify-progress"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={step === 0 ? 0 : Math.min(100, step * 25)}
+        aria-label={dict.verifyFlow.progressAria}
+      >
+        <div className="verify-progress-fill" style={{ width: `${step === 0 ? 0 : Math.min(100, step * 25)}%` }} />
+      </div>
+      <p className="small verify-progress-label" role="status">
+        {fillProgress(dict.verifyFlow.progressLabel, step)}
+      </p>
 
       {multiple ? (
         <p className="small" style={{ marginTop: "1.4rem" }}>
@@ -617,14 +647,24 @@ export default function VerifyFlow({
           </button>
         )}
         {noWallet && isMobile ? (
-          <a className="btn btn-outline" href="https://metamask.app.link/dapp/www.spiralid.com/verify">
-            {dict.verifyFlow.openInMetaMask}
-          </a>
+          <>
+            <a className="btn btn-outline" href="https://metamask.app.link/dapp/www.spiralid.com/verify">
+              {dict.verifyFlow.openInMetaMask}
+            </a>
+            <a className="btn btn-outline" href="https://go.cb-w.com/dapp?cb_url=https%3A%2F%2Fwww.spiralid.com%2Fverify">
+              {dict.verifyFlow.openInCoinbase}
+            </a>
+          </>
         ) : null}
         {noWallet && !isMobile ? (
           <a className="btn btn-outline" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
             {dict.verifyFlow.installMetaMask}
           </a>
+        ) : null}
+        {doneHref ? (
+          <button type="button" className="btn btn-primary" onClick={continueAfterSuccess}>
+            {nextPath ? dict.verifyFlow.continueNext : dict.common.openDashboard}
+          </button>
         ) : null}
       </div>
       {multiple ? (
@@ -645,7 +685,7 @@ export default function VerifyFlow({
           </div>
         </VerifySecondaryOptions>
       ) : null}
-      <p className="status" aria-live="polite" style={{ textAlign: "center" }}>{status}</p>
+      <p className={`status${doneHref ? " status-success" : ""}`} aria-live="polite" style={{ textAlign: "center" }}>{status}</p>
       {error ? <p className="status status-error" role="alert">{error}</p> : null}
       <p className="small" style={{ marginTop: "1.2rem" }}>{dict.verifyFlow.footerNote}</p>
     </div>

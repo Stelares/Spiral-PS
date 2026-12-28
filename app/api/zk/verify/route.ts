@@ -2,7 +2,11 @@ import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
 import { AUDIENCE_RE } from "@/lib/credential";
 import { RATE_LIMIT_30_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, handleError, ok, rateLimit, readJson } from "@/lib/http";
-import { ACTION_ID_RE, APP_ID_RE, resolveVerifyAudience } from "@/lib/zk-audience";
+import {
+  ACTION_ID_RE,
+  APP_ID_RE,
+  composeScopedAudience,
+} from "@/lib/zk-audience";
 import {
   audienceToField,
   isFieldElement,
@@ -11,7 +15,6 @@ import {
 } from "@/lib/zk";
 
 export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
 
 // Stage 3: Groth16 verification is CPU-heavy single-thread work;
 // same 30s budget as the Discord/Stripe routes.
@@ -52,10 +55,13 @@ const Body = z
  *
  * Checks, in order: Groth16 proof valid against the published
  * verification key; the audience field matches the named audience
- * (legacy `audience`, or the domain-separated encoding of
- * `appId` + `actionId` — see lib/zk-audience.ts); the
- * commitment is registered and unexpired; the nullifier was never
- * used for this audience. A replayed proof fails the nullifier check.
+ * (legacy `audience`, or the scoped audience composed from
+ * `appId` + `actionId` as `<appId>.<actionId>` — see
+ * lib/zk-audience.ts; no circuit change, the composed string is
+ * still just an audience); the commitment is registered and
+ * unexpired; the nullifier was never used for this audience. A
+ * replayed proof fails the nullifier check, and a proof recorded
+ * for one app+action cannot be replayed for another.
  */
 export async function POST(request: Request) {
   try {
@@ -63,15 +69,35 @@ export async function POST(request: Request) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }
     const parsed = Body.parse((await readJson(request)) ?? {});
+    const { proof, publicSignals, audience: rawAudience, appId: rawAppId, actionId: rawActionId } = parsed;
+    // Resolve the audience: a scoped request composes
+    // `<appId>.<actionId>`; a legacy request sends the audience
+    // verbatim. Sending both is allowed only when the audience
+    // equals the composed scope, so a proof cannot be replayed
+    // under a different label.
     let audience: string;
-    let appId: string | null;
-    let actionId: string | null;
-    try {
-      ({ audience, appId, actionId } = resolveVerifyAudience(parsed));
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : "Invalid audience scope", 400, "VALIDATION_ERROR");
+    let appId: string | null = null;
+    let actionId: string | null = null;
+    if (rawAppId !== undefined || rawActionId !== undefined) {
+      if (!rawAppId || !rawActionId) {
+        return fail("appId and actionId must both be provided", 400, "VALIDATION_ERROR");
+      }
+      try {
+        const scoped = composeScopedAudience(rawAppId, rawActionId);
+        if (rawAudience !== undefined && rawAudience !== scoped) {
+          return fail("audience does not match appId + actionId", 400, "VALIDATION_ERROR");
+        }
+        audience = scoped;
+        appId = rawAppId;
+        actionId = rawActionId;
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : "Invalid audience scope", 400, "VALIDATION_ERROR");
+      }
+    } else if (rawAudience !== undefined) {
+      audience = rawAudience;
+    } else {
+      return fail("audience or appId + actionId is required", 400, "VALIDATION_ERROR");
     }
-    const { proof, publicSignals } = parsed;
     const [commitment, nullifier, thresholdBand, audienceField] = publicSignals;
     if (audienceToField(audience) !== audienceField) {
       return fail("Audience does not match the proof", 400, "AUDIENCE_MISMATCH");
