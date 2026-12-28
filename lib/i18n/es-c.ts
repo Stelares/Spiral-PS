@@ -292,6 +292,7 @@ export const esC = {
     ogScoreLabel: "Puntuación de Humanidad / 100",
   },
   passCard: {
+    passAria: "Spiral Pass",
     demoBadge: "Pase de demostración",
     privateBadge: "Vista previa privada",
     verifiedBadge: "Verificado",
