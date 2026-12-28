@@ -1,4 +1,4 @@
-// en dictionary, part D (sections: discordLink, giveaway, pricingSuccess, connectAuthorize, connectCallback, connectDemo, account, privacy, terms, dashboard).
+// en dictionary, part D (sections: discordLink, giveaway, pricingSuccess, connectAuthorize, connectCallback, connectDemo, account, privacy, terms, dashboard, admin).
 // Split from lib/i18n/en.ts: a single file over ~98 KB cannot be
 // uploaded by scripts/deploy-vercel.py (MAX_ARG_STRLEN on
 // the upload_file argv). Keep every part well under it.
@@ -979,6 +979,94 @@ export const enD = {
       copyPassIdAria: "Copy full Pass ID",
       securityNotePass:
         "No password, document or biometrics — your wallet signature is the key. Current state only; no activity history is recorded.",
+    },
+  },
+  admin: {
+    metaTitle: "Admin",
+    metaDescription:
+      "Spiral ID owner admin panel: guild plans, API keys and usage counts.",
+    eyebrow: "Owner only",
+    navAria: "Admin sections",
+    title: "Admin",
+    subtitle:
+      "Guild plans, API keys and usage — checked server-side, 404 to everyone else.",
+    ownerOnly: "Owner only",
+    requestFailed: "Request failed — check your connection and try again.",
+    requestFailedStatus: "Request failed ({status})",
+    sections: {
+      usage: { label: "Usage", short: "Usage", hint: "Counts" },
+      plans: { label: "Guild plans", short: "Plans", hint: "Discord servers" },
+      keys: { label: "API keys", short: "Keys", hint: "Issue & revoke" },
+      audit: { label: "Audit log", short: "Audit", hint: "Latest 50" },
+    },
+    usage: {
+      title: "Usage",
+      dbMissing: "Database not configured — counts are unavailable.",
+      stats: {
+        users: "Users",
+        identities: "Identities",
+        passes: "Passes",
+        verifications: "Verifications",
+        discordGrants: "Discord grants",
+        guildPlans: "Guild plans",
+        stripeOrders: "Stripe orders",
+      },
+      note: "Counts only — no row contents, no personal data on this screen.",
+      setupA: "Setup: access is an allowlist of one identity id, set as the ",
+      setupB:
+        " environment variable. It takes the owner's identity id from the session — while signed in as Dev, ",
+      setupC: " returns it as ",
+      setupD:
+        ". When the variable is unset, nobody can open this panel. Sessions without an identity (wallet-only) never pass. Guild plans here do exactly what ",
+      setupE:
+        " does. API keys use the same issuance and HMAC-SHA256 storage as before — the full key is shown once, at creation, and never again.",
+    },
+    plans: {
+      title: "Guild plans",
+      guildIdLabel: "Guild ID",
+      guildIdPlaceholder: "Discord server (guild) ID",
+      planLabel: "Plan",
+      endsAtLabel: "Ends at (optional — required for campaign)",
+      setPlan: "Set plan",
+      planSet: "Guild {guild} → {plan}",
+      planSetUntil: " until {date}",
+      planSetEffective: " (effective: {plan})",
+      dbMissing: "Database not configured — plans are unavailable.",
+      empty:
+        "No guild plans stored yet. Every guild without a row is on the Free plan.",
+      endsAt: "Ends at",
+      updated: "Updated",
+    },
+    keys: {
+      labelLabel: "Label for the new key",
+      labelPlaceholder: "e.g. Prize Cabin — platform",
+      issueKey: "Issue key",
+      newKeyTitle: "New key for “{name}” — shown once, copy it now:",
+      copyKey: "Copy key",
+      copied: "Copied",
+      hide: "Hide",
+      dbMissing: "Database not configured — keys are unavailable.",
+      empty: "No API keys issued yet.",
+      active: "Active",
+      revoked: "Revoked",
+      revokeConfirm:
+        "Revoke API key “{name}”? This is immediate and cannot be undone.",
+      keyRevoked: "Key “{name}” revoked.",
+      prefix: "Prefix",
+      created: "Created",
+      uses: "Uses",
+      lastUsed: "Last used",
+      revokedAt: "Revoked",
+    },
+    audit: {
+      title: "Audit log",
+      latest: "Latest 50",
+      dbMissing: "Database not configured — audit entries are unavailable.",
+      empty:
+        "No admin actions recorded yet. Issuing or revoking a key and setting a guild plan each write one entry here.",
+      target: "Target",
+      change: "Change",
+      note: "Append-only: entries are never edited or deleted by the code. The request IP is stored only as a truncated hash.",
     },
   },
 };

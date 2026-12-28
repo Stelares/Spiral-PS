@@ -82,6 +82,11 @@ export default function Header({
     return host === "app.spiralid.com" || (host.startsWith("app.") && host.endsWith(".spiralid.com")) || host === "app.localhost";
   });
   const onDashboard = unprefixedPath === "/dashboard" || (isAppHost && unprefixedPath === "/");
+  // /admin uses the dashboard shell (sidebar + mobile top bar +
+  // bottom tab bar), so the site header hides on mobile the same
+  // way. This gates only the header class — the "Dashboard" label
+  // below stays dashboard-only.
+  const onAdmin = unprefixedPath === "/admin";
   const dashHref = isAppHost ? "/" : APP_URL;
 
   useEffect(() => {
@@ -120,7 +125,7 @@ export default function Header({
   }
 
   return (
-    <header className={onDashboard ? "site-header site-header-dash" : "site-header"}>
+    <header className={onDashboard || onAdmin ? "site-header site-header-dash" : "site-header"}>
       <div className="site-header-inner">
         <Link className="brand" href="/" aria-label={dict.header.homeAria}>
           <Image src="/favicon.png" alt="" width={30} height={30} priority />

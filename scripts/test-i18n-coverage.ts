@@ -83,6 +83,13 @@ const ALLOW_SAME = new Set([
   "Devs",
   "Passkey",
   "Commitment",
+  // Admin-panel terms that are the same word in pt-BR/es:
+  // "Admin" is the loanword in both, "Passes" is the pt-BR loanword
+  // for the Spiral Pass count (cf. statPublicPasses), and "Plan" is
+  // the Spanish word for the plan field (pt-BR uses "Plano").
+  "Admin",
+  "Passes",
+  "Plan",
   // Seal name with its sentence period (dashboard heading).
   "Basic Verified.",
 ]);

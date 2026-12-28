@@ -1,4 +1,4 @@
-// ptBR dictionary, part D (sections: discordLink, giveaway, pricingSuccess, connectAuthorize, connectCallback, connectDemo, account, privacy, terms, dashboard).
+// ptBR dictionary, part D (sections: discordLink, giveaway, pricingSuccess, connectAuthorize, connectCallback, connectDemo, account, privacy, terms, dashboard, admin).
 // Split from lib/i18n/pt-BR.ts: a single file over ~98 KB cannot be
 // uploaded by scripts/deploy-vercel.py (MAX_ARG_STRLEN on
 // the upload_file argv). Keep every part well under it.
@@ -982,6 +982,94 @@ export const ptBRD = {
       copyPassIdAria: "Copiar o ID completo do passe",
       securityNotePass:
         "Sem senha, documento ou biometria — a assinatura da sua carteira é a chave. Só o estado atual; nenhum histórico de atividade é registrado.",
+    },
+  },
+  admin: {
+    metaTitle: "Admin",
+    metaDescription:
+      "Painel de admin do dono do Spiral ID: planos de servidor, chaves de API e contagens de uso.",
+    eyebrow: "Somente o dono",
+    navAria: "Seções do admin",
+    title: "Admin",
+    subtitle:
+      "Planos de servidor, chaves de API e uso — verificados no servidor, 404 para todos os outros.",
+    ownerOnly: "Somente o dono",
+    requestFailed: "Falha na solicitação — verifique sua conexão e tente novamente.",
+    requestFailedStatus: "Falha na solicitação ({status})",
+    sections: {
+      usage: { label: "Uso", short: "Uso", hint: "Contagens" },
+      plans: { label: "Planos de servidor", short: "Planos", hint: "Servidores Discord" },
+      keys: { label: "Chaves de API", short: "Chaves", hint: "Emitir e revogar" },
+      audit: { label: "Registro de auditoria", short: "Auditoria", hint: "Últimas 50" },
+    },
+    usage: {
+      title: "Uso",
+      dbMissing: "Banco de dados não configurado — as contagens não estão disponíveis.",
+      stats: {
+        users: "Usuários",
+        identities: "Identidades",
+        passes: "Passes",
+        verifications: "Verificações",
+        discordGrants: "Concessões do Discord",
+        guildPlans: "Planos de servidor",
+        stripeOrders: "Pedidos Stripe",
+      },
+      note: "Só contagens — nenhum conteúdo de linha, nenhum dado pessoal nesta tela.",
+      setupA: "Configuração: o acesso é uma lista com uma única identidade, definida na variável de ambiente ",
+      setupB:
+        " . A identidade do dono vem da sessão — com o login feito como Dev, ",
+      setupC: " retorna o valor em ",
+      setupD:
+        ". Sem a variável, ninguém abre este painel. Sessões sem identidade (só carteira) nunca passam. Os planos de servidor aqui fazem exatamente o que ",
+      setupE:
+        " faz. As chaves de API usam a mesma emissão e armazenamento HMAC-SHA256 de antes — a chave completa é exibida uma vez, na criação, e nunca mais.",
+    },
+    plans: {
+      title: "Planos de servidor",
+      guildIdLabel: "ID do servidor",
+      guildIdPlaceholder: "ID do servidor Discord",
+      planLabel: "Plano",
+      endsAtLabel: "Termina em (opcional — obrigatório para campanha)",
+      setPlan: "Definir plano",
+      planSet: "Servidor {guild} → {plan}",
+      planSetUntil: " até {date}",
+      planSetEffective: " (em vigor: {plan})",
+      dbMissing: "Banco de dados não configurado — os planos não estão disponíveis.",
+      empty:
+        "Nenhum plano de servidor salvo ainda. Todo servidor sem registro está no plano Free.",
+      endsAt: "Termina em",
+      updated: "Atualizado",
+    },
+    keys: {
+      labelLabel: "Rótulo da nova chave",
+      labelPlaceholder: "ex.: Prize Cabin — platform",
+      issueKey: "Emitir chave",
+      newKeyTitle: "Nova chave para “{name}” — exibida uma vez, copie agora:",
+      copyKey: "Copiar chave",
+      copied: "Copiado",
+      hide: "Ocultar",
+      dbMissing: "Banco de dados não configurado — as chaves não estão disponíveis.",
+      empty: "Nenhuma chave de API emitida ainda.",
+      active: "Ativa",
+      revoked: "Revogada",
+      revokeConfirm:
+        "Revogar a chave de API “{name}”? É imediato e não pode ser desfeito.",
+      keyRevoked: "Chave “{name}” revogada.",
+      prefix: "Prefixo",
+      created: "Criada",
+      uses: "Usos",
+      lastUsed: "Último uso",
+      revokedAt: "Revogada",
+    },
+    audit: {
+      title: "Registro de auditoria",
+      latest: "Últimas 50",
+      dbMissing: "Banco de dados não configurado — as entradas de auditoria não estão disponíveis.",
+      empty:
+        "Nenhuma ação de admin registrada ainda. Emitir ou revogar uma chave e definir um plano de servidor gravam uma entrada aqui.",
+      target: "Alvo",
+      change: "Alteração",
+      note: "Só acréscimo: as entradas nunca são editadas nem apagadas pelo código. O IP da solicitação é guardado só como um hash truncado.",
     },
   },
 };
