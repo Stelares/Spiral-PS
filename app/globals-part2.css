@@ -263,7 +263,8 @@
  * dashboard, inside the pass card — existing tokens only. */
 .pass-score-breakdown { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid var(--hairline); text-align: left; }
 .pass-score-breakdown h3 { margin: 0 0 0.6rem; font-size: 1.05rem; }
-.pass-score-breakdown .pass-facts { margin-top: 1.2rem; }
+.pass-score-breakdown .pass-facts { margin-top: 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pass-score-breakdown .pass-facts dd { white-space: normal; }
 /* Score transparency (Area 1): formula explainer + improvement list,
  * shared by the dashboard score panel and the public pass breakdown.
  * Existing tokens only; lists read as muted notes, like the rest of
