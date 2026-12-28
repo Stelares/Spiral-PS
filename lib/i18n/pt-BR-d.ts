@@ -968,6 +968,8 @@ export const ptBRD = {
         "Bônus de saldo — {n} de 6 pontos. Até {h} pontos a mais por manter saldo nativo em mais mainnets (+2 cada).",
       improveCeiling:
         "Sua pontuação está no teto desta fórmula — todas as redes estão perto do limite e os dois bônus estão no máximo.",
+      evidenceTitle: "Evidência on-chain",
+      evidenceLink: "Ver atividade em {network}",
       scoreStale:
         "Esta pontuação tem mais de 90 dias — precisa de revalidação. Toque em Recalcular pontuação para atualizar. Seu selo continua até você recalcular.",
       scoreFresh:

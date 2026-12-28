@@ -968,6 +968,8 @@ export const esD = {
         "Bonificación de saldo: {n} de 6 puntos. Hasta {h} puntos más por mantener saldo nativo en más mainnets (+2 cada una).",
       improveCeiling:
         "Tu puntuación está en el techo de esta fórmula: todas las redes están cerca de su límite y ambas bonificaciones están al máximo.",
+      evidenceTitle: "Evidencia on-chain",
+      evidenceLink: "Ver actividad en {network}",
       scoreStale:
         "Esta puntuación tiene más de 90 días: necesita revalidación. Pulsa Recalcular puntuación para renovarla. Tu sello se mantiene hasta que la actualices.",
       scoreFresh:

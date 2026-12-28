@@ -2,13 +2,13 @@ import { getDictionary } from "@/lib/i18n-server";
 import { DEMO_SCORE_BREAKDOWN } from "@/lib/pass";
 import { humanityScore, scoreToPct, type HumanityResult } from "@/lib/score";
 import {
+  explorerLinksFor,
   improvementItems,
   networkHeadroom,
   networkWhy,
   type ImproveItem,
 } from "@/lib/score-explain";
 import type { Dictionary } from "@/lib/i18n";
-import { explorerLinksFor } from "@/lib/score-explain";
 
 // Same "{name}" placeholder fill as DashboardClient: templates keep
 // word order per language; values are numbers, never copy.
@@ -107,6 +107,9 @@ function BreakdownView({
   ownerAddress: string | null;
 }) {
   const d = dict.passCard;
+  // One lookup per render, not one per signal (was recomputed inside
+  // the map below on the branch).
+  const evidenceLinks = explorerLinksFor(ownerAddress, result.breakdown);
   const pointsToSeal = Math.max(0, 50 - scorePct);
   const totalThisRead = scoreToPct(result.score);
   // Same transparency as the owner dashboard (Area 1): why each
@@ -274,7 +277,7 @@ function BreakdownView({
           <h3>{d.breakdownEvidenceTitle}</h3>
           <ul>
             {result.breakdown.map((signal) => {
-              const href = explorerLinksFor(ownerAddress, result.breakdown)[signal.id];
+              const href = evidenceLinks[signal.id];
               if (!href) return null;
               return (
                 <li key={signal.id}>

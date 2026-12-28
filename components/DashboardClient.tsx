@@ -57,6 +57,7 @@ interface PassInfo {
   scoreComplete?: boolean;
   /** True when the last score read is older than 90 days (lib/pass.ts). */
   needsRevalidation?: boolean;
+  explorerLinks?: Record<string, string>;
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
@@ -423,6 +424,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         scoreComplete: boolean;
         scoreUpdatedAt: string;
         needsRevalidation: boolean;
+        explorerLinks?: Record<string, string>;
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -440,6 +442,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
               needsRevalidation: result.needsRevalidation,
+              explorerLinks: result.explorerLinks ?? current.explorerLinks,
             }
           : current,
       );
@@ -1774,6 +1777,24 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   ? fill(d.scorePanel.nextStepMissing, { missing: missingLabels.join(", ") })
                   : d.scorePanel.nextStepDefault}
               </p>
+            ) : null}
+            {pass.explorerLinks && Object.keys(pass.explorerLinks).length > 0 ? (
+              <div className="dash-improve">
+                <h3>{d.scorePanel.evidenceTitle}</h3>
+                <ul>
+                  {breakdown.map((signal) => {
+                    const href = pass.explorerLinks?.[signal.id];
+                    if (!href) return null;
+                    return (
+                      <li key={signal.id}>
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {fill(d.scorePanel.evidenceLink, { network: signal.label })}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ) : null}
           </section>
 
