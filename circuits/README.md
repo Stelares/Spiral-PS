@@ -3,10 +3,13 @@
 This directory holds the zero-knowledge circuit and everything needed
 to rebuild and verify the proving setup from scratch. The design
 record is `../ZK-DESIGN.md`; the ceremony guide is
-`../scripts/zk-ceremony-mpc.md`. This file is the reproducible-build
-manual: pinned versions, exact commands, expected artifacts, and how
-anyone checks that the shipped verification key matches the shipped
-proving key.
+`../scripts/zk-ceremony-mpc.md`, the step-by-step runbook is
+`../docs/mpc-ceremony-runbook.md`, and the decision record is
+`../docs/decision-mpc-vs-plonk.md` — procedure and decision only:
+no multi-party ceremony has been run yet (see `../ZK-DESIGN.md`
+§5.2). This file is the reproducible-build manual: pinned versions,
+exact commands, expected artifacts, and how anyone checks that the
+shipped verification key matches the shipped proving key.
 
 ## 1. What lives here
 
@@ -25,6 +28,7 @@ proving key.
 | `../public/zk/spiral-human.zkey` | Proving key served to browsers (510,211 bytes). Copy of `build/spiral-human_0001.zkey`. | Yes |
 | `../public/zk/chunks/` | The wasm + zkey split into 64 KB chunks with `manifest.json` (SHA-256 per chunk and per file). Deploy-path workaround: see §4. | Yes |
 | `../lib/zk-vkey.json` | Groth16 verification key (protocol `groth16`, curve `bn128`, 4 public signals). Served at `/.well-known/zk-vkey.json`. | Yes |
+| `archive/ceremony-v1/` | Rollback snapshot of the shipped single-operator setup (wasm, zkey, vkey, ptau files, R1CS, circuit) + `README.md` with the SHA-256 of every file. `bun scripts/zk-check-artifacts.ts` verifies the live artifacts still match this manifest. Never delete. | Yes |
 
 Nothing in this directory is secret. The proving key is public by
 design (Groth16 needs it to prove); the verification key is public
@@ -32,6 +36,10 @@ so anyone can verify proofs offline. What must stay secret — and was
 discarded by snarkjs after each contribution — is the setup
 randomness ("toxic waste"). See `ZK-DESIGN.md` §5 for the honest
 caveat: the current setup is a **single-operator local ceremony**.
+A multi-party ceremony has a runbook (`../docs/mpc-ceremony-runbook.md`)
+and a decision record (`../docs/decision-mpc-vs-plonk.md`), but no
+ceremony has been held yet — that needs Dev's decision on
+contributors, coordinator, and date first.
 
 ## 2. Pinned versions
 
@@ -85,7 +93,8 @@ old ceremony and verification against the new vkey fails. See
 trusted setup — new toxic waste, new keys, new artifacts — and
 invalidates every proof made against the old ceremony. A re-setup is
 a ceremony event, not a build step. The multi-party replacement is
-documented in `../scripts/zk-ceremony-mpc.md`.
+documented in `../docs/mpc-ceremony-runbook.md` (procedure) and
+`../scripts/zk-ceremony-mpc.md` (guide).
 
 ## 4. How the artifacts reach production
 
@@ -121,9 +130,11 @@ bun scripts/test-zk.ts
 The test proves with the shipped `public/zk/spiral-human.zkey` and
 verifies the result with the shipped `lib/zk-vkey.json`, twice
 (snarkjs `groth16.verify` and the server-side `lib/zk.ts`
-verifier), plus a tampered-proof rejection and the two
-band-vs-threshold constraint failures. If the vkey did not belong
-to the zkey, the valid-proof checks would fail. 15 checks, all must
+verifier), plus a tampered-proof rejection, the two
+band-vs-threshold constraint failures, and the Area 4 hardening
+checks (wrong signal counts, malformed proofs, bad signals, invalid
+inputs, coded prover errors). If the vkey did not belong to the
+zkey, the valid-proof checks would fail. 43 checks, all must
 pass.
 
 A lighter, read-only check that also covers the chunk manifest and
@@ -135,8 +146,12 @@ bun scripts/zk-check-artifacts.ts
 
 It never writes, never regenerates anything, and never performs a
 setup: it only reads files, hashes them, and exports the vkey from
-the shipped zkey to compare it byte-for-byte (parsed JSON) with
-`lib/zk-vkey.json`.
+the shipped zkey to compare it (canonical parsed JSON, never byte
+SHA — see `docs/mpc-ceremony-runbook.md` §3.4) with
+`lib/zk-vkey.json`. It also verifies the live artifacts against the
+ceremony-v1 snapshot manifest (`archive/ceremony-v1/README.md`) —
+i.e. that nothing in `circuits/build`, `public/zk` or
+`lib/zk-vkey.json` drifted from the setup that shipped.
 
 ### 5.2 Offline proof verification
 
@@ -162,13 +177,15 @@ the shipped vkey. Every setup run injects fresh randomness, so a
 rebuilt zkey/vkey pair is a *different valid setup* for the same
 circuit, not the same one. The shipped vkey can only be checked
 against the ceremony that produced it — which is why the
-multi-party ceremony transcript (`scripts/zk-ceremony-mpc.md` §4)
-records every contribution's input/output hashes and `verify`
-outputs. For the current single-operator setup there is no
-transcript beyond the commands and file inventory in
-`ZK-DESIGN.md` §5.1; what anyone *can* verify today is that the
-shipped vkey belongs to the shipped zkey (§5.1 above) and that the
-shipped R1CS matches a rebuild from source.
+multi-party ceremony transcript (`docs/mpc-ceremony-runbook.md` §5;
+guide: `scripts/zk-ceremony-mpc.md` §4) records every
+contribution's input/output hashes and `verify` outputs. For the
+current single-operator setup there is no transcript beyond the
+commands and file inventory in `ZK-DESIGN.md` §5.1, plus the
+ceremony-v1 snapshot manifest (`archive/ceremony-v1/README.md`);
+what anyone *can* verify today is that the shipped vkey belongs to
+the shipped zkey (§5.1 above) and that the shipped R1CS matches a
+rebuild from source.
 
 ## 6. Roles of the verifier code
 

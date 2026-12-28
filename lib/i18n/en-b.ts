@@ -156,7 +156,7 @@ export const enB = {
     zkText:
       "A Spiral ID ZK proof is a real Groth16 proof (bn128, circuit circuits/spiral-human.circom in our repo). The user registers a commitment Poseidon(secret, band) after holding the Verified Human seal, then proves in the browser that the band meets your threshold — without revealing the wallet, the exact score, or the secret. The proof carries a nullifier Poseidon(secret, audience), so it cannot be reused for your community.",
     zkScope:
-      "Honest scope: the server is still the score oracle that registers commitments, and the Groth16 trusted setup was a single-operator local ceremony — a multi-party ceremony is the production-grade next step. ZK hides which wallet and score; it does not prove uniqueness of the human behind several wallets.",
+      "Honest scope: the server is still the score oracle that registers commitments, and the Groth16 trusted setup was a single-operator local ceremony — a multi-party ceremony is the production-grade next step. A ceremony runbook exists, but no ceremony has been held yet: it still needs a decision on contributors and a date. ZK hides which wallet and score; it does not prove uniqueness of the human behind several wallets.",
     discordTitle: "Discord Bot",
     discordTextA:
       "The Spiral ID bot grants a Verified Human role to members whose Spiral Pass meets the server's bar — no documents, no biometrics. A revoked verification never grants. Add it from the ",
@@ -219,7 +219,7 @@ export const enB = {
     howItWorksTextC: " describe the API and the zero-knowledge proof.",
     zkHonest: "Zero-knowledge, honestly",
     zkHonestText:
-      "The ZK proof is a real Groth16 proof, with the circuit and verification key documented in ZK-DESIGN.md in the repository. Honest caveat, stated there and in the docs: the Groth16 setup was a single-operator local ceremony, so a multi-party ceremony is still the production-grade next step — and the server remains the score oracle that registers commitments.",
+      "The ZK proof is a real Groth16 proof, with the circuit and verification key documented in ZK-DESIGN.md in the repository. Honest caveat, stated there and in the docs: the Groth16 setup was a single-operator local ceremony, so a multi-party ceremony is still the production-grade next step — a ceremony runbook exists, but no ceremony has been held yet — and the server remains the score oracle that registers commitments.",
     scoreIsNot: "What the score is not",
     scoreIsNotText:
       "The humanity score is an activity signal computed on our server, not a zero-knowledge proof by itself and not proof of humanity on its own. Spiral ID makes fake humans expensive, not impossible — a bought wallet carries its history.",

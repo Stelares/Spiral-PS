@@ -716,6 +716,10 @@ export const esD = {
     zkProofVerified:
       "Prueba de conocimiento cero verificada: no se reveló billetera ni puntuación exacta.",
     zkProofFailed: "No se pudo crear la prueba ZK.",
+    zkProofArtifactFailed:
+      "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
+    zkProofTimeout:
+      "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
     zkScopedInvalid:
       "La app y la acción deben tener entre 1 y 32 caracteres: letras, números, guion o guion bajo, sin puntos.",
     zkAppLabel: "ID de la app",

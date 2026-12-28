@@ -156,7 +156,7 @@ export const ptBRB = {
     zkText:
       "Uma prova ZK da Spiral ID é uma prova Groth16 real (bn128, circuito circuits/spiral-human.circom em nosso repositório). O usuário registra um commitment Poseidon(secret, band) após obter o selo Verified Human e então prova no navegador que a faixa atende seu limite — sem revelar a carteira, a pontuação exata ou o segredo. A prova carrega um nullifier Poseidon(secret, audience), então não pode ser reutilizada na sua comunidade.",
     zkScope:
-      "Escopo honesto: o servidor continua sendo o oráculo de pontuação que registra commitments, e a configuração confiável Groth16 foi uma cerimônia local de um único operador — uma cerimônia com várias partes é o próximo passo de nível de produção. O ZK esconde qual carteira e pontuação; não prova a unicidade do humano por trás de várias carteiras.",
+      "Escopo honesto: o servidor continua sendo o oráculo de pontuação que registra commitments, e a configuração confiável Groth16 foi uma cerimônia local de um único operador — uma cerimônia com várias partes é o próximo passo de nível de produção. Existe um runbook da cerimônia, mas nenhuma cerimônia foi realizada ainda: ainda falta uma decisão sobre os participantes e uma data. O ZK esconde qual carteira e pontuação; não prova a unicidade do humano por trás de várias carteiras.",
     discordTitle: "Bot do Discord",
     discordTextA:
       "O bot da Spiral ID concede um cargo Verified Human a membros cujo Spiral Pass atende à regra do servidor — sem documentos, sem biometria. Uma verificação revogada nunca concede. Adicione-o a partir da ",
@@ -219,7 +219,7 @@ export const ptBRB = {
     howItWorksTextC: " descreve a API e a prova de conhecimento zero.",
     zkHonest: "Conhecimento zero, com honestidade",
     zkHonestText:
-      "A prova ZK é uma prova Groth16 real, com o circuito e a chave de verificação documentados em ZK-DESIGN.md no repositório. Ressalva honesta, dita lá e na documentação: a configuração Groth16 foi uma cerimônia local de um único operador, então uma cerimônia com várias partes continua sendo o próximo passo de nível de produção — e o servidor segue sendo o oráculo de pontuação que registra commitments.",
+      "A prova ZK é uma prova Groth16 real, com o circuito e a chave de verificação documentados em ZK-DESIGN.md no repositório. Ressalva honesta, dita lá e na documentação: a configuração Groth16 foi uma cerimônia local de um único operador, então uma cerimônia com várias partes continua sendo o próximo passo de nível de produção — existe um runbook da cerimônia, mas nenhuma cerimônia foi realizada ainda — e o servidor segue sendo o oráculo de pontuação que registra commitments.",
     scoreIsNot: "O que a pontuação não é",
     scoreIsNotText:
       "A pontuação de humanidade é um sinal de atividade calculado em nosso servidor, não uma prova de conhecimento zero por si só nem prova de humanidade isoladamente. A Spiral ID torna humanos falsos caros, não impossíveis — uma carteira comprada carrega seu histórico.",

@@ -716,6 +716,10 @@ export const ptBRD = {
     zkProofVerified:
       "Prova de conhecimento zero verificada — nenhuma carteira ou pontuação exata foi revelada.",
     zkProofFailed: "Não foi possível criar a prova ZK.",
+    zkProofArtifactFailed:
+      "Não foi possível carregar os arquivos de prova. Verifique sua conexão e tente novamente.",
+    zkProofTimeout:
+      "A prova demorou demais neste aparelho. Feche outras abas e tente novamente.",
     zkScopedInvalid:
       "App e ação devem ter de 1 a 32 caracteres: letras, números, hífen ou sublinhado — sem pontos.",
     zkAppLabel: "ID do app",

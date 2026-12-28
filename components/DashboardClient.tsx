@@ -18,6 +18,7 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import type { SessionVerificationState } from "@/lib/verification";
 import {
   ZK_SECRET_STORAGE_KEY,
+  ZkProveError,
   computeCommitment,
   preloadZkArtifacts,
   proveHuman,
@@ -616,7 +617,18 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
       setZkVerified(result.verifiedHuman);
       setNotice(d.zkProofVerified);
     } catch (err) {
-      setError(err instanceof Error ? err.message : d.zkProofFailed);
+      // proveHuman throws a coded ZkProveError: show the localized
+      // message for the failure mode the user can act on (missing
+      // files, timeout) instead of the prover's raw error. Anything
+      // else — including a proof the circuit rejected — falls back
+      // to the generic message.
+      if (err instanceof ZkProveError && err.code === "artifact-load") {
+        setError(d.zkProofArtifactFailed);
+      } else if (err instanceof ZkProveError && err.code === "proof-timeout") {
+        setError(d.zkProofTimeout);
+      } else {
+        setError(d.zkProofFailed);
+      }
     } finally {
       setBusy(null);
     }

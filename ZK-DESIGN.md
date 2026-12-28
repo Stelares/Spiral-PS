@@ -18,7 +18,13 @@ A Spiral ID ZK proof proves, in zero knowledge:
   server only registers a commitment for an identity that currently
   holds the Verified Human state, see lib/verification.ts);
 - `nullifier = Poseidon(s, audience)` for the audience (community /
-  platform) the proof is presented to.
+  platform) the proof is presented to. The audience may be the
+  scoped `app.action` form (Area 2, `lib/zk-audience.ts`): the same
+  secret proves separately per app and per action, so a proof
+  recorded for one app+action cannot be replayed for another — with
+  no circuit change, because scoping is a naming discipline on the
+  audience string and the composed string is stored verbatim in
+  `v2_zk_nullifiers.audience`.
 
 The verifier learns: the commitment is registered, the band meets the
 threshold, and this nullifier was never used for this audience. The
@@ -80,10 +86,7 @@ What it does NOT prove (honest limits, also on /trust and /docs):
 - **Offline:** fetch `/.well-known/zk-vkey.json`, run
   `snarkjs.groth16.verify(vkey, publicSignals, proof)`. No API call,
   no tracking of where the proof is used.
-- **Via API:** `POST /api/zk/verify` with `{proof, publicSignals, audience}`
-  or `{proof, publicSignals, appId, actionId}`. The pair `(appId, actionId)`
-  is hashed to a domain-separated audience (`lib/scoped-nullifier.ts`) so
-  one identity can prove once per action without a circuit change.
+- **Via API:** `POST /api/zk/verify` with `{proof, publicSignals}`.
   The server: verifies the Groth16 proof, checks the commitment is
   registered and unexpired, checks the nullifier was never used for
   this audience, then records the nullifier
@@ -91,6 +94,11 @@ What it does NOT prove (honest limits, also on /trust and /docs):
   `{verifiedHuman: true, thresholdBand, audience}`.
   A second presentation of the same proof (same nullifier) is
   rejected — that is the anti-replay / one-per-community property.
+  The `audience` in the request may be a plain audience or the
+  scoped `<appId>.<actionId>` form (`lib/zk-audience.ts`); the
+  server stores it verbatim and the proof's audience field must
+  match it exactly, so a scoped proof cannot be replayed under a
+  different app or action.
   Implementation note (2026-12-17): the server does NOT use
   `snarkjs.groth16.verify` — it builds the bn128 curve
   multi-threaded, spawning `web-worker` Workers that never start
@@ -136,6 +144,9 @@ File: `circuits/spiral-human.circom` (Circom 2.2.2, bn128).
 | Setup script | `scripts/zk-setup.ts` | yes |
 | Reproducible-build manual | `circuits/README.md` (pinned versions, exact commands, verification) | yes |
 | Ceremony guide | `scripts/zk-ceremony-mpc.md` (multi-party procedure, checklist, decision) | yes |
+| Ceremony runbook | `docs/mpc-ceremony-runbook.md` (step-by-step procedure: roles, timeline, transcript, shipping, abort/rollback — procedure only, no ceremony run yet) | yes |
+| Ceremony decision | `docs/decision-mpc-vs-plonk.md` (recommends Groth16 multi-party ceremony, Option A; open decisions: contributors, coordinator, date) | yes |
+| Ceremony-v1 snapshot | `circuits/archive/ceremony-v1/` (rollback copy of the shipped setup + SHA-256 manifest; `scripts/zk-check-artifacts.ts` verifies the live artifacts still match it) | yes |
 | Artifact checklist | `scripts/zk-check-artifacts.ts` (read-only: manifest hashes, vkey-vs-zkey match, pins) | yes |
 
 Full inventory with sizes: `circuits/README.md` §1. The wasm + zkey
@@ -148,10 +159,12 @@ Reproducibility: `CIRCOM_BIN=<path> bun scripts/zk-setup.ts`
 recompiles and re-runs the setup. The verification key in the repo
 must match the proving key served in `public/zk/` — the test script
 checks this by proving with the shipped zkey and verifying with the
-shipped vkey (`bun scripts/test-zk.ts`, 15 checks), and
+shipped vkey (`bun scripts/test-zk.ts`, 43 checks), and
 `bun scripts/zk-check-artifacts.ts` checks it directly by exporting
 the vkey from the shipped zkey and comparing it with
-`lib/zk-vkey.json`. **After any re-setup, bump
+`lib/zk-vkey.json` (canonical parsed JSON), and by verifying the live
+artifacts against the ceremony-v1 snapshot manifest
+(`circuits/archive/ceremony-v1/README.md`). **After any re-setup, bump
 `ZK_ARTIFACT_VERSION` in `lib/zk-prove.ts`**: the artifacts are
 served with immutable caching (`next.config.ts`, service worker),
 and the `?v=N` query is what busts every cache — without the bump,
@@ -189,13 +202,26 @@ so anyone can see which setup a proof was verified against.
 
 ### 5.2 Migration to a multi-party ceremony
 
-The full procedure is `scripts/zk-ceremony-mpc.md` — sequential
-snarkjs `powersoftau contribute` + `zkey contribute` steps, one
-contributor at a time on independent machines, with a contributor
-checklist (independent machine, pinned toolchain, own randomness,
-discard, publish hashes) and per-contribution verification
-(`powersoftau verify` / `zkey verify`) before handing on. Security
-holds if any ONE contributor discards their randomness.
+**Status (2026-12-28): the procedure exists, no ceremony has been
+run, and none may run without Dev's decision.** The step-by-step
+runbook is `docs/mpc-ceremony-runbook.md` (roles, 3–5 week timeline,
+contributor flow, transcript, shipping, abort/rollback); the
+decision record is `docs/decision-mpc-vs-plonk.md` (recommends
+Option A, Groth16 multi-party ceremony, 3–5 contributors); the
+underlying guide is `scripts/zk-ceremony-mpc.md`. What Dev still
+has to decide: Option A vs PLONK (§5.4), the contributor names
+(3–5), the coordinator, and the date window. Until then the shipped
+setup stays the single-operator local ceremony of §5.1, labelled
+honestly as such on /docs and /transparency — and the ceremony-v1
+snapshot in `circuits/archive/ceremony-v1/` is the rollback copy.
+
+The procedure itself: sequential snarkjs `powersoftau contribute` +
+`zkey contribute` steps, one contributor at a time on independent
+machines, with a contributor checklist (independent machine, pinned
+toolchain, own randomness, discard, publish hashes) and
+per-contribution verification (`powersoftau verify` / `zkey verify`)
+before handing on. Security holds if any ONE contributor discards
+their randomness.
 
 Summary of what changes vs §5.1: the phase-1 and phase-2 commands
 are the same, but each `contribute` step is performed by a
@@ -205,9 +231,6 @@ outputs go into a published transcript. The coordinator handles
 files and verification but contributes no randomness. Nothing in
 the circuit, the verifier, or the browser proving flow changes —
 only the artifacts and `ZK_ARTIFACT_VERSION`.
-
-No ceremony has been run. Holding one needs Dev's decision on §5.4
-first, then named contributors, a coordinator, and a date.
 
 ### 5.3 After any re-setup: version bump and rollback
 
@@ -271,6 +294,7 @@ larger proofs with slower proving/verification.
 circuit is actually planned.** Its advantage pays off only with
 multiple circuits sharing one setup — today there is one circuit,
 and Phase 3 is not scheduled. Full comparison:
+`docs/decision-mpc-vs-plonk.md` (decision record) and
 `scripts/zk-ceremony-mpc.md` §6.
 
 ## 6. Migration from the signed credential (selective disclosure)
@@ -305,7 +329,13 @@ pairwise pseudonym per audience) keeps working unchanged:
   differs per audience; commitments are per-secret. Two audiences
   cannot link the same user from proofs alone (they would need to
   collude with the server's registration records, which store only a
-  hashed pass id).
+  hashed pass id). Scoped audiences (`<appId>.<actionId>`,
+  `lib/zk-audience.ts`) sharpen this: the nullifier differs per
+  app+action too, so a proof recorded for one app+action cannot be
+  replayed for another — but scoping is a property of the audience
+  string, not of the circuit: a plain audience that happens to read
+  `myapp.vote` yields exactly the same nullifier as the scoped form
+  of the same string, which is correct, not a collision.
 - **Secret theft:** if `s` leaks, anyone can prove with that
   commitment until it expires (30 days). Mitigation: short expiry,
   one live commitment per pass, user can rotate (register a new
@@ -333,7 +363,9 @@ pairwise pseudonym per audience) keeps working unchanged:
   `scripts/zk-ceremony-mpc.md` §7. Separately, the ceremony and
   reproducible-build documentation for this phase (this release) is
   `ZK-DESIGN.md` §5, `circuits/README.md`,
-  `scripts/zk-ceremony-mpc.md`, and `scripts/zk-check-artifacts.ts`.
+  `scripts/zk-ceremony-mpc.md`, `docs/mpc-ceremony-runbook.md`,
+  `docs/decision-mpc-vs-plonk.md`, and
+  `scripts/zk-check-artifacts.ts`.
 - **Phase 3:** Merkle-tree membership — commitments go into a public
   Merkle tree, the circuit proves membership by root instead of the
   server checking a registry, removing the issuer-linking caveat in

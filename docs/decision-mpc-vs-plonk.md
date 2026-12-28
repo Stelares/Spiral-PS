@@ -23,7 +23,7 @@ would be thrown away, so this decision must come first.
   server verifier (`lib/zk.ts` — single-threaded ffjavascript, built that
   way because snarkjs's verifier hung at 300 s in Vercel serverless) all
   stay as they are. The only code change is the artifact swap + version
-  bump. Every piece is tested today (`bun scripts/test-zk.ts`, 15 checks).
+  bump. Every piece is tested today (`bun scripts/test-zk.ts`, 43 checks).
 - **Cheapest proofs.** Groth16 proofs are ~200 bytes, ~20 ms warm server
   verify (`scripts/bench-zk.ts`). PLONK proofs are larger and slower to
   prove (phones) and verify — a real cost on every `/api/zk/verify` call.
@@ -99,7 +99,7 @@ scheduling, review, and the deploy window).
 | 5 | Phase 2, sequential: each contributor runs `zkey contribute` + `zkey verify`, publishes hash + entropy string before handing on | Contributors | 1–2 days |
 | 6 | Coordinator: `zkey export verificationkey` → `lib/zk-vkey.json`; assembles transcript (§4 of the guide) and publishes it in the repo | Coordinator | Same day |
 | 7 | Ship: bump `ZK_ARTIFACT_VERSION` 1 → 2; replace `public/zk/spiral-human.wasm` + `.zkey`, re-split chunks (`scripts/split-zk-artifacts.py`), update `public/zk/chunks/manifest.json` via `scripts/assemble-zk.ts`; replace `lib/zk-vkey.json` + `circuits/build/` outputs; archive ceremony-v1 | Coordinator + ID | 1 day |
-| 8 | Verify: `bun scripts/test-zk.ts` (15 checks) + `bun scripts/zk-check-artifacts.ts` locally; deploy; confirm `/.well-known/zk-vkey.json` equals the ceremony vkey; one browser proof verified offline with snarkjs | ID | Deploy day |
+| 8 | Verify: `bun scripts/test-zk.ts` (43 checks) + `bun scripts/zk-check-artifacts.ts` locally; deploy; confirm `/.well-known/zk-vkey.json` equals the ceremony vkey; one browser proof verified offline with snarkjs | ID | Deploy day |
 | 9 | Announce: update `ZK-DESIGN.md` §5, `circuits/README.md` §1, `/trust` + `/docs` wording — "single-operator local ceremony" becomes "multi-party ceremony, N contributors, transcript <link>"; publish vkey + transcript before or with the deploy | ID + Dev | With deploy |
 
 **Out of scope for this decision:** Discord accepting ZK proofs (Phase 2,

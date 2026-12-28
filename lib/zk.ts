@@ -63,14 +63,29 @@ async function getPoseidon() {
   return poseidonPromise;
 }
 
-/** commitment = Poseidon(secret, band). Must match the circuit exactly. */
+/** commitment = Poseidon(secret, band). Must match the circuit exactly.
+ * Validates inputs first: a malformed secret or an out-of-range band
+ * throws a clear error instead of a raw BigInt failure deep in
+ * Poseidon. Valid inputs behave exactly as before. */
 export async function computeCommitment(secret: string, band: number): Promise<string> {
+  if (!isFieldElement(secret)) {
+    throw new Error("secret must be a bn128 field element");
+  }
+  if (!Number.isInteger(band) || band < 0 || band > 2) {
+    throw new Error("band must be 0, 1 or 2");
+  }
   const { poseidon, F } = await getPoseidon();
   return F.toString(poseidon([BigInt(secret), BigInt(band)]));
 }
 
 /** nullifier = Poseidon(secret, audienceField). Must match the circuit. */
 export async function computeNullifier(secret: string, audience: string): Promise<string> {
+  if (!isFieldElement(secret)) {
+    throw new Error("secret must be a bn128 field element");
+  }
+  if (typeof audience !== "string" || audience.length === 0) {
+    throw new Error("audience must be a non-empty string");
+  }
   const { poseidon, F } = await getPoseidon();
   return F.toString(poseidon([BigInt(secret), BigInt(audienceToField(audience))]));
 }
@@ -296,16 +311,25 @@ function parseValidPoint(curve: FfCurve, G: FfGroup, P: unknown): Uint8Array | n
 /**
  * Verifies a Groth16 proof against the published verification key.
  * Returns false (never throws) on any malformed input.
+ *
+ * Fail-closed shape checks, before any pairing work:
+ * - proof must claim protocol "groth16" / curve "bn128" (the only
+ *   proving system this circuit was set up with);
+ * - exactly 4 public signals, each a bn128 field element;
+ * - thresholdBand must be 1 or 2: 0 would make the statement
+ *   trivial (any band qualifies) and 3+ is outside the circuit's
+ *   range check, so no valid proof can carry it. A valid proof
+ *   always has threshold 1 or 2, so this rejects nothing real.
  */
 export async function verifyZkProof(proof: unknown, publicSignals: unknown): Promise<boolean> {
   try {
     if (!proof || typeof proof !== "object") return false;
     if (!Array.isArray(publicSignals) || publicSignals.length !== 4) return false;
     if (!publicSignals.every(isFieldElement)) return false;
-    // A proof for "Verified Human" must claim a threshold of at least 1:
-    // threshold 0 would make the statement trivial (any band qualifies).
-    if (BigInt(publicSignals[2] as string) < 1n) return false;
+    const threshold = BigInt(publicSignals[2] as string);
+    if (threshold < 1n || threshold > 2n) return false;
     const p = proof as ZkProof;
+    if (p.protocol !== "groth16" || p.curve !== "bn128") return false;
     // snarkjs unstringifies first: fromObject() needs BigInts, not
     // the JSON decimal strings. Passing strings silently produces
     // wrong points (and a valid proof fails to verify).

@@ -715,6 +715,10 @@ export const enD = {
     zkProofVerified:
       "Zero-knowledge proof verified — no wallet or exact score was revealed.",
     zkProofFailed: "Could not create the ZK proof.",
+    zkProofArtifactFailed:
+      "Could not load the proving files. Check your connection and try again.",
+    zkProofTimeout:
+      "Proving took too long on this device. Close other tabs and try again.",
     zkScopedInvalid:
       "App and action must be 1–32 characters: letters, numbers, dash or underscore — no dots.",
     zkAppLabel: "App ID",
