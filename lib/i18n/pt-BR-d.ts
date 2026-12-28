@@ -716,6 +716,15 @@ export const ptBRD = {
     zkProofVerified:
       "Prova de conhecimento zero verificada — nenhuma carteira ou pontuação exata foi revelada.",
     zkProofFailed: "Não foi possível criar a prova ZK.",
+    zkScopedInvalid:
+      "App e ação devem ter de 1 a 32 caracteres: letras, números, hífen ou sublinhado — sem pontos.",
+    zkAppLabel: "ID do app",
+    zkAppPlaceholder: "App — ex.: meu-app-discord",
+    zkActionLabel: "ID da ação",
+    zkActionPlaceholder: "Ação — ex.: votar",
+    zkScopedNote:
+      "Restrinja a prova a um app + uma ação: o mesmo segredo prova separadamente por app e ação, então uma prova não pode ser reutilizada em outro lugar. Deixe os dois em branco para provar para a audiência acima.",
+    zkScopedAudienceLabel: "Audiência com escopo",
     loadErrorTitle: "Não foi possível carregar seu painel",
     loadErrorText: "Verifique sua conexão e tente novamente.",
     tryAgain: "Tentar novamente",
@@ -953,21 +962,6 @@ export const ptBRD = {
       nextStepMissing: "{missing} — comece na página Verificar.",
       nextStepDefault:
         "atividade em mainnet (Ethereum pesa mais); depois, recalcule a pontuação.",
-      clusterTitle: "Cluster de financiamento",
-      clusterUnknown:
-        "Fonte de financiamento ainda não observada. Recalcule a pontuação quando o histórico estiver disponível. Uma leitura ausente nunca conta contra você.",
-      clusterFlagged:
-        "{size} carteiras compartilham uma fonte de financiamento — risco {risk} pelo tamanho. Ajuste: −{adjustment} pontos na pontuação consciente do cluster.",
-      clusterCaveat:
-        "Um financiador compartilhado não prova Sybil. Hot wallets de exchange financiam pessoas sem relação do mesmo jeito. A pontuação de atividade guardada e o selo não mudam; o ajuste aparece à parte.",
-      clusterAdjusted:
-        "Pontuação consciente do cluster: {score} / 100 (pontuação de atividade menos {adjustment}).",
-      clusterNoPenalty:
-        "Este cluster é só um sinal para revisão. Tamanho 3–4 não aplica ajuste de pontuação.",
-      clusterClear:
-        "Fonte de financiamento observada. {size} carteira(s) a compartilham — abaixo do limiar de sinal, ou esta carteira não está em um cluster sinalizado.",
-      evidenceTitle: "Evidência on-chain",
-      evidenceLink: "Ver atividade em {network}",
     },
     devPanel: {
       introA: "Comunidades e plataformas podem conferir este passe com uma requisição",

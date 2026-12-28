@@ -12,6 +12,7 @@
  * mod the bn128 field prime.
  */
 import { bytesToHex } from "./hex";
+import { composeScopedAudience } from "./zk-audience";
 /** Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100). Mirrors
  *  scoreBandIndex in lib/zk.ts — kept separate because this module
  *  runs in the browser and must not import node-only code. */
@@ -106,6 +107,22 @@ export async function computeCommitment(secret: string, band: number): Promise<s
 export async function computeNullifier(secret: string, audience: string): Promise<string> {
   const { fn, toString } = await getPoseidon();
   return toString(fn([BigInt(secret), BigInt(await audienceToFieldAsync(audience))]));
+}
+
+/**
+ * Browser-side per-app / per-action nullifier. Same rule as the
+ * server helper in lib/zk.ts: compose `<appId>.<actionId>` and
+ * derive through the existing computeNullifier — the secret never
+ * leaves the browser, and there is deliberately NO server-side
+ * derive endpoint that takes a secret.
+ */
+export async function computeScopedNullifier(
+  secret: string,
+  appId: string,
+  actionId: string,
+): Promise<{ nullifier: string; audience: string }> {
+  const audience = composeScopedAudience(appId, actionId);
+  return { nullifier: await computeNullifier(secret, audience), audience };
 }
 
 export interface ZkProofResult {

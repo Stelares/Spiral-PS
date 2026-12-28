@@ -24,6 +24,7 @@ import {
   randomZkSecret,
   scoreBandIndex,
 } from "@/lib/zk-prove";
+import { composeScopedAudience, isPlainAudience } from "@/lib/zk-audience";
 
 interface NetworkSignal {
   id: string;
@@ -55,15 +56,6 @@ interface PassInfo {
   scoreComplete?: boolean;
   /** True when the last score read is older than 90 days (lib/pass.ts). */
   needsRevalidation?: boolean;
-  explorerLinks?: Record<string, string>;
-  fundingCluster?: {
-    known: boolean;
-    clusterSize: number;
-    risk: "low" | "medium" | "high" | null;
-    flagged: boolean;
-    adjustmentPoints: number;
-    adjustedScore: number;
-  } | null;
   createdAt: string | null;
   updatedAt: string | null;
   scoreUpdatedAt: string | null;
@@ -183,6 +175,12 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [basicCredentialAudience, setBasicCredentialAudience] = useState("");
   const [basicCredential, setBasicCredential] = useState<string | null>(null);
   const [zkAudience, setZkAudience] = useState("");
+  // Per-app / per-action scoping (Area 2): when both are filled
+  // the proof is scoped to `<appId>.<actionId>` instead of the
+  // plain audience above — same secret, separate nullifier per
+  // app+action, so the proof can't be replayed elsewhere.
+  const [zkAppId, setZkAppId] = useState("");
+  const [zkActionId, setZkActionId] = useState("");
   const [zkSecret, setZkSecret] = useState<string | null>(() => {
     // Lazy initializer (not an effect): the secret lives in this
     // browser's localStorage so the same device can prove again.
@@ -197,6 +195,18 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   const [zkCommitment, setZkCommitment] = useState<string | null>(null);
   const [zkProofJson, setZkProofJson] = useState<string | null>(null);
   const [zkVerified, setZkVerified] = useState(false);
+  // Live preview of the scoped audience (null when app/action are
+  // empty or invalid — the plain audience is used instead).
+  const zkScopedPreview: string | null = (() => {
+    const appId = zkAppId.trim();
+    const actionId = zkActionId.trim();
+    if (appId === "" || actionId === "") return null;
+    try {
+      return composeScopedAudience(appId, actionId);
+    } catch {
+      return null;
+    }
+  })();
   const [qrFor, setQrFor] = useState<{ url: string; data: string } | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -411,8 +421,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
         scoreComplete: boolean;
         scoreUpdatedAt: string;
         needsRevalidation: boolean;
-        explorerLinks?: Record<string, string>;
-        fundingCluster?: PassInfo["fundingCluster"];
       }>("/api/pass/recheck", {});
       setPass((current) =>
         current
@@ -430,8 +438,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               scoreComplete: result.scoreComplete,
               scoreUpdatedAt: result.scoreUpdatedAt,
               needsRevalidation: result.needsRevalidation,
-              explorerLinks: result.explorerLinks ?? current.explorerLinks,
-              fundingCluster: result.fundingCluster ?? current.fundingCluster,
             }
           : current,
       );
@@ -572,13 +578,29 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
 
   /** Step 2 — prove in the browser for one audience, then verify via
    *  the API. Verifying consumes the proof for that audience (the
-   *  nullifier is recorded), so only verify a proof you mean to use. */
+   *  nullifier is recorded), so only verify a proof you mean to use.
+   *  When app + action are both filled, the audience is the scoped
+   *  `<appId>.<actionId>` form; otherwise the plain audience above.
+   *  Either way the secret never leaves the browser — the proof is
+   *  computed here and only the proof + public signals are sent. */
   async function proveZk() {
     if (!pass || !zkSecret || !zkCommitment) return;
-    const audience = zkAudience.trim();
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(audience)) {
-      setError(d.zkAudienceInvalid);
-      return;
+    const appId = zkAppId.trim();
+    const actionId = zkActionId.trim();
+    let audience: string;
+    if (appId !== "" || actionId !== "") {
+      try {
+        audience = composeScopedAudience(appId, actionId);
+      } catch {
+        setError(d.zkScopedInvalid);
+        return;
+      }
+    } else {
+      audience = zkAudience.trim();
+      if (!isPlainAudience(audience)) {
+        setError(d.zkAudienceInvalid);
+        return;
+      }
     }
     setBusy("zk");
     setError("");
@@ -1622,55 +1644,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                   : d.scorePanel.nextStepDefault}
               </p>
             ) : null}
-            {pass.explorerLinks && Object.keys(pass.explorerLinks).length > 0 ? (
-              <div className="dash-improve">
-                <h3>{d.scorePanel.evidenceTitle}</h3>
-                <ul>
-                  {breakdown.map((signal) => {
-                    const href = pass.explorerLinks?.[signal.id];
-                    if (!href) return null;
-                    return (
-                      <li key={signal.id}>
-                        <a href={href} target="_blank" rel="noreferrer">
-                          {fill(d.scorePanel.evidenceLink, { network: signal.label })}
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : null}
-            <div className="dash-improve">
-              <h3>{d.scorePanel.clusterTitle}</h3>
-              {!pass.fundingCluster || !pass.fundingCluster.known ? (
-                <p className="dash-row-note">{d.scorePanel.clusterUnknown}</p>
-              ) : pass.fundingCluster.flagged ? (
-                <>
-                  <p className="dash-row-note">
-                    {fill(d.scorePanel.clusterFlagged, {
-                      size: pass.fundingCluster.clusterSize,
-                      risk: pass.fundingCluster.risk ?? "low",
-                      adjustment: pass.fundingCluster.adjustmentPoints,
-                    })}
-                  </p>
-                  <p className="dash-row-note">{d.scorePanel.clusterCaveat}</p>
-                  {pass.fundingCluster.adjustmentPoints > 0 ? (
-                    <p className="dash-row-note">
-                      {fill(d.scorePanel.clusterAdjusted, {
-                        score: Math.round(pass.fundingCluster.adjustedScore * 100),
-                        adjustment: pass.fundingCluster.adjustmentPoints,
-                      })}
-                    </p>
-                  ) : (
-                    <p className="dash-row-note">{d.scorePanel.clusterNoPenalty}</p>
-                  )}
-                </>
-              ) : (
-                <p className="dash-row-note">
-                  {fill(d.scorePanel.clusterClear, { size: pass.fundingCluster.clusterSize })}
-                </p>
-              )}
-            </div>
           </section>
 
               {/* 4 · Developers */}
@@ -1912,6 +1885,35 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
                               {d.devPanel.proveVerify}
                             </button>
                           </div>
+                          <p className="dash-row-note">{d.zkScopedNote}</p>
+                          <div className="dash-handle-controls dash-key-create">
+                            <label htmlFor="zk-app-id" className="sr-only">{d.zkAppLabel}</label>
+                            <input
+                              id="zk-app-id"
+                              value={zkAppId}
+                              onChange={(e) => setZkAppId(e.target.value)}
+                              placeholder={d.zkAppPlaceholder}
+                              maxLength={32}
+                              autoComplete="off"
+                            />
+                            <label htmlFor="zk-action-id" className="sr-only">{d.zkActionLabel}</label>
+                            <input
+                              id="zk-action-id"
+                              value={zkActionId}
+                              onChange={(e) => setZkActionId(e.target.value)}
+                              placeholder={d.zkActionPlaceholder}
+                              maxLength={32}
+                              autoComplete="off"
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") proveZk();
+                              }}
+                            />
+                          </div>
+                          {zkScopedPreview ? (
+                            <p className="dash-row-note">
+                              {d.zkScopedAudienceLabel}: <code>{zkScopedPreview}</code>
+                            </p>
+                          ) : null}
                           {zkVerified ? (
                             <p className="dash-row-note">{d.devPanel.zkVerifiedNote}</p>
                           ) : null}

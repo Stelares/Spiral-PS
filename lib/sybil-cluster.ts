@@ -18,6 +18,18 @@ import { createHash } from "node:crypto";
  * wiring needs a transaction-history / indexer source (see
  * TRUST-ENGINE.md "Blocked / pending").
  *
+ * Update 2026-12-28: the history source now EXISTS
+ * (`lib/history-provider.ts` — Alchemy adapter, first funder as a
+ * 12-hex hash via `DerivedHistoryFeatures.firstFunderHash`), and
+ * the batch that consumes it lives in `lib/sybil-cluster-shadow.ts`
+ * — SHADOW ONLY, never a decision. A single verification still
+ * has no batch: clustering needs many wallets at once, so the
+ * shadow batch samples recent wallets and fetches their history
+ * out of band (see that module for the data gap and the cost).
+ * This detector itself stays pure and unchanged in shape: it
+ * accepts the pre-hashed funder directly (`firstFunderHash`) so
+ * no raw funder ever crosses the boundary.
+ *
  * Privacy (deliberate):
  *  - Raw addresses NEVER appear in this module's output. Cluster
  *    keys and member lists are SHA-256 hashes (first 12 hex chars)
@@ -47,13 +59,27 @@ import { createHash } from "node:crypto";
 /** One wallet's funding-source identifiers. Either identifier may
  *  be supplied; at least one is needed for the wallet to cluster.
  *  `walletId` is the caller's own key for the wallet (an address or
- *  a pass id) — it is hashed before it leaves this module. */
+ *  a pass id) — it is hashed before it leaves this module.
+ *
+ *  `firstFunderHash` (2026-12-28): a PRE-HASHED first funder, the
+ *  12-hex value `hashIdentifier` already produced — the form
+ *  `DerivedHistoryFeatures.firstFunderHash`
+ *  (lib/history-provider.ts) carries, because the history layer
+ *  never hands out a raw funder address. When present and a valid
+ *  12-hex hash it is used directly as the group key (no
+ *  double-hashing: a wallet supplied raw and a wallet supplied
+ *  pre-hashed for the SAME funder land in the same cluster). An
+ *  invalid value is ignored and the raw identifiers are tried
+ *  instead — a malformed hash must never silently create its own
+ *  cluster. */
 export interface ClusterWalletInput {
   walletId: string;
   /** Address that first funded this wallet (optional). */
   firstFunder?: string | null;
   /** Hash of the funding transaction (optional). */
   fundingTxHash?: string | null;
+  /** Pre-hashed first funder (12 hex chars, see above). */
+  firstFunderHash?: string | null;
 }
 
 export type ClusterRisk = "low" | "medium" | "high";
@@ -105,6 +131,11 @@ export function hashIdentifier(value: string | null | undefined): string | null 
   return createHash("sha256").update(normalised).digest("hex").slice(0, 12);
 }
 
+/** A valid pre-hashed funding-source identifier: 12 lowercase hex. */
+export function isFundingSourceHash(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^[0-9a-f]{12}$/.test(value);
+}
+
 function riskForSize(size: number): ClusterRisk {
   if (size >= SYBIL_CLUSTER_HIGH_SIZE) return "high";
   if (size >= SYBIL_CLUSTER_MEDIUM_SIZE) return "medium";
@@ -134,7 +165,9 @@ export function detectFundingClusters(
   let unknownFundingCount = 0;
 
   for (const w of wallets) {
-    const funderHash = hashIdentifier(w.firstFunder);
+    const funderHash = isFundingSourceHash(w.firstFunderHash)
+      ? w.firstFunderHash
+      : hashIdentifier(w.firstFunder);
     const txHash = hashIdentifier(w.fundingTxHash);
     const memberHash = hashIdentifier(w.walletId);
     if (memberHash === null) {

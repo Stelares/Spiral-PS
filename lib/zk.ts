@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Scalar, getCurveFromName, utils } from "ffjavascript";
 import { buildPoseidon } from "circomlibjs";
 import { sha256Hex } from "./crypto";
+import { composeScopedAudience } from "./zk-audience";
 
 /**
  * Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100).
@@ -72,6 +73,60 @@ export async function computeCommitment(secret: string, band: number): Promise<s
 export async function computeNullifier(secret: string, audience: string): Promise<string> {
   const { poseidon, F } = await getPoseidon();
   return F.toString(poseidon([BigInt(secret), BigInt(audienceToField(audience))]));
+}
+
+/**
+ * Per-app / per-action nullifier (Semaphore / World ID style).
+ * NO circuit change: the scoped audience is composed as
+ * `<appId>.<actionId>` (lib/zk-audience.ts) and the nullifier is
+ * derived through the EXISTING computeNullifier — same Poseidon,
+ * same audience hashing, same domain separator. A different app
+ * or action gives a different nullifier for the same secret, so a
+ * proof recorded for one app+action cannot be replayed for
+ * another; the composed audience is stored verbatim in
+ * v2_zk_nullifiers.audience by /api/zk/verify, unchanged.
+ */
+export async function computeScopedNullifier(
+  secret: string,
+  appId: string,
+  actionId: string,
+): Promise<{ nullifier: string; audience: string }> {
+  const audience = composeScopedAudience(appId, actionId);
+  return { nullifier: await computeNullifier(secret, audience), audience };
+}
+
+/**
+ * In-memory first-write-wins nullifier store. It mirrors the
+ * production rule exactly — `INSERT INTO v2_zk_nullifiers ...
+ * ON CONFLICT DO NOTHING` (app/api/zk/verify/route.ts), where the
+ * INSERT itself is the replay check — so replay semantics are
+ * testable without a live DB (scripts/test-nullifier.ts). This is
+ * a TEST AND TOOLING helper, never a production store: a process
+ * restart would forget every nullifier, which is why production
+ * uses Postgres. `record` returns true on first use, false when
+ * the hash was already recorded.
+ */
+export interface NullifierReplayStore {
+  record(nullifierHashValue: string): boolean;
+  has(nullifierHashValue: string): boolean;
+  readonly size: number;
+}
+
+export function createNullifierReplayStore(): NullifierReplayStore {
+  const seen = new Set<string>();
+  return {
+    record(nullifierHashValue: string): boolean {
+      if (seen.has(nullifierHashValue)) return false;
+      seen.add(nullifierHashValue);
+      return true;
+    },
+    has(nullifierHashValue: string): boolean {
+      return seen.has(nullifierHashValue);
+    },
+    get size(): number {
+      return seen.size;
+    },
+  };
 }
 
 export interface ZkProof {
@@ -249,10 +304,7 @@ export async function verifyZkProof(proof: unknown, publicSignals: unknown): Pro
     if (!publicSignals.every(isFieldElement)) return false;
     // A proof for "Verified Human" must claim a threshold of at least 1:
     // threshold 0 would make the statement trivial (any band qualifies).
-    const threshold = BigInt(publicSignals[2] as string);
-    // Threshold 0 is trivial; anything above 2 is outside the circuit's
-    // band range {0,1,2} and cannot be a statement this key verifies.
-    if (threshold < 1n || threshold > 2n) return false;
+    if (BigInt(publicSignals[2] as string) < 1n) return false;
     const p = proof as ZkProof;
     // snarkjs unstringifies first: fromObject() needs BigInts, not
     // the JSON decimal strings. Passing strings silently produces

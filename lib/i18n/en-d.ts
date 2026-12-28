@@ -715,6 +715,15 @@ export const enD = {
     zkProofVerified:
       "Zero-knowledge proof verified — no wallet or exact score was revealed.",
     zkProofFailed: "Could not create the ZK proof.",
+    zkScopedInvalid:
+      "App and action must be 1–32 characters: letters, numbers, dash or underscore — no dots.",
+    zkAppLabel: "App ID",
+    zkAppPlaceholder: "App — e.g. my-discord-app",
+    zkActionLabel: "Action ID",
+    zkActionPlaceholder: "Action — e.g. vote",
+    zkScopedNote:
+      "Scope the proof to one app + action: the same secret proves separately per app and action, so a proof can't be replayed elsewhere. Leave both blank to prove for the audience above instead.",
+    zkScopedAudienceLabel: "Scoped audience",
     loadErrorTitle: "Couldn't load your dashboard",
     loadErrorText: "Check your connection and try again.",
     tryAgain: "Try Again",
@@ -950,21 +959,6 @@ export const enD = {
       nextStep: "Next step:",
       nextStepMissing: "{missing} — start on the Verify page.",
       nextStepDefault: "mainnet activity (Ethereum weighs most), then Recheck Score.",
-      clusterTitle: "Funding cluster",
-      clusterUnknown:
-        "Funding source not observed yet. Recheck the score after history is available. A missing read never counts against you.",
-      clusterFlagged:
-        "{size} wallets share one funding source — risk {risk} by size. Adjustment: −{adjustment} points on the cluster-aware score.",
-      clusterCaveat:
-        "A shared funder is not proof of Sybil. Exchange hot wallets fund unrelated people the same way. The stored activity score and the seal are unchanged; the adjustment is shown separately.",
-      clusterAdjusted:
-        "Cluster-aware score: {score} / 100 (activity score minus {adjustment}).",
-      clusterNoPenalty:
-        "This cluster is flagged for review only. Size 3–4 applies no score adjustment.",
-      clusterClear:
-        "Funding source observed. {size} wallet(s) share it — below the flag threshold, or this wallet is not in a flagged cluster.",
-      evidenceTitle: "On-chain evidence",
-      evidenceLink: "View {network} activity",
     },
     devPanel: {
       introA: "Communities and platforms can check this pass with one request",

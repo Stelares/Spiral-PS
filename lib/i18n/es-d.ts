@@ -716,6 +716,15 @@ export const esD = {
     zkProofVerified:
       "Prueba de conocimiento cero verificada: no se reveló billetera ni puntuación exacta.",
     zkProofFailed: "No se pudo crear la prueba ZK.",
+    zkScopedInvalid:
+      "La app y la acción deben tener entre 1 y 32 caracteres: letras, números, guion o guion bajo, sin puntos.",
+    zkAppLabel: "ID de la app",
+    zkAppPlaceholder: "App — p. ej., mi-app-discord",
+    zkActionLabel: "ID de la acción",
+    zkActionPlaceholder: "Acción — p. ej., votar",
+    zkScopedNote:
+      "Limita la prueba a una app + una acción: el mismo secreto prueba por separado por app y acción, así una prueba no se puede reutilizar en otro lugar. Deja ambos en blanco para probar para la audiencia de arriba.",
+    zkScopedAudienceLabel: "Audiencia con ámbito",
     loadErrorTitle: "No se pudo cargar tu panel",
     loadErrorText: "Comprueba tu conexión e inténtalo de nuevo.",
     tryAgain: "Intentar de nuevo",
@@ -953,21 +962,6 @@ export const esD = {
       nextStepMissing: "{missing} — empieza en la página Verificar.",
       nextStepDefault:
         "actividad en mainnet (Ethereum pesa más); luego, actualiza la puntuación.",
-      clusterTitle: "Clúster de financiación",
-      clusterUnknown:
-        "Fuente de financiación aún no observada. Vuelve a calcular la puntuación cuando el historial esté disponible. Una lectura ausente nunca cuenta en tu contra.",
-      clusterFlagged:
-        "{size} billeteras comparten una fuente de financiación — riesgo {risk} por tamaño. Ajuste: −{adjustment} puntos en la puntuación consciente del clúster.",
-      clusterCaveat:
-        "Un financiador compartido no prueba Sybil. Las hot wallets de exchanges financian a personas no relacionadas del mismo modo. La puntuación de actividad guardada y el sello no cambian; el ajuste se muestra aparte.",
-      clusterAdjusted:
-        "Puntuación consciente del clúster: {score} / 100 (puntuación de actividad menos {adjustment}).",
-      clusterNoPenalty:
-        "Este clúster solo se marca para revisión. El tamaño 3–4 no aplica ajuste de puntuación.",
-      clusterClear:
-        "Fuente de financiación observada. {size} billetera(s) la comparten: por debajo del umbral de marca, o esta billetera no está en un clúster marcado.",
-      evidenceTitle: "Evidencia on-chain",
-      evidenceLink: "Ver actividad en {network}",
     },
     devPanel: {
       introA: "Las comunidades y plataformas pueden comprobar este pase con una solicitud",
