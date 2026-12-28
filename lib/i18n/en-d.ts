@@ -966,6 +966,8 @@ export const enD = {
         "Balance bonus — {n} of 6 pts. Up to {h} more points for holding a native balance on more mainnets (+2 each).",
       improveCeiling:
         "Your score is at the ceiling of this formula — every network is near its cap and both bonuses are maxed.",
+      evidenceTitle: "On-chain evidence",
+      evidenceLink: "View {network} activity",
       scoreStale:
         "This score is over 90 days old — it needs revalidation. Press Recheck Score to refresh it. Your seal stays until you recheck.",
       scoreFresh:
