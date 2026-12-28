@@ -307,6 +307,10 @@ export const ptBRA = {
     failedAtSuffixB: ". Toque em Tentar novamente.",
     stageNames: { connect: "conexão", nonce: "nonce", sign: "assinatura", verify: "verificação" },
     scoreSoFarSuffix: " até agora. ",
+    progressAria: "Progresso da verificação",
+    progressLabel: "{n}% concluído",
+    openInCoinbase: "Abrir na Coinbase Wallet",
+    continueNext: "Continuar",
   },
   googleButton: {
     continue: "Continuar com o Google",
