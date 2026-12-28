@@ -41,6 +41,7 @@ const {
   providerNotConfiguredBody,
   providerSubjectHash,
   resolveOidcLogin,
+  isSafeConnectReturn,
   sanitizeNext,
   signOidcState,
   verifyIdToken,
@@ -318,6 +319,31 @@ function makeFakeStore(): OidcIdentityStore & {
   const parsed = await parseSessionToken(token);
   check("identity session token parses with identityId + methods, no verification snapshot",
     parsed?.claims.identityId === "identity_test_1" && parsed?.claims.methods?.includes("google") === true && (parsed?.claims as unknown as Record<string, unknown>).isHumanVerified === undefined);
+}
+
+// --- 9. isSafeConnectReturn (open-redirect guard, P1-1) --------------------
+{
+  const legit = "/api/connect/authorize?response_type=code&client_id=spiral-client&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&state=abc&nonce=xyz";
+  check("isSafeConnectReturn allows legitimate relative authorize URL", isSafeConnectReturn(legit) === true);
+  check("isSafeConnectReturn allows relative authorize URL with PKCE params",
+    isSafeConnectReturn("/api/connect/authorize?response_type=code&client_id=c&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&code_challenge=ch&code_challenge_method=S256") === true);
+  // P1-1 regression: an absolute URL whose PATH looks like the authorize
+  // endpoint used to pass the pathname check and redirect a logged-in
+  // user to the attacker's domain.
+  check("isSafeConnectReturn rejects absolute evil URL",
+    isSafeConnectReturn("https://evil.example/api/connect/authorize?client_id=x&redirect_uri=https://evil.example/cb") === false);
+  check("isSafeConnectReturn rejects protocol-relative evil URL",
+    isSafeConnectReturn("//evil.example/api/connect/authorize?client_id=x&redirect_uri=https://evil.example/cb") === false);
+  check("isSafeConnectReturn rejects absolute URL on our own host (must be relative)",
+    isSafeConnectReturn("https://www.spiralid.com/api/connect/authorize?client_id=x&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb") === false);
+  check("isSafeConnectReturn rejects wrong pathname", isSafeConnectReturn("/api/connect/callback?client_id=x&redirect_uri=y") === false);
+  check("isSafeConnectReturn rejects missing client_id",
+    isSafeConnectReturn("/api/connect/authorize?redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb") === false);
+  check("isSafeConnectReturn rejects missing redirect_uri",
+    isSafeConnectReturn("/api/connect/authorize?client_id=x") === false);
+  check("isSafeConnectReturn rejects unknown param",
+    isSafeConnectReturn("/api/connect/authorize?client_id=x&redirect_uri=y&evil=1") === false);
+  check("isSafeConnectReturn rejects empty/null", isSafeConnectReturn("") === false && isSafeConnectReturn(null) === false && isSafeConnectReturn(undefined) === false);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
