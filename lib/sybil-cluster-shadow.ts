@@ -123,7 +123,7 @@ export async function runFundingClusterShadowSample(
     historyProvider?: HistoryProvider;
     /** Per-wallet history budget in ms. */
     walletBudgetMs?: number;
-    /** Minimum cluster size (default: the detector's 3). */
+    /** Minimum cluster size (default: configured flag minimum). */
     minClusterSize?: number;
   } = {},
 ): Promise<FundingClusterShadowResult | null> {

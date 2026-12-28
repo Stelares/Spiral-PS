@@ -22,6 +22,7 @@ import {
 } from "./sybil-cluster";
 import type { DerivedHistoryFeatures } from "./history-provider";
 import type { SolanaShadowObservation } from "./adapters/solana";
+import { loadSybilConfig, SYBIL_CONFIG_DEFAULTS } from "./sybil-config";
 
 /**
  * Re-exports of the canonical Verified Human thresholds (DUP-A2):
@@ -274,7 +275,7 @@ export const TRUST_ENGINE_VERSION = "trust-engine-v2.1" as const;
  * it never fires when every balance read failed (unknown, not
  * absent). No new data: `hasBalance` is already read by V1.
  */
-export const NO_NATIVE_BALANCE_SYBIL_PENALTY = 10;
+export const NO_NATIVE_BALANCE_SYBIL_PENALTY = SYBIL_CONFIG_DEFAULTS.noNativeBalancePenalty;
 
 /**
  * Wallet age, in days since the first-seen transaction. OPTIONAL:
@@ -305,6 +306,7 @@ export interface WalletAgeTier {
  *  as a 1-day-old one. Age is a time cost, not identity: a bought
  *  aged wallet still passes, so the top tier is +15, never a seal. */
 export function walletAgeTier(ageDays: WalletAgeDays): WalletAgeTier {
+  const config = loadSybilConfig();
   if (ageDays === null || ageDays === undefined || !Number.isFinite(ageDays) || ageDays < 0) {
     return {
       tier: "unknown",
@@ -314,21 +316,45 @@ export function walletAgeTier(ageDays: WalletAgeDays): WalletAgeTier {
       unknown: true,
     };
   }
-  if (ageDays < 30)
-    return { tier: "new", label: "<30 days (new)", reputationPoints: 0, sybilPoints: 0, unknown: false };
-  if (ageDays < 180)
-    return { tier: "established", label: "30–180 days (established)", reputationPoints: 5, sybilPoints: 5, unknown: false };
-  if (ageDays < 365)
-    return { tier: "mature", label: "180–365 days (mature)", reputationPoints: 10, sybilPoints: 10, unknown: false };
-  return { tier: "veteran", label: "365+ days (veteran)", reputationPoints: 15, sybilPoints: 15, unknown: false };
+  if (ageDays < config.ageEstablishedDays)
+    return {
+      tier: "new",
+      label: `<${config.ageEstablishedDays} days (new)`,
+      reputationPoints: 0,
+      sybilPoints: 0,
+      unknown: false,
+    };
+  if (ageDays < config.ageMatureDays)
+    return {
+      tier: "established",
+      label: `${config.ageEstablishedDays}–${config.ageMatureDays} days (established)`,
+      reputationPoints: config.ageEstablishedPoints,
+      sybilPoints: config.ageEstablishedPoints,
+      unknown: false,
+    };
+  if (ageDays < config.ageVeteranDays)
+    return {
+      tier: "mature",
+      label: `${config.ageMatureDays}–${config.ageVeteranDays} days (mature)`,
+      reputationPoints: config.ageMaturePoints,
+      sybilPoints: config.ageMaturePoints,
+      unknown: false,
+    };
+  return {
+    tier: "veteran",
+    label: `${config.ageVeteranDays}+ days (veteran)`,
+    reputationPoints: config.ageVeteranPoints,
+    sybilPoints: config.ageVeteranPoints,
+    unknown: false,
+  };
 }
 
 /** When age is unknown, reputation and sybil resistance cannot claim
  *  sustained history, so both are capped here. The cap is a ceiling
  *  on certainty, NOT a fraud signal: a real user whose age simply
  *  was not read still scores up to the cap. */
-export const UNKNOWN_AGE_REPUTATION_CAP = 85;
-export const UNKNOWN_AGE_SYBIL_CAP = 85;
+export const UNKNOWN_AGE_REPUTATION_CAP = SYBIL_CONFIG_DEFAULTS.unknownAgeCap;
+export const UNKNOWN_AGE_SYBIL_CAP = SYBIL_CONFIG_DEFAULTS.unknownAgeCap;
 
 const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n * 10) / 10));
 
@@ -347,6 +373,7 @@ function walletDimensions(
   noNativeBalance: boolean;
 } {
   const partial = !h.complete;
+  const ageCap = loadSybilConfig().unknownAgeCap;
   const mainnets = h.breakdown.filter((n) => !n.testnet);
   const active = mainnets.filter((n) => (n.txCount ?? 0) >= 3);
   const totalTx = h.txCount ?? 0;
@@ -372,7 +399,7 @@ function walletDimensions(
   const ethPoints = eth?.points ?? 0;
   const reputationScore = age.unknown
     ? Math.min(
-        UNKNOWN_AGE_REPUTATION_CAP,
+        ageCap,
         clamp100(
           ethPoints * 0.9 + // up to ~49.5
             h.breadthPoints * 2 + // up to 28
@@ -426,18 +453,19 @@ function walletDimensions(
   const balanceUnknown = balanceRead.length === 0;
   const mainnetPoints = mainnets.reduce((s, n) => s + n.points, 0);
   const topShare = mainnetPoints > 0 ? Math.max(...mainnets.map((n) => n.points)) / mainnetPoints : 1;
+  const sybilConfig = loadSybilConfig();
   const sybilBase = clamp100(
     Math.min(60, h.breadthPoints * 3.5) + // breadth is the cost
       Math.min(25, active.length * 6) +
       (1 - topShare) * 15 - // not concentrated in one network
-      (noNativeBalance ? NO_NATIVE_BALANCE_SYBIL_PENALTY : 0),
+      (noNativeBalance ? sybilConfig.noNativeBalancePenalty : 0),
   );
   const sybilScore = age.unknown
-    ? Math.min(UNKNOWN_AGE_SYBIL_CAP, sybilBase)
+    ? Math.min(sybilConfig.unknownAgeCap, sybilBase)
     : clamp100(sybilBase + age.sybilPoints);
 
   const ageCaveat = age.unknown
-    ? ["wallet age unknown — reputation/sybil capped at 85; unknown age is not fraud, just unproven age"]
+    ? [`wallet age unknown — reputation/sybil capped at ${ageCap}; unknown age is not fraud, just unproven age`]
     : [];
   const balanceCaveat = balanceUnknown
     ? ["native balance unreadable on all mainnets — no balance signal, not a penalty"]
@@ -475,7 +503,7 @@ function walletDimensions(
         `largest network share ${Math.round(topShare * 100)}%`,
         `${active.length} active mainnets`,
         noNativeBalance
-          ? `no native balance on ${balanceRead.length} read mainnet(s) despite ${mainnetTx} transactions (−${NO_NATIVE_BALANCE_SYBIL_PENALTY} sybil)`
+          ? `no native balance on ${balanceRead.length} read mainnet(s) despite ${mainnetTx} transactions (−${sybilConfig.noNativeBalancePenalty} sybil)`
           : `native balance on ${balanceHeld.length} mainnet(s)`,
         `wallet age: ${age.label}${age.unknown ? "" : ` (+${age.sybilPoints} sybil)`}${ageSourceSuffix}`,
       ],
@@ -531,8 +559,21 @@ function socialDimensions(s: SocialScore): {
   };
 }
 
-/** Composite weights, v2: reputation 40%, trust 30%, sybil 30%. */
-export const TRUST_ENGINE_WEIGHTS = { reputation: 0.4, trust: 0.3, sybilResistance: 0.3 } as const;
+/** Composite weights, v2. Development fallbacks; live values come from config. */
+export const TRUST_ENGINE_WEIGHTS = {
+  reputation: SYBIL_CONFIG_DEFAULTS.weightReputation,
+  trust: SYBIL_CONFIG_DEFAULTS.weightTrust,
+  sybilResistance: SYBIL_CONFIG_DEFAULTS.weightSybil,
+} as const;
+
+function liveTrustEngineWeights() {
+  const config = loadSybilConfig();
+  return {
+    reputation: config.weightReputation,
+    trust: config.weightTrust,
+    sybilResistance: config.weightSybil,
+  };
+}
 
 export interface TrustEngineWalletOptions {
   /**
@@ -578,10 +619,12 @@ export function trustEngineFromWallet(
   const walletAgeSource = ageEvidence?.source;
   const humanCheck = opts.humanCheck ?? null;
   const d = walletDimensions(h, walletAgeDays, { walletAgeSource, humanCheck, now: opts.now });
+  const weights = liveTrustEngineWeights();
+  const sybilConfig = loadSybilConfig();
   const composite = clamp100(
-    d.reputation.score * TRUST_ENGINE_WEIGHTS.reputation +
-      d.trust.score * TRUST_ENGINE_WEIGHTS.trust +
-      d.sybilResistance.score * TRUST_ENGINE_WEIGHTS.sybilResistance,
+    d.reputation.score * weights.reputation +
+      d.trust.score * weights.trust +
+      d.sybilResistance.score * weights.sybilResistance,
   );
   return {
     method: "wallet",
@@ -595,7 +638,7 @@ export function trustEngineFromWallet(
     deltaVsLegacy: Math.round((composite - h.score * 100) * 10) / 10,
     labels: [
       h.isVerified ? "verified-human-legacy" : "below-legacy-seal",
-      d.sybilResistance.score >= 60 ? "multi-network-cost" : "low-sybil-cost",
+      d.sybilResistance.score >= sybilConfig.lowCostThreshold ? "multi-network-cost" : "low-sybil-cost",
       d.partial ? "partial-evidence" : "complete-evidence",
       d.age.unknown ? "wallet-age-unknown" : `wallet-age-${d.age.tier}`,
       humanCheckStatusLabel(humanCheck, opts.now),
@@ -648,6 +691,7 @@ export function trustEngineFromWalletWithAge(
 
 export function trustEngineFromSocial(s: SocialScore, opts: TrustEngineSocialOptions = {}): TrustEngineResult {
   const d = socialDimensions(s);
+  const weights = liveTrustEngineWeights();
   // Social composite is CAPPED AT 40, like the legacy social score:
   // the dimensions are 0–100 for display, but a social composite of
   // ~81 would otherwise outrank a verified wallet pass — the exact
@@ -655,9 +699,9 @@ export function trustEngineFromSocial(s: SocialScore, opts: TrustEngineSocialOpt
   const composite = Math.min(
     40,
     clamp100(
-      d.reputation.score * TRUST_ENGINE_WEIGHTS.reputation +
-        d.trust.score * TRUST_ENGINE_WEIGHTS.trust +
-        d.sybilResistance.score * TRUST_ENGINE_WEIGHTS.sybilResistance,
+      d.reputation.score * weights.reputation +
+        d.trust.score * weights.trust +
+        d.sybilResistance.score * weights.sybilResistance,
     ),
   );
   const humanCheck = opts.humanCheck ?? null;
