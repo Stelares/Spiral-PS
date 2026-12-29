@@ -79,7 +79,9 @@ export function api(page: Page, path: string, method: string) {
 
 export async function signIn(page: Page) {
   await page.goto(`${BASE}/auth/sign-in?return=/verify`, { waitUntil: "networkidle" });
-  return press(page, "Continue with Passkey", "/api/auth/passkey/login");
+  const result = await press(page, "Continue with Passkey", "/api/auth/passkey/login");
+  if (result.status === 200) await page.waitForURL("**/verify");
+  return result;
 }
 
 export const signedIn = async (page: Page) =>
