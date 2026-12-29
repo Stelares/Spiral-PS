@@ -65,7 +65,7 @@ check(
 const noSession = await fetch(`${base}/api/zk/commitment`, {
   method: "POST",
   headers: { "Content-Type": "application/json", Origin: base },
-  body: JSON.stringify({ commitment: "123", band: 1 }),
+  body: JSON.stringify({ commitment: "123", audience: "test" }),
 });
 check("POST /api/zk/commitment without session → 401", noSession.status === 401, ` (${noSession.status})`);
 

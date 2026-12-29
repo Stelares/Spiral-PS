@@ -322,7 +322,12 @@ Implemented and published in this phase:
    keep working and migrate to the new pepper on next use.
 4. Rotation (every ~6 months or on suspicion): move current value to
    `…_PREVIOUS`, set a new primary, redeploy, wait one nonce TTL +
-   session lifetime, then remove `…_PREVIOUS`.
+   session lifetime, then remove `…_PREVIOUS`. The record of who
+   already used a ZK proof for an audience is keyed too
+   (`lib/zk-registry.ts`) and has no end date: once a key leaves both
+   variables, uses recorded under it are no longer recognised and each
+   person could verify once more for those audiences. ZK commitments
+   registered under it (30 days) also need registering again.
 5. Rotate the pre-rebuild `.env` secrets too (standing recommendation);
    they predate this system and were never read by us.
 

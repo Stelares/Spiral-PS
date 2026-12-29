@@ -327,7 +327,7 @@ audit the system end to end, these are the pieces and their roles:
 | `lib/zk.ts` | Server-side Groth16 verification + Poseidon math + vkey loading. The verifier the API trusts. |
 | `lib/zk-vkey.json` | The verification key. Compare with `/.well-known/zk-vkey.json`. |
 | `lib/zk-prove.ts` | Browser-side proving + artifact URLs + `ZK_ARTIFACT_VERSION`. |
-| `app/api/zk/commitment/route.ts` | Commitment registration (server attests the band). |
+| `app/api/zk/commitment/route.ts` | Commitment registration, one per pass and audience. |
 | `app/api/zk/verify/route.ts` | Proof verification + nullifier recording. |
 | `lib/discord.ts` | Discord bot logic: role grants, linking, guild config. Entry point for bot-side verification decisions. |
 | `app/api/discord/interactions/route.ts` | Discord HTTP interactions endpoint (Ed25519-signed slash commands). Entry point for any future ZK-proof acceptance in Discord. |
