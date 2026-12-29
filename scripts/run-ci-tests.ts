@@ -80,6 +80,7 @@ const MANUAL: Record<string, string> = {
   "scripts/test-pricing-modal.ts": "needs a running local dev server",
   "scripts/test-verify-identity.ts": "needs a running local dev server",
   "scripts/test-hash-migration.ts": "needs a local Postgres database",
+  "scripts/test-connect-refresh-db.ts": "needs a local Postgres database",
   "scripts/test-zk-full-tmp.ts": "needs a running server with a database; writes rows",
   "scripts/test-zk-live.ts": "needs a deployed host, passed as an argument",
   "scripts/test-fake-db.ts": "shared helper, not a test",
