@@ -288,15 +288,21 @@ event.
   breaks that request. In serverless the runtime may freeze
   before the background attempt finishes, so this is a fast path,
   not a guarantee.
-- **Scheduled (reliable):** `POST /api/webhooks/drain` runs
+- **Scheduled (reliable):** `/api/webhooks/drain` runs
   `processDueDeliveriesDb` over the persistent queue. A Vercel
-  Cron Job calls it once a day (`vercel.json`, `0 2 * * *` UTC).
+  Cron Job calls it with `GET` once a day (`vercel.json`, `0 2 * * *` UTC).
   On the Hobby plan Vercel Cron Jobs run at most once a day, at
   any point inside the scheduled hour (02:00–02:59 UTC) — a retry
   can therefore wait up to a day for the next cron run; the inline
   drain covers the usual case, and the dead-letter rule (5
   attempts, then manual inspection) still applies. Vercel calls
   Cron Jobs a legacy feature it plans to migrate to Schedules.
+- **Limits per run:** oldest first, at most 100 deliveries and 40
+  seconds (10 and 10 for the inline drain). The rest stays pending
+  for the next run. Two runs at once never send the same delivery.
+- **Old events:** an event still undelivered after 7 days is
+  dead-lettered with `last_error = 'expired'` instead of sent, so a
+  queue that was paused does not replay old seal changes.
 - **Auth:** the route accepts either `Authorization: Bearer
   $CRON_SECRET` (the standard Vercel cron mechanism — set
   `CRON_SECRET` to a random string of at least 16 characters in
@@ -311,7 +317,9 @@ event.
   plus at least one endpoint); `503` when no database is
   configured or the drain itself fails (the route never throws);
   `200` with `{ success: true, attempted, delivered,
-  deadLettered, stillPending }` when the drain ran.
+  deadLettered, stillPending }` when the drain ran
+  (`stillPending` is everything left in the queue). `GET` and
+  `POST` behave the same.
 - **External trigger:** any scheduler (or a manual call) can hit
   the same route more often than the daily cron, e.g. every 5
   minutes:
@@ -368,7 +376,7 @@ code: `SPIRALID_WEBHOOKS_ENABLED=1` plus
 `{"url": "https://…", "secret": "whsec_…"}` (HTTPS only; secrets
 are kept in memory and stored hashed, like API keys). No endpoint
 is registered today, and there is no management UI yet. The drain
-that delivers to registered endpoints is `POST /api/webhooks/drain`
+that delivers to registered endpoints is `/api/webhooks/drain`
 (see "Delivery drain" above); the remaining step before the first
 real delivery is registering an endpoint.
 

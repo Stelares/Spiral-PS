@@ -24,6 +24,8 @@ const tests = [
   "scripts/test-discord-basic-wiring.ts",
   "scripts/test-anomaly.ts",
   "scripts/test-webhooks.ts",
+  "scripts/test-webhook-queue-db.ts",
+  "scripts/test-webhook-drain.ts",
   "scripts/test-verify-api.ts",
   "scripts/test-sybil-cluster.ts",
   "scripts/test-sybil-config.ts",
