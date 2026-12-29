@@ -30,6 +30,7 @@ const tests = [
   "scripts/test-funding-clusters.ts",
   "scripts/test-trust-v2-evidence.ts",
   "scripts/test-trust-shadow.ts",
+  "scripts/test-public-pass-lookup.ts",
   "scripts/test-session-security-2026-12-28.ts",
   "scripts/test-zk.ts",
   "scripts/test-connect.ts",

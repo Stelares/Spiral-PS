@@ -28,7 +28,16 @@ function fill(template: string, values: Record<string, string | number>): string
  *  P1: the seal label names the verification state
  *  (lib/verification.ts) — a 50+ wallet score alone never renders
  *  "Verified Human". */
-export default async function PassCard({ pass, privatePreview = false }: { pass: SpiralPass; privatePreview?: boolean }) {
+export default async function PassCard({
+  pass,
+  privatePreview = false,
+  isOwner = false,
+}: {
+  pass: SpiralPass;
+  privatePreview?: boolean;
+  /** The signed-in viewer owns this pass, checked on the server. */
+  isOwner?: boolean;
+}) {
   const dict = await getDictionary();
   const locale = await getLocale();
   const d = dict.passCard;
@@ -124,6 +133,7 @@ export default async function PassCard({ pass, privatePreview = false }: { pass:
 
       <ScoreBreakdown
         ownerAddress={pass.ownerAddress}
+        isOwner={isOwner}
         scorePct={scorePct}
         method={pass.method}
         demo={pass.demo}

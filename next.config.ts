@@ -15,8 +15,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async rewrites() {
-    // spiralid.com/@handle -> the public Spiral Pass
-    return [{ source: "/@:handle", destination: "/pass/:handle" }];
+    // spiralid.com/@handle -> the public Spiral Pass. The "@" stays in
+    // the destination: it tells getPass to look the value up as a name.
+    return [{ source: "/@:handle", destination: "/pass/@:handle" }];
   },
   async redirects() {
     return [

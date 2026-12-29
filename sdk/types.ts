@@ -29,7 +29,9 @@ export interface VerifyPassResponse {
   passUrl: string;
 }
 
-/** What GET /api/verify/<0xWallet> returns (live score, no pass). */
+/** What GET /api/verify/<0xWallet> returns (live score, no pass). The
+ *  API adds a `verification` block only when that wallet's pass is
+ *  public. */
 export interface VerifyWalletResponse {
   address: string;
   /** Humanity score, 0–100 (whole points). */
