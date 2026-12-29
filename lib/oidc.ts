@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { ensureSchema, getDb } from "./db";
 import { sha256Hex } from "./crypto";
@@ -334,10 +334,7 @@ export function verifyOidcState(
     if (!payload || !sig) return null;
     const expected = createHmac("sha256", secret).update(payload).digest();
     const given = Buffer.from(sig, "base64url");
-    if (given.length !== expected.length) return null;
-    let equal = true;
-    for (let i = 0; i < expected.length; i++) equal &&= expected[i] === given[i];
-    if (!equal) return null;
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as OidcState;
     if (!isOidcProvider(parsed.provider)) return null;
     if (typeof parsed.state !== "string" || typeof parsed.nonce !== "string") return null;

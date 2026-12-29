@@ -488,7 +488,7 @@ export async function POST(request: Request) {
   }
   discordDebug("[discord] post arrival", { sigLen: signature.length, tsLen: timestamp.length, bodyLen: rawBody.length });
   if (!verifyDiscordSignature(publicKey, signature, timestamp, rawBody)) {
-    console.info("[discord] signature rejected", { sigLen: signature.length, tsLen: timestamp.length, bodyLen: rawBody.length });
+    discordDebug("[discord] signature rejected", { sigLen: signature.length, tsLen: timestamp.length, bodyLen: rawBody.length });
     // Stage 2: repeated bad signatures from one IP escalate 401 -> 429.
     // Discord itself always signs correctly; a flood of unsigned
     // junk gets throttled instead of burning Ed25519 verifies.

@@ -7,7 +7,7 @@ import { decryptId, discordDbHash, encryptField } from "./crypto";
  * Plans are assigned by Dev (owner) only, by hand: either with
  * `bun scripts/set-guild-plan.ts <guildId> <plan> [endsAt]` (needs the
  * production DATABASE_URL in the environment where it runs) or with
- * the SQL in DESIGN.md — or automatically by the Stripe webhook
+ * the SQL in `scripts/set-guild-plan.ts` — or automatically by the Stripe webhook
  * (app/api/stripe/webhook/route.ts) plus the buyer claim on
  * /pricing/success. Paid plans check out through Stripe Payment Links
  * (see lib/stripe.ts) — checkout is live. There is no

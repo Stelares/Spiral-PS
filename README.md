@@ -33,8 +33,13 @@ Checks used in this project:
 ```bash
 bun run typecheck
 bun run lint
+bun run test
 bun run build
 ```
+
+GitHub Actions runs the same typecheck, lint, ZK artifact check,
+unit tests, and production build on every pull request
+(`.github/workflows/ci.yml`).
 
 ## Stack
 
@@ -59,7 +64,7 @@ embeddable SVG badge for the Spiral Pass.
 - `/giveaway` — giveaway use-case page (live in production since
   2026-12-18; listed in the sitemap since 2026-12-19, by Dev's decision)
 - `/explorer` — public-pass lookup + aggregate counts (live in
-  production since 2026-12-18; not in the sitemap)
+  production since 2026-12-18; listed in the sitemap since 2026-12-26)
 - `/connect/demo` — Spiral Connect demo (Continue with Google as an
   integrator placeholder + Continue with Spiral ID, real PKCE flow)
 - `/p/<code>`, `/@handle` — public Spiral Pass (short link; handle is the
@@ -81,7 +86,10 @@ embeddable SVG badge for the Spiral Pass.
 
 ## Docs in this repo
 
+- `CONTRIBUTING.md` — setup, tests, pull requests, DCO sign-off
+- `CODE_OF_CONDUCT.md` — Contributor Covenant 2.1
 - `SECURITY.md` — security model, score engine, API keys, next phase
+- `TRUST-ENGINE.md` — V1 seal bar and Trust Engine v2 (shadow)
 - `SOCIAL-VERIFY.md` — no-wallet Discord verification (Community
   Verified, cap 40, low-value use only)
 - `ZK-DESIGN.md` — real Groth16 ZK proofs (live; single-operator

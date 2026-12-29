@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   // the full 30 days. Best-effort on this read path: a rotation
   // failure never blocks the response (fail-closed lives in
   // getSession + logout/revoke-all).
-  await rotateSessionIfDue().catch(() => null);
+  await rotateSessionIfDue(request.headers.get("host")).catch(() => null);
   const pass = session.address
     ? await getPassForAddress(session.address).catch(() => null)
     : null;

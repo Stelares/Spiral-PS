@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
+import { hashesEqual } from "./crypto";
 import { ensureSchema, getDb } from "./db";
 import { getSession, type SessionData } from "./session";
 
@@ -34,7 +35,7 @@ export const ADMIN_IDENTITY_ENV = "SPIRALID_ADMIN_IDENTITY_ID";
 export function isAdminIdentityId(identityId: string | undefined | null): boolean {
   const allowlisted = process.env[ADMIN_IDENTITY_ENV];
   if (!allowlisted || !identityId) return false;
-  return identityId === allowlisted;
+  return hashesEqual(identityId, allowlisted);
 }
 
 /**
