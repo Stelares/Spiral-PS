@@ -21,19 +21,22 @@ export async function POST(request: Request) {
   if (contentLength > MAX_BODY_BYTES) {
     return NextResponse.json({}, { headers: { "Cache-Control": "no-store" } });
   }
+  const rawBody = await request.text();
+  if (rawBody.length > MAX_BODY_BYTES) {
+    return NextResponse.json({}, { headers: { "Cache-Control": "no-store" } });
+  }
   const ipRate = await rateLimitInfo(clientKey(request, "connect-revoke"), RATE_LIMIT_60_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
   if (!ipRate.allowed) return rateLimited(ipRate);
   const contentType = request.headers.get("content-type") ?? "";
   let token: string | null = null;
   try {
     if (contentType.includes("application/json")) {
-      const body: unknown = await request.json();
+      const body: unknown = rawBody ? JSON.parse(rawBody) : null;
       if (body && typeof body === "object" && typeof (body as Record<string, unknown>).token === "string") {
         token = (body as Record<string, string>).token;
       }
     } else {
-      const form = await request.formData();
-      const value = form.get("token");
+      const value = new URLSearchParams(rawBody).get("token");
       if (typeof value === "string") token = value;
     }
   } catch {

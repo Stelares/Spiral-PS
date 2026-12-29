@@ -177,6 +177,10 @@ CREATE TABLE IF NOT EXISTS v2_revoked_tokens (
 );
 -- Stage 4: expiry-pruning DELETEs scan expires_at.
 CREATE INDEX IF NOT EXISTS v2_revoked_tokens_expires_idx ON v2_revoked_tokens (expires_at);
+CREATE TABLE IF NOT EXISTS v2_refresh_family_revokes (
+  subject TEXT PRIMARY KEY,
+  revoked_at TIMESTAMPTZ NOT NULL
+);
 `;
 
 // ---------------------------------------------------------------- store
@@ -194,8 +198,10 @@ interface ConnectStore {
   takeCode(codeHash: string): Promise<AuthCodeRow | null>;
   putRefresh(row: RefreshRow): Promise<void>;
   getRefresh(tokenHash: string): Promise<RefreshRow | null>;
-  revokeRefresh(tokenHash: string, nowMs: number): Promise<void>;
+  /** True when this call revoked a still-live token. */
+  revokeRefresh(tokenHash: string, nowMs: number): Promise<boolean>;
   revokeRefreshForSubject(subject: string, nowMs: number): Promise<number>;
+  familyRevokedAt(subject: string): Promise<number | null>;
   isTokenRevoked(jtiHash: string): Promise<boolean>;
   revokeToken(jtiHash: string, expiresAtMs: number): Promise<void>;
   isAuthRevoked(subject: string, clientId: string): Promise<boolean>;
@@ -329,17 +335,31 @@ function pgStore(pool: Pool): ConnectStore {
       };
     },
     async revokeRefresh(tokenHash, nowMs) {
-      await pool.query(
+      const { rowCount } = await pool.query(
         "UPDATE v2_refresh_tokens SET revoked_at = to_timestamp($2 / 1000.0) WHERE token_hash = $1 AND revoked_at IS NULL",
         [tokenHash, nowMs],
       );
+      return (rowCount ?? 0) > 0;
     },
     async revokeRefreshForSubject(subject, nowMs) {
       const { rowCount } = await pool.query(
         "UPDATE v2_refresh_tokens SET revoked_at = to_timestamp($2 / 1000.0) WHERE subject = $1 AND revoked_at IS NULL",
         [subject, nowMs],
       );
+      await pool.query(
+        `INSERT INTO v2_refresh_family_revokes (subject, revoked_at)
+         VALUES ($1, to_timestamp($2 / 1000.0))
+         ON CONFLICT (subject) DO UPDATE SET revoked_at = GREATEST(v2_refresh_family_revokes.revoked_at, EXCLUDED.revoked_at)`,
+        [subject, nowMs],
+      );
       return rowCount ?? 0;
+    },
+    async familyRevokedAt(subject) {
+      const { rows } = await pool.query<{ revoked_at: Date }>(
+        "SELECT revoked_at FROM v2_refresh_family_revokes WHERE subject = $1",
+        [subject],
+      );
+      return rows[0] ? new Date(rows[0].revoked_at).getTime() : null;
     },
     async isTokenRevoked(jtiHash) {
       const { rows } = await pool.query(
@@ -382,6 +402,7 @@ function memoryStore(): ConnectStore {
   const refreshTokens = new Map<string, RefreshRow>();
   const revokedTokens = new Map<string, number>();
   const revokedAuth = new Set<string>();
+  const familyRevokes = new Map<string, number>();
   return {
     async getClient(clientId) {
       return clients.get(clientId) ?? null;
@@ -412,7 +433,11 @@ function memoryStore(): ConnectStore {
     },
     async revokeRefresh(tokenHash, nowMs) {
       const row = refreshTokens.get(tokenHash);
-      if (row && row.revokedAtMs === null) row.revokedAtMs = nowMs;
+      if (row && row.revokedAtMs === null) {
+        row.revokedAtMs = nowMs;
+        return true;
+      }
+      return false;
     },
     async revokeRefreshForSubject(subject, nowMs) {
       let count = 0;
@@ -422,7 +447,12 @@ function memoryStore(): ConnectStore {
           count++;
         }
       }
+      const previous = familyRevokes.get(subject) ?? 0;
+      familyRevokes.set(subject, Math.max(previous, nowMs));
       return count;
+    },
+    async familyRevokedAt(subject) {
+      return familyRevokes.get(subject) ?? null;
     },
     async isTokenRevoked(jtiHash) {
       const expiresAtMs = revokedTokens.get(jtiHash);
@@ -984,9 +1014,14 @@ export async function refreshTokens(
     }
   }
   const scopes = requestedScopes ?? row.scopes;
-  // Revoke the presented token BEFORE issuing the replacement, so a
-  // concurrent replay of the same token cannot mint twice.
-  await activeStore().revokeRefresh(row.tokenHash, now);
+  // Revoke the presented token BEFORE issuing the replacement.
+  // The UPDATE is conditional on revoked_at IS NULL, so only one
+  // concurrent refresh of the same token can win. A loser is reuse.
+  const revoked = await activeStore().revokeRefresh(row.tokenHash, now);
+  if (!revoked) {
+    await activeStore().revokeRefreshForSubject(row.subject, now);
+    throw new Error("invalid_grant");
+  }
   const nowSeconds = Math.floor(now / 1000);
   const access = await signAccessToken({
     subject: row.subject,
@@ -1011,6 +1046,13 @@ export async function refreshTokens(
     rotatedFromHash: row.tokenHash,
     nowMs: now,
   });
+  // A concurrent loser may have revoked the family while we signed.
+  // If that happened, the replacement must not stay live.
+  const familyAt = await activeStore().familyRevokedAt(row.subject);
+  if (familyAt !== null && familyAt >= now) {
+    await activeStore().revokeRefresh(refresh.hash, Date.now());
+    throw new Error("invalid_grant");
+  }
   return {
     access_token: access.token,
     id_token: idToken,

@@ -168,6 +168,14 @@ const bigBody = await tokenRoute.POST(
   }),
 );
 check("token endpoint rejects an oversize body", bigBody.status === 400, `status=${bigBody.status}`);
+const bigBodyNoLength = await tokenRoute.POST(
+  new Request("https://www.spiralid.com/api/connect/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": "203.0.113.22" },
+    body: "x=".padEnd(20_000, "a"),
+  }),
+);
+check("token endpoint rejects an oversize body without Content-Length", bigBodyNoLength.status === 400, `status=${bigBodyNoLength.status}`);
 
 const healthRoute = await import("../app/api/health/route");
 const healthIp = "203.0.113.30";

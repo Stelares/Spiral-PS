@@ -70,7 +70,15 @@ check(
   "P1-3: /api/auth/me imports rotateSessionIfDue",
   meSrc.includes('import { getSession, rotateSessionIfDue } from "@/lib/session"'),
 );
-check("P1-3: /api/auth/me calls rotateSessionIfDue after getSession", meSrc.includes("await rotateSessionIfDue()"));
+check(
+  "P1-3: /api/auth/me calls rotateSessionIfDue after getSession",
+  meSrc.includes("await rotateSessionIfDue(request.headers.get(\"host\"))"),
+);
+const sessionSrcRotate = readFileSync(new URL("../app/api/auth/session/route.ts", import.meta.url), "utf8");
+check(
+  "P1-3: /api/auth/session rotates with the request host",
+  sessionSrcRotate.includes("await rotateSessionIfDue(request.headers.get(\"host\"))"),
+);
 const { sessionNeedsRotation } = await import("../lib/session");
 const now = Date.now();
 check("P1-3: 8-day-old session needs rotation", sessionNeedsRotation(now - 8 * DAY, now));
@@ -305,6 +313,21 @@ const otherRefreshed = await refreshTokens(tokenOther.refresh_token, demoClientI
 check("P2-2: another user's refresh token still works (revocation is per-user)", Boolean(otherRefreshed.refresh_token));
 const revokedNone = await revokeAllRefreshTokensForUser({ passId: null, identityId: null });
 check("P2-2: revoke-all with no pass and no identity revokes nothing", revokedNone === 0, `revoked=${revokedNone}`);
+
+const raceTokens = await issueTokens({
+  subject: connectSubjectForPass("spiral_testpass_race", demoClientId),
+  clientId: demoClientId,
+  scopes: ["openid"],
+  nonce: null,
+  profile,
+});
+const raced = await Promise.allSettled([
+  refreshTokens(raceTokens.refresh_token, demoClientId),
+  refreshTokens(raceTokens.refresh_token, demoClientId),
+]);
+const raceWins = raced.filter((result) => result.status === "fulfilled").length;
+check("refresh rotation: concurrent reuse mints at most once", raceWins <= 1, `wins=${raceWins}`);
+await expectThrow("refresh rotation: reused token stays dead after the race", () => refreshTokens(raceTokens.refresh_token, demoClientId), "invalid_grant");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exitCode = 1;

@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   if (!ipRate.allowed) return rateLimited(ipRate);
   const session = await getSession().catch(() => null);
   if (!session) return ok({ session: null });
-  await rotateSessionIfDue().catch(() => null);
+  await rotateSessionIfDue(request.headers.get("host")).catch(() => null);
   const verification = await getVerificationStateForSession(session).catch(() => null);
   const sessionOut = {
     maskedWallet: maskAddress(session.address),

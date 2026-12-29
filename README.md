@@ -64,7 +64,7 @@ embeddable SVG badge for the Spiral Pass.
 - `/giveaway` — giveaway use-case page (live in production since
   2026-12-18; listed in the sitemap since 2026-12-19, by Dev's decision)
 - `/explorer` — public-pass lookup + aggregate counts (live in
-  production since 2026-12-18; not in the sitemap)
+  production since 2026-12-18; listed in the sitemap since 2026-12-26)
 - `/connect/demo` — Spiral Connect demo (Continue with Google as an
   integrator placeholder + Continue with Spiral ID, real PKCE flow)
 - `/p/<code>`, `/@handle` — public Spiral Pass (short link; handle is the
