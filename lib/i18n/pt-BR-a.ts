@@ -322,6 +322,8 @@ export const ptBRA = {
     create: "Criar uma passkey",
     register: "Registrar uma passkey",
     registered: "Passkey registrada. Da próxima vez, entre com seu dispositivo em vez da carteira.",
+    signupSaveCodes:
+      "Sua conta foi criada. Guarde estes códigos de recuperação em um lugar seguro: cada um permite entrar uma vez se você perder este dispositivo.",
     continueToVerify: "Continuar para a verificação",
     continueToDashboard: "Continuar para o painel",
     unavailableCreate:
@@ -376,6 +378,33 @@ export const ptBRA = {
     altSignInMid: " com uma passkey — sem carteira. Ou ",
     altSignInVerify: "verifique-se",
     altSignInSuffix: " — uma assinatura, sem documentos, sem biometria.",
+    recover: {
+      link: "Perdeu seu dispositivo ou carteira? Use um código de recuperação",
+      metaTitle: "Recuperar sua conta",
+      metaDescription: "Entre na Spiral ID com um dos seus códigos de recuperação de uso único.",
+      eyebrow: "Recuperação de conta",
+      titleA: "Recupere seu ",
+      titleB: "acesso.",
+      lead:
+        "Perdeu seu dispositivo ou não consegue usar os outros métodos de login? Digite um dos códigos de recuperação que você guardou.",
+      label: "Código de recuperação",
+      help: "Cada código funciona uma vez, por até um ano. Maiúsculas, espaços e hífens não fazem diferença.",
+      submit: "Entrar com este código",
+      submitting: "Verificando seu código…",
+      back: "Voltar para o login",
+      doneTitle: "Você entrou na sua conta.",
+      doneText:
+        "Esse código já foi usado. Crie uma nova passkey antes de sair, para não precisar de outro código da próxima vez.",
+      account: "Ir para sua conta",
+      errors: {
+        required: "Digite um código de recuperação.",
+        format:
+          "Isso não parece um código de recuperação. Os códigos são grupos de quatro caracteres separados por hífens.",
+        invalid: "Este código está errado, já foi usado ou expirou. Tente outro código da sua lista.",
+        rateLimited: "Muitas tentativas. Aguarde um minuto e tente novamente.",
+        default: "Não foi possível verificar o código agora. Tente novamente.",
+      },
+    },
     errors: {
       state_mismatch: "Essa tentativa de login expirou ou não começou aqui. Tente novamente.",
       provider_error: "O provedor não concluiu o login. Tente novamente.",

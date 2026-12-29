@@ -322,6 +322,8 @@ export const esA = {
     create: "Crear una passkey",
     register: "Registrar una passkey",
     registered: "Passkey registrada. La próxima vez, entra con tu dispositivo en lugar de tu billetera.",
+    signupSaveCodes:
+      "Tu cuenta está creada. Guarda estos códigos de recuperación en un lugar seguro: cada uno te permite entrar una vez si pierdes este dispositivo.",
     continueToVerify: "Continuar a la verificación",
     continueToDashboard: "Continuar al panel",
     unavailableCreate:
@@ -376,6 +378,33 @@ export const esA = {
     altSignInMid: " con una passkey, sin billetera. O ",
     altSignInVerify: "verifícate",
     altSignInSuffix: " — una firma, sin documentos, sin biometría.",
+    recover: {
+      link: "¿Perdiste tu dispositivo o billetera? Usa un código de recuperación",
+      metaTitle: "Recuperar tu cuenta",
+      metaDescription: "Inicia sesión en Spiral ID con uno de tus códigos de recuperación de un solo uso.",
+      eyebrow: "Recuperación de cuenta",
+      titleA: "Recupera tu ",
+      titleB: "acceso.",
+      lead:
+        "¿Perdiste tu dispositivo o no puedes usar tus otros métodos de inicio de sesión? Escribe uno de los códigos de recuperación que guardaste.",
+      label: "Código de recuperación",
+      help: "Cada código funciona una vez, durante un año como máximo. Las mayúsculas, los espacios y los guiones no importan.",
+      submit: "Entrar con este código",
+      submitting: "Comprobando tu código…",
+      back: "Volver al inicio de sesión",
+      doneTitle: "Has iniciado sesión.",
+      doneText:
+        "Ese código ya está usado. Crea una passkey nueva antes de salir, para no necesitar otro código la próxima vez.",
+      account: "Ir a tu cuenta",
+      errors: {
+        required: "Escribe un código de recuperación.",
+        format:
+          "Eso no parece un código de recuperación. Los códigos son grupos de cuatro caracteres separados por guiones.",
+        invalid: "Este código es incorrecto, ya se usó o caducó. Prueba con otro código de tu lista.",
+        rateLimited: "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
+        default: "No pudimos comprobar el código ahora. Inténtalo de nuevo.",
+      },
+    },
     errors: {
       state_mismatch: "Ese intento de inicio de sesión caducó o no empezó aquí. Inténtalo de nuevo.",
       provider_error: "El proveedor no completó el inicio de sesión. Inténtalo de nuevo.",

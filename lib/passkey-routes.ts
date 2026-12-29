@@ -73,6 +73,16 @@ export function resolveRegisterDisplayName(
   return maskAddress(walletAddress) ?? PASSKEY_DEFAULT_DISPLAY_NAME;
 }
 
+/**
+ * Keys a session's passkeys can be stored under. Passkeys registered
+ * from a wallet-only session sit under the wallet address, and stay
+ * there when that session later becomes an identity session, so both
+ * keys belong to the same person.
+ */
+export function passkeyOwnerKeys(session: { identityId?: string; address: string }): string[] {
+  return [session.identityId, session.address].filter((key): key is string => Boolean(key));
+}
+
 /** WebAuthn attestation response, shared by register and signup. */
 export const passkeyRegistrationResponseSchema = z.object({
   id: z.string().min(1),
