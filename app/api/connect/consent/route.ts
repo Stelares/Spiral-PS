@@ -117,11 +117,11 @@ export async function POST(request: Request) {
   // checkbox per requested scope (openid is disabled there — it is
   // always granted, since a consent without openid is not a sign-in).
   // The grant can only narrow the request, never widen it: tampered
-  // values are dropped by narrowScopes. No checkboxes at all (an
-  // older form) means the full requested set, as before.
+  // values are dropped by narrowScopes. Browsers submit neither
+  // unticked nor disabled boxes, so no fields at all means the user
+  // left every optional permission off: openid only.
   const grantedFields = form.getAll("granted_scope").filter((v): v is string => typeof v === "string");
-  let scopes =
-    grantedFields.length === 0 ? authRequest.scopes : narrowScopes(authRequest.scopes, grantedFields);
+  let scopes = narrowScopes(authRequest.scopes, grantedFields);
   if (!pass) {
     // No pass: no score band and no handle exist to release.
     scopes = scopes.filter((scope) => scope !== "score_band" && scope !== "profile-minimal");
@@ -148,6 +148,7 @@ export async function POST(request: Request) {
       handle: pass?.handle ?? null,
       authTime: Math.floor(session.createdAt / 1000),
     },
+    owner: pass ? { passId: pass.id } : { identityId: session.identityId as string },
   });
   return redirectWith({ code, state: authRequest.state });
 }

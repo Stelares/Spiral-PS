@@ -146,6 +146,7 @@ export async function POST(request: Request) {
       scopes: grant.scopes,
       nonce: grant.nonce,
       profile: grant.profile,
+      owner: grant.owner,
     });
     return NextResponse.json(tokens, {
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
@@ -175,6 +176,11 @@ export async function POST(request: Request) {
       const reason = (error as Error).message;
       if (reason === "invalid_scope") {
         return oauthError("invalid_scope", "requested scope exceeds the granted scope", 400);
+      }
+      if (reason === "temporarily_unavailable") {
+        const res = oauthError("temporarily_unavailable", "Try again with the same refresh token", 503);
+        res.headers.set("Retry-After", "5");
+        return res;
       }
       return oauthError("invalid_grant", reason, 400);
     }
