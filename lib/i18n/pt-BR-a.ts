@@ -37,6 +37,7 @@ export const ptBRA = {
     homeAria: "Spiral ID — página inicial",
   },
   footer: {
+    language: "Idioma",
     tagline:
       "Prova de humanidade para a era da IA. Prove que você é humano — sem documentos, sem biometria, sem dados pessoais.",
     product: "Produto",
@@ -365,7 +366,7 @@ export const ptBRA = {
     legalPrefix: "Ao entrar, você concorda com nossos ",
     legalAnd: " e ",
     legalSuffix:
-      ". Nunca vemos sua senha do Google e armazenamos apenas um hash da sua conta de provedor — nunca seu endereço de e-mail.",
+      ". Nunca vemos sua senha do Google. Armazenamos um hash da sua conta do Google, um hash do seu e-mail e uma versão mascarada dele (como d•••@•••.com) — nunca o endereço em si.",
     altCreatePrefix: "Já tem uma conta? ",
     altCreateSignIn: "Entrar",
     altCreateMid: " — ou ",

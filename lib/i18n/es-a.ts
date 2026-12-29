@@ -37,6 +37,7 @@ export const esA = {
     homeAria: "Spiral ID — página principal",
   },
   footer: {
+    language: "Idioma",
     tagline:
       "Prueba de humanidad para la era de la IA. Demuestra que eres humano — sin documentos, sin biometría, sin datos personales.",
     product: "Producto",
@@ -365,7 +366,7 @@ export const esA = {
     legalPrefix: "Al iniciar sesión, aceptas nuestros ",
     legalAnd: " y ",
     legalSuffix:
-      ". Nunca vemos tu contraseña de Google y solo guardamos un hash de tu cuenta de proveedor, nunca tu correo electrónico.",
+      ". Nunca vemos tu contraseña de Google. Guardamos un hash de tu cuenta de Google, un hash de tu correo y una versión enmascarada de él (como d•••@•••.com), nunca la dirección en sí.",
     altCreatePrefix: "¿Ya tienes cuenta? ",
     altCreateSignIn: "Iniciar sesión",
     altCreateMid: " — o ",
