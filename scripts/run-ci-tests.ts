@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 /**
  * CI unit-test runner. Only scripts that need no local Next server
- * and no real database. Server-backed and DB-backed scripts stay
- * manual (see CONTRIBUTING.md).
+ * and no real database. The rest stay manual: MANUAL below gives the
+ * reason for each one.
  *
  * Run: bun scripts/run-ci-tests.ts
  */
 import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 
 const tests = [
   "scripts/test-p1p2-fixes.ts",
@@ -58,7 +59,42 @@ const tests = [
   "scripts/test-basic-verification.ts",
   "scripts/test-dashboard-status.ts",
   "scripts/test-discord.ts",
+  "scripts/test-connect-e2e.ts",
+  "scripts/test-health-samples.ts",
+  "scripts/test-passkey.ts",
+  "scripts/test-stripe.ts",
+  "scripts/test-stripe-sandbox.ts",
+  "scripts/test-shield-integration.ts",
+  "scripts/test-verify-api-fixes.ts",
+  "scripts/test-webhook-drain.ts",
+  "scripts/test-webhook-queue-db.ts",
+  "scripts/test-locale-routing.ts",
+  "scripts/test-status-and-error-screens.ts",
+  "scripts/test-write-target.ts",
 ];
+
+/** Scripts that cannot run here, and why. */
+const MANUAL: Record<string, string> = {
+  "scripts/test-admin-auth.ts": "starts its own Next dev server",
+  "scripts/test-dashboard-sections.ts": "needs a running local dev server",
+  "scripts/test-pricing-modal.ts": "needs a running local dev server",
+  "scripts/test-verify-identity.ts": "needs a running local dev server",
+  "scripts/test-hash-migration.ts": "needs a local Postgres database",
+  "scripts/test-zk-full-tmp.ts": "needs a running server with a database; writes rows",
+  "scripts/test-zk-live.ts": "needs a deployed host, passed as an argument",
+  "scripts/test-fake-db.ts": "shared helper, not a test",
+};
+
+// A test nobody runs goes stale without anyone noticing, so name any
+// script that is in neither list.
+const listed = new Set([...tests, ...Object.keys(MANUAL)]);
+const unlisted = readdirSync("scripts")
+  .filter((file) => /^test-.*(?<!\.d)\.tsx?$/.test(file))
+  .map((file) => `scripts/${file}`)
+  .filter((file) => !listed.has(file));
+if (unlisted.length > 0) {
+  console.warn(`WARNING: in neither the CI list nor MANUAL: ${unlisted.join(", ")}`);
+}
 
 let failed = 0;
 for (const test of tests) {

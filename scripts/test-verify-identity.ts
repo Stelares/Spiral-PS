@@ -181,7 +181,9 @@ await check("/verify anonymous shows the wallet-free card with both buttons", as
 await check("/verify anonymous copy does not promise a human check below", async () => {
   const res = await get("/verify");
   assert(res.status === 200, `expected 200, got ${res.status}`);
-  assert(!res.text.includes("take the human check below"), "stale copy still promises a human check below");
+  // Rendered markup only: the RSC payload carries the whole dictionary.
+  const rendered = res.text.replace(/<script[\s\S]*?<\/script>/g, "");
+  assert(!rendered.includes("take the human check below"), "stale copy still promises a human check below");
 });
 
 await check("/verify with Google-only identity does NOT render the wallet-free card", async () => {
