@@ -187,7 +187,7 @@ const nonce = generateNonce();
 check("state/nonce are 43-char base64url", isValidStateOrNonce(state) && isValidStateOrNonce(nonce));
 check("state round-trip matches", statesMatch(state, state));
 check("state mismatch detected", !statesMatch(state, nonce));
-check("state tamper detected", !statesMatch(state, `${state.slice(0, -1)}A`));
+check("state tamper detected", !statesMatch(state, `${state[0] === "A" ? "B" : "A"}${state.slice(1)}`));
 
 // --- redirect allowlist: exact match only ---
 check("localhost callback allowed", isAllowedRedirectUri("http://localhost:3000/connect/callback"));
