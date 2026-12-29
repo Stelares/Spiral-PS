@@ -227,6 +227,7 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
 // --- 6. sanitizeNext ----------------------------------------------------------
 check("sanitizeNext allows same-origin paths", sanitizeNext("/dashboard") === "/dashboard" && sanitizeNext("/auth/account") === "/auth/account");
 check("sanitizeNext rejects absolute + protocol-relative URLs", sanitizeNext("https://evil.com") === undefined && sanitizeNext("//evil.com") === undefined);
+check("sanitizeNext accepts only plain local paths", ["/\t/a.example", "/\n/a.example", "/\r/a.example"].every((next) => sanitizeNext(next) === undefined));
 check("sanitizeNext rejects /api/* and backslashes", sanitizeNext("/api/auth/logout") === undefined && sanitizeNext("/dash\\board") === undefined);
 
 // --- 7. Identity resolution (in-memory fake store) ---------------------------

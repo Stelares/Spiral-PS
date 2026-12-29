@@ -7,74 +7,16 @@ import type { Dictionary } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 import { APP_URL } from "@/lib/subdomains";
 import HumanCheck from "@/components/HumanCheck";
+import SignInAgain from "@/components/SignInAgain";
 import VerifySecondaryOptions from "@/components/VerifySecondaryOptions";
 import {
   connectAccount,
   errorCode,
   errorMessage,
   signWithFallbacks,
-  type EthereumProvider,
 } from "@/lib/wallet-sign";
-
-import {
-  dedupeWalletOptions,
-  fallbackWalletName,
-  type DetectedWalletEntry,
-  type WalletOption,
-} from "@/lib/wallet-detect";
-
-interface Eip6963Detail {
-  info?: { name?: string; rdns?: string };
-  provider?: EthereumProvider;
-}
-
-/**
- * Discover every injected wallet (EIP-6963 announcements + window.ethereum).
- * When several wallets are installed, silently picking one is a classic
- * failure: the site talks to a wallet the user isn't looking at, and both
- * "MetaMask" and "Phantom" appear to fail identically. So we list them and
- * let the user choose.
- *
- * Dedupe lives in lib/wallet-detect (by provider identity, not object):
- * the same wallet can surface as both an EIP-6963 announcement and
- * window.ethereum through different objects — deduping by object alone
- * rendered two identical "Verify with MetaMask" buttons (2026-12-18).
- * window.ethereum may also carry a `providers` array (multi-wallet
- * injection); each entry is discovered separately.
- */
-async function discoverWallets(timeoutMs = 1200): Promise<WalletOption[]> {
-  if (typeof window === "undefined") return [];
-  const entries: DetectedWalletEntry[] = [];
-  const onAnnounce = (event: Event) => {
-    const detail = (event as CustomEvent<Eip6963Detail>).detail;
-    if (detail?.provider) {
-      entries.push({
-        name: detail.info?.name || "Wallet",
-        provider: detail.provider,
-        rdns: detail.info?.rdns,
-      });
-    }
-  };
-  window.addEventListener("eip6963:announceProvider", onAnnounce);
-  window.dispatchEvent(new Event("eip6963:requestProvider"));
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 100));
-    if (entries.length > 0 && Date.now() > deadline - timeoutMs + 350) break;
-  }
-  window.removeEventListener("eip6963:announceProvider", onAnnounce);
-
-  const injected = (window as unknown as { ethereum?: EthereumProvider & { providers?: EthereumProvider[] } }).ethereum;
-  if (injected) {
-    const providers = Array.isArray(injected.providers) && injected.providers.length > 0
-      ? injected.providers
-      : [injected];
-    for (const provider of providers) {
-      entries.push({ name: fallbackWalletName(provider), provider });
-    }
-  }
-  return dedupeWalletOptions(entries);
-}
+import { discoverWallets } from "@/lib/wallet-discovery";
+import type { WalletOption } from "@/lib/wallet-detect";
 
 // Progress-bar label (Area 3, restored from the parallel
 // implementation): the verify flow has 4 steps, so step n is n*25%.
@@ -101,6 +43,7 @@ async function apiPost<T>(path: string, body: unknown, fail?: (status: number) =
       signal: controller.signal,
     });
     const json = await response.json().catch(() => null);
+    if (json?.error?.code === "RECENT_AUTH_REQUIRED") throw new Error("RECENT_AUTH_REQUIRED");
     if (!response.ok || !json?.success) {
       throw new Error(json?.error?.message || (fail ? fail(response.status) : `Request failed (${response.status}). Please try again.`));
     }
@@ -173,6 +116,7 @@ export default function VerifyFlow({
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [signInAgain, setSignInAgain] = useState(false);
   const [wallets, setWallets] = useState<WalletOption[] | null>(null);
   // Identity session (e.g. signed in with Google) without a wallet
   // yet: verifying links the wallet to that identity instead of
@@ -202,7 +146,7 @@ export default function VerifyFlow({
   }, []);
 
   async function verify(chosen?: WalletOption) {
-    setBusy(true); setError(""); setDoneHref(null); setStatus(dict.verifyFlow.lookingForWallet); setStep(1);
+    setBusy(true); setError(""); setSignInAgain(false); setDoneHref(null); setStatus(dict.verifyFlow.lookingForWallet); setStep(1);
     let stage: Stage = "connect";
     let walletName = chosen?.name ?? "your wallet";
     try {
@@ -308,7 +252,8 @@ export default function VerifyFlow({
       setDoneHref(destination);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "";
-      setError(raw === "SERVER_SLOW" ? dict.verifyFlow.serverSlow : friendlyError(err, stage, walletName, dict));
+      if (raw === "RECENT_AUTH_REQUIRED") setSignInAgain(true);
+      else setError(raw === "SERVER_SLOW" ? dict.verifyFlow.serverSlow : friendlyError(err, stage, walletName, dict));
       setStatus("");
       setStep(0);
     } finally {
@@ -441,6 +386,7 @@ export default function VerifyFlow({
       ) : null}
       <p className={`status${doneHref ? " status-success" : ""}`} aria-live="polite" style={{ textAlign: "center" }}>{status}</p>
       {error ? <p className="status status-error" role="alert">{error}</p> : null}
+      {signInAgain ? <SignInAgain dict={dict} /> : null}
       <p className="small" style={{ marginTop: "1.2rem" }}>{dict.verifyFlow.footerNote}</p>
     </div>
     {identityLinked ? <HumanCheck dict={dict} /> : null}

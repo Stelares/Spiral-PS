@@ -57,6 +57,7 @@ embeddable SVG badge for the Spiral Pass.
 - `/sign-in` — sign in / create an account (wallet, Google, passkey;
   recovery codes); `/auth/sign-in` is the real route
 - `/auth/recover` — sign in with a recovery code
+- `/auth/confirm` — sign in again before changing sign-in methods
 - `/dashboard` — panels app: Overview (seal requirements, what needs
   attention, inline human check), Spiral Pass, Score (per-network
   breakdown + recheck), Developers (API keys, credentials), Security

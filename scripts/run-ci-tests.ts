@@ -57,6 +57,7 @@ const tests = [
   "scripts/test-auth-identity.ts",
   "scripts/test-passkey.ts",
   "scripts/test-sign-in-methods.ts",
+  "scripts/test-account-changes.ts",
   "scripts/test-basic-verification.ts",
   "scripts/test-dashboard-status.ts",
   "scripts/test-discord.ts",

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { b64urlToBytes, bytesToB64url } from "@/lib/b64url";
 import { APP_URL } from "@/lib/subdomains";
+import SignInAgain from "@/components/SignInAgain";
 import type { Dictionary } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 
@@ -14,6 +15,12 @@ import { en } from "@/lib/i18n/en";
  * raises the score or grants the Verified Human seal.
  */
 
+class ApiError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
 async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
@@ -22,7 +29,10 @@ async function apiPost<T>(path: string, body: unknown): Promise<T> {
   });
   const json = await response.json().catch(() => null);
   if (!response.ok || !json?.success) {
-    throw new Error(json?.error?.message || `Request failed (${response.status}). Please try again.`);
+    throw new ApiError(
+      json?.error?.message || `Request failed (${response.status}). Please try again.`,
+      json?.error?.code,
+    );
   }
   return json.data as T;
 }
@@ -50,6 +60,7 @@ function friendlyError(err: unknown, d: Dictionary = en): string {
     }
     if (err.name === "AbortError") return d.passkey.interrupted;
   }
+  if (err instanceof ApiError && err.code === "OTHER_ACCOUNT") return d.auth.confirm.otherAccount;
   if (err instanceof Error && err.message) return err.message;
   return d.passkey.generic;
 }
@@ -73,8 +84,16 @@ interface AuthenticationOptionsResponse {
   userVerification: "preferred";
 }
 
-/** Sign in with an existing passkey. No wallet needed at this step. */
-export function PasskeyLoginButton({ returnTo, dict = en }: { returnTo?: string; dict?: Dictionary }) {
+/**
+ * Sign in with an existing passkey. No wallet needed at this step.
+ * `onConfirmed` turns it into a confirmation of the account already
+ * signed in: a passkey of another account is refused.
+ */
+export function PasskeyLoginButton({
+  returnTo,
+  dict = en,
+  onConfirmed,
+}: { returnTo?: string; dict?: Dictionary; onConfirmed?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -104,6 +123,7 @@ export function PasskeyLoginButton({ returnTo, dict = en }: { returnTo?: string;
       if (!credential) throw new Error(dict.passkey.noPasskeySelected);
       const response = credential.response as AuthenticatorAssertionResponse;
       await apiPost("/api/auth/passkey/login", {
+        ...(onConfirmed ? { confirm: true } : {}),
         challenge: options.challenge,
         response: {
           id: bytesToB64url(credential.rawId),
@@ -117,7 +137,8 @@ export function PasskeyLoginButton({ returnTo, dict = en }: { returnTo?: string;
           },
         },
       });
-      window.location.assign(returnTo ?? APP_URL);
+      if (onConfirmed) onConfirmed();
+      else window.location.assign(returnTo ?? APP_URL);
     } catch (err) {
       setError(friendlyError(err, dict));
       setBusy(false);
@@ -265,11 +286,13 @@ export function PasskeyRegisterButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [signInAgain, setSignInAgain] = useState(false);
 
   async function register() {
     setBusy(true);
     setError("");
     setDone(false);
+    setSignInAgain(false);
     try {
       if (!webauthnSupported()) {
         throw new Error(
@@ -321,7 +344,8 @@ export function PasskeyRegisterButton({
       setDone(true);
       onRegistered?.();
     } catch (err) {
-      setError(friendlyError(err, dict));
+      if (err instanceof ApiError && err.code === "RECENT_AUTH_REQUIRED") setSignInAgain(true);
+      else setError(friendlyError(err, dict));
     } finally {
       setBusy(false);
     }
@@ -338,6 +362,7 @@ export function PasskeyRegisterButton({
           {dict.passkey.registered}
         </p>
       ) : null}
+      {signInAgain ? <SignInAgain dict={dict} /> : null}
       {error ? (
         <p className="status status-error" role="alert" style={{ marginTop: "0.6rem" }}>
           {error}

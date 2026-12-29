@@ -30,6 +30,8 @@ Status: published to production 2026-12-18 ~07:09 -03 (`dpl_3Rq3gtnJHiVuT2LLgthc
   (`scripts/test-passkey.ts`, in CI) and in a real Chrome with a virtual
   authenticator (`scripts/e2e-passkey-browser.ts`, local server and
   database). A physical device has not been tested.
+  `scripts/e2e-account-changes-browser.ts` covers account changes the
+  same way; `scripts/test-account-changes.ts` covers the routes in CI.
 - **Recovery codes:** 10 one-time codes, shown once, stored as peppered
   HMAC-SHA256, single-use, valid 1 year. `/auth/recover` (linked from
   sign-in) asks only for the code; `POST /api/auth/recover` finds the
@@ -37,6 +39,18 @@ Status: published to production 2026-12-18 ~07:09 -03 (`dpl_3Rq3gtnJHiVuT2LLgthc
 - **Session protection:** same http-only signed cookie as wallet sessions
   (`spiral-session`, HS256, 30d, 7d rotation, per-token + revoke-all).
   Identity sessions carry `identityId`, `methods`, `isHumanVerified`.
+- **Recent sign-in for account changes:** adding or removing a sign-in
+  method, and generating recovery codes, needs a sign-in from the last
+  15 minutes (`lib/recent-sign-in.ts`); otherwise the API answers 403
+  `RECENT_AUTH_REQUIRED` and the page offers `/auth/confirm`. That page
+  confirms with a method already linked to the account, without signing
+  out, and returns to where the user was. `SessionData.createdAt` is the
+  last real sign-in: linking a method and the 7-day rotation keep it
+  (Connect's `auth_time` uses it too); `issuedAt` is when the token was
+  minted. Someone with no method left to confirm with is let through.
+- **Unlinking ends other sessions:** removing any method signs the
+  identity out everywhere else and gives this browser a new session
+  without that method's data. The page says so before confirming.
 - **Seal restoration:** a linked wallet address is stored **encrypted**
   (AES-256-GCM) on the linked account, so a returning Google/
   passkey sign-in restores the wallet address and the Verified Human
