@@ -194,8 +194,10 @@ Verified credential** instead: an Ed25519-signed JWT stating only
 the human-check expiry (`humanCheckExpiresAt`), and a pairwise
 pseudonym (`sub`) for one audience. It reveals no wallet, no handle,
 no pass id, and no score. It expires with the human check (at most
-30 days from minting) and is revocable by `jti` the same way as the
-credential above.
+30 days from minting), rounded down to the start of that UTC day — or
+of the hour or minute on the last day — so the exact moment cannot be
+used to match one person across communities. It is revocable by `jti`
+the same way as the credential above.
 
 Verify it the same way (JWKS, `iss`, `aud`, `exp`, `EdDSA`), and
 additionally check `level === "basic"` and `basicVerified === true`
