@@ -598,7 +598,8 @@ export async function isBotInGuild(
  * The requester's Discord user id, from their Spiral ID session:
  * session wallet -> Spiral Pass -> linked Discord account (the
  * /discord/link 1:1 link). Identity sessions resolve through their
- * linked wallet. Null when signed out, unlinked, or outside a
+ * linked wallet, or through their own Discord link when they have
+ * no wallet (Google/passkey). Null when signed out, unlinked, or outside a
  * request scope — getSession() reads next/headers cookies and
  * throws there (sandbox invocations included) — so this never
  * throws. Session and identity modules are imported dynamically so
@@ -615,11 +616,13 @@ export async function getSessionDiscordUserId(): Promise<string | null> {
       const { getLinkedWalletAddress } = await import("./auth-identity");
       address = await getLinkedWalletAddress(session.identityId).catch(() => null);
     }
-    if (!address) return null;
-    const pass = await getPassForAddress(address).catch(() => null);
-    if (!pass) return null;
-    const link = await getLinkByPass(pass.id);
-    return link?.discordUserId ?? null;
+    if (address) {
+      const pass = await getPassForAddress(address).catch(() => null);
+      const link = pass ? await getLinkByPass(pass.id) : null;
+      if (link) return link.discordUserId;
+    }
+    if (!session.identityId) return null;
+    return (await getIdentityLinkByIdentity(session.identityId))?.discordUserId ?? null;
   } catch {
     return null;
   }

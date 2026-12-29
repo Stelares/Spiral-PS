@@ -168,7 +168,7 @@ export const esD = {
     addBot: "Añadir el bot",
     claimTitle: "Actívalo en tu servidor",
     claimText:
-      "Pega el ID de tu servidor de Discord y el correo con el que pagaste. Para copiar el ID del servidor: activa el Modo Desarrollador en Discord, haz clic derecho en el nombre del servidor, Copiar ID del servidor.",
+      "Pega el ID de tu servidor de Discord y el correo con el que pagaste. Si no elegiste un servidor antes de pagar, inicia sesión con la cuenta de Spiral ID vinculada a tu Discord: comprobamos que eres administrador del servidor. Para copiar el ID del servidor: activa el Modo Desarrollador en Discord, haz clic derecho en el nombre del servidor, Copiar ID del servidor.",
     claimGuildLabel: "ID del servidor de Discord",
     claimGuildPlaceholder: "1582737720625860640",
     claimEmailLabel: "Correo usado en el checkout",

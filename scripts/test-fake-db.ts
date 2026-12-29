@@ -34,6 +34,9 @@ export interface FakeStripeOrder {
   plan: string;
   customerEmail: string | null;
   subscriptionId: string | null;
+  paymentIntentId?: string | null;
+  /** Omitted = recorded before payment status was stored. */
+  paymentStatus?: string | null;
   guildId: string | null;
   claimedAt: Date | null;
   createdAt: Date;
@@ -113,7 +116,11 @@ function clash(): Error {
 export class FakePool {
   stripeEvents = new Map<string, { eventType: string; receivedAt: Date }>();
   stripeOrders = new Map<string, FakeStripeOrder>();
-  guildPlans = new Map<string, { plan: string; endsAt: string | null }>();
+  stripeObjectStates = new Map<string, { state: string; eventAt: Date }>();
+  guildPlans = new Map<
+    string,
+    { plan: string; endsAt: string | null; source?: string | null; updatedAt?: Date }
+  >();
   rateLimits = new Map<string, { count: number; windowStart: number; expiresAt: number }>();
   discordGuilds = new Map<string, { roleId: string; minScore: number; allowSocial: boolean; basicRoleId: string | null }>();
   discordLinks = new Map<string, { passId: string; createdAt: Date }>();
@@ -267,14 +274,32 @@ export class FakePool {
     return this.run<T>(s, params ?? []);
   }
 
-  /** Same interpreter, for the pooled client reserveFreeGrantSlot uses. */
+  private lockQueues = new Map<string, Promise<void>>();
+
+  /** Same interpreter, for code that takes a client. Advisory locks
+   *  are real here: they queue by key and end with the transaction. */
   async connect(): Promise<{
     query<T>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
     release(): void;
   }> {
+    const held: (() => void)[] = [];
+    const unlock = () => {
+      for (const done of held.splice(0)) done();
+    };
     return {
-      query: <T>(sql: string, params?: unknown[]) => this.query<T>(sql, params),
-      release: () => undefined,
+      query: async <T>(sql: string, params?: unknown[]) => {
+        const s = norm(sql);
+        if (s.startsWith("SELECT pg_advisory_xact_lock")) {
+          const key = JSON.stringify(params ?? []);
+          const previous = this.lockQueues.get(key) ?? Promise.resolve();
+          this.lockQueues.set(key, new Promise<void>((resolve) => held.push(resolve)));
+          await previous;
+        }
+        const result = await this.query<T>(sql, params);
+        if (s === "COMMIT" || s === "ROLLBACK") unlock();
+        return result;
+      },
+      release: unlock,
     };
   }
 
@@ -333,31 +358,33 @@ export class FakePool {
 
     // --- Stripe orders ---------------------------------------------------
     if (s.startsWith("INSERT INTO v2_stripe_orders")) {
-      const [sessionId, plan, email, subscriptionId] = p as [
+      const [sessionId, plan, email, subscriptionId, paymentIntentId, paymentStatus] = p as [
         string,
         string,
         string | null,
         string | null,
+        string | null,
+        string,
       ];
       const prev = this.stripeOrders.get(sessionId);
       const row: FakeStripeOrder = prev ?? {
         plan,
         customerEmail: email,
         subscriptionId,
+        paymentIntentId,
         guildId: null,
         claimedAt: null,
         createdAt: new Date(),
       };
+      row.paymentStatus = paymentStatus;
       if (prev) {
         row.plan = plan;
         row.customerEmail = prev.customerEmail ?? email;
         row.subscriptionId = prev.subscriptionId ?? subscriptionId;
+        row.paymentIntentId = prev.paymentIntentId ?? paymentIntentId;
       }
       this.stripeOrders.set(sessionId, row);
-      return {
-        rows: [{ created_at: row.createdAt, guild_id: row.guildId } as T],
-        rowCount: 1,
-      };
+      return { rows: [], rowCount: 1 };
     }
     // Guarded atomic claim (tryClaimOrder) — check before the plain UPDATE.
     // New params are [guildCipher, guildHash, sessionId]; the stored
@@ -376,14 +403,6 @@ export class FakePool {
       row.claimedAt = new Date();
       return { rows: [], rowCount: 1 };
     }
-    if (s.startsWith("UPDATE v2_stripe_orders SET guild_id")) {
-      const [guildCipher, , sessionId] = p as [string, string, string];
-      const row = this.stripeOrders.get(sessionId);
-      if (!row) return empty;
-      row.guildId = decryptField(guildCipher);
-      row.claimedAt = new Date();
-      return { rows: [], rowCount: 1 };
-    }
     if (s.startsWith("SELECT guild_id_hash FROM v2_stripe_orders WHERE session_id")) {
       const row = this.stripeOrders.get(String(p[0]));
       return row
@@ -393,56 +412,57 @@ export class FakePool {
           }
         : empty;
     }
-    if (s.startsWith("SELECT guild_id FROM v2_stripe_orders WHERE session_id")) {
-      const row = this.stripeOrders.get(String(p[0]));
-      return row
-        ? { rows: [{ guild_id: row.guildId } as T], rowCount: 1 }
-        : empty;
-    }
-    if (
-      s.startsWith(
-        "SELECT plan, customer_email, guild_id, claimed_at, created_at FROM v2_stripe_orders",
-      )
-    ) {
-      const row = this.stripeOrders.get(String(p[0]));
-      if (!row) return empty;
-      return {
-        rows: [
-          {
-            plan: row.plan,
-            customer_email: row.customerEmail,
-            guild_id: row.guildId,
-            claimed_at: row.claimedAt,
-            created_at: row.createdAt,
-          } as T,
-        ],
-        rowCount: 1,
+    if (s.startsWith("SELECT session_id, plan, customer_email, subscription_id, payment_intent_id")) {
+      const key = String(p[0]);
+      const matches = ([sessionId, o]: [string, FakeStripeOrder]) => {
+        if (s.endsWith("WHERE session_id = $1")) return sessionId === key;
+        if (s.includes("OR subscription_id = $1 OR payment_intent_id = $1")) {
+          return sessionId === key || o.subscriptionId === key || o.paymentIntentId === key;
+        }
+        return o.guildId !== null && discordDbHash("guild", o.guildId) === key && (o.paymentStatus ?? null) !== null;
       };
+      const rows = [...this.stripeOrders.entries()].filter(matches).map(([sessionId, o]) => ({
+        session_id: sessionId,
+        plan: o.plan,
+        customer_email: o.customerEmail,
+        subscription_id: o.subscriptionId,
+        payment_intent_id: o.paymentIntentId ?? null,
+        payment_status: o.paymentStatus ?? null,
+        guild_id: o.guildId ? encryptField(o.guildId) : null,
+        claimed_at: o.claimedAt,
+        created_at: o.createdAt,
+      }));
+      return { rows: rows as T[], rowCount: rows.length };
     }
-    if (s.startsWith("SELECT guild_id FROM v2_stripe_orders WHERE subscription_id")) {
-      const [subscriptionId] = p as [string];
-      const claimed = [...this.stripeOrders.values()]
-        .filter((o) => o.subscriptionId === subscriptionId && o.guildId !== null)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      return claimed[0]
-        ? { rows: [{ guild_id: claimed[0].guildId } as T], rowCount: 1 }
-        : empty;
+    if (s.startsWith("INSERT INTO v2_stripe_object_states")) {
+      const [id, state, , eventAt] = p as [string, string, string, Date];
+      const prev = this.stripeObjectStates.get(id);
+      if (prev && (prev.state === "ended" || (state !== "ended" && prev.eventAt > eventAt))) return empty;
+      this.stripeObjectStates.set(id, { state, eventAt });
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT state FROM v2_stripe_object_states")) {
+      const rows = (p[0] as string[]).flatMap((id) => {
+        const row = this.stripeObjectStates.get(id);
+        return row ? [{ state: row.state }] : [];
+      });
+      return { rows: rows as T[], rowCount: rows.length };
     }
 
     // --- Guild plans (lib/plans.ts) --------------------------------------
     // Adopt-then-insert: the adopt UPDATE (legacy plaintext row) comes
-    // first; params are [guildCipher, guildHash, plan, endsAt, plainGuildId].
+    // first; params are [guildCipher, guildHash, plan, endsAt, plainGuildId, source].
     if (s.startsWith("UPDATE v2_guild_plans SET guild_id")) {
-      const [, , plan, endsAt, plainGuildId] = p as [string, string, string, string | null, string];
+      const [, , plan, endsAt, plainGuildId, source] = p as [string, string, string, string | null, string, string];
       const row = this.guildPlans.get(plainGuildId);
       if (!row) return { rows: [], rowCount: 0 };
-      this.guildPlans.set(plainGuildId, { plan, endsAt });
+      this.guildPlans.set(plainGuildId, { plan, endsAt, source, updatedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("INSERT INTO v2_guild_plans")) {
-      const [guildCipher, , plan, endsAt] = p as [string, string, string, string | null];
+      const [guildCipher, , plan, endsAt, source] = p as [string, string, string, string | null, string];
       const guildId = decryptField(guildCipher);
-      this.guildPlans.set(guildId, { plan, endsAt });
+      this.guildPlans.set(guildId, { plan, endsAt, source, updatedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("SELECT guild_id, plan, ends_at, updated_at FROM v2_guild_plans")) {
@@ -453,6 +473,22 @@ export class FakePool {
         updated_at: null,
       }));
       return { rows: rows as T[], rowCount: rows.length };
+    }
+    if (s.startsWith("SELECT plan, ends_at, order_session_id, updated_at FROM v2_guild_plans")) {
+      const key = keyByHash(this.guildPlans.keys(), "guild", String(p[0]), String(p[1]));
+      const row = key ? this.guildPlans.get(key) : undefined;
+      if (!row) return empty;
+      return {
+        rows: [
+          {
+            plan: row.plan,
+            ends_at: row.endsAt ? new Date(row.endsAt) : null,
+            order_session_id: row.source ?? null,
+            updated_at: row.updatedAt ?? new Date(),
+          } as T,
+        ],
+        rowCount: 1,
+      };
     }
     if (s.startsWith("SELECT plan, ends_at FROM v2_guild_plans")) {
       const key = keyByHash(this.guildPlans.keys(), "guild", String(p[0]), String(p[1]));

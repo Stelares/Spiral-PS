@@ -168,7 +168,7 @@ export const enD = {
     addBot: "Add the Bot",
     claimTitle: "Activate it on your server",
     claimText:
-      "Paste your Discord server ID and the email you paid with. To copy the server ID: turn on Developer Mode in Discord, right-click your server name, Copy Server ID.",
+      "Paste your Discord server ID and the email you paid with. If you didn't pick a server before paying, sign in with the Spiral ID account linked to your Discord — we check you're an admin of the server. To copy the server ID: turn on Developer Mode in Discord, right-click your server name, Copy Server ID.",
     claimGuildLabel: "Discord server ID",
     claimGuildPlaceholder: "1582737720625860640",
     claimEmailLabel: "Email used at checkout",

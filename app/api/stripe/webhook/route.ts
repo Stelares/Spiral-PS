@@ -1,14 +1,21 @@
+import type { Pool } from "pg";
 import { ensureSchema, getDb } from "@/lib/db";
-import { decryptField, discordDbHash, discordIdHash, encryptField } from "@/lib/crypto";
+import { discordIdHash, encryptField } from "@/lib/crypto";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
-import { setGuildPlan, type PlanId } from "@/lib/plans";
 import {
-  CAMPAIGN_DURATION_DAYS,
+  setStripeObjectState,
+  settleStripeObject,
+  withBillingLock,
+  type StripeObjectState,
+} from "@/lib/billing";
+import type { PlanId } from "@/lib/plans";
+import {
   guildIdFromSignedReference,
   planFromSessionMetadata,
   recordStripeEvent,
   releaseStripeEvent,
+  tryClaimOrder,
   verifyStripeSignature,
 } from "@/lib/stripe";
 import { maskSensitiveInText } from "@/lib/mask";
@@ -33,138 +40,183 @@ const MAX_BODY_BYTES = 64 * 1024;
  * after a server-side admin check), the guild is re-validated here
  * (the bot must still be a member of it) and the plan is assigned
  * immediately; otherwise the buyer claims it on /pricing/success
- * with the server ID + checkout email. A raw guild id in
+ * as an admin of the server. A raw guild id in
  * client_reference_id or in static link metadata is NEVER trusted
  * for auto-assign — anyone can append it to a public Payment Link
  * URL, so it proves nothing about who chose it.
- * customer.subscription.deleted -> the claimed guild drops back to Free.
+ *
+ * What ends, pauses or restores a plan (rules in lib/billing.ts):
+ * - customer.subscription.deleted: ends it.
+ * - customer.subscription.updated: unpaid / canceled /
+ *   incomplete_expired / paused pause it, active / trialing restore
+ *   it. past_due keeps it, because Stripe is still retrying the
+ *   renewal; invoice.payment_failed is ignored for the same reason.
+ * - charge.refunded (full refunds only), charge.dispute.created and
+ *   charge.dispute.closed: end, pause or restore a one-time order.
+ *   These events name a payment, not a subscription, so for monthly
+ *   plans the subscription's own status is what counts.
+ * - checkout.session.async_payment_succeeded / _failed: settle a
+ *   checkout that completed before the money arrived.
  * Every other event is acknowledged and ignored.
  */
-interface StripeSession {
+type StripeRef = string | { id?: string } | null | undefined;
+
+interface StripeObject {
   id?: string;
+  status?: string;
   metadata?: Record<string, string | undefined>;
   client_reference_id?: string | null;
   customer_details?: { email?: string | null };
   customer_email?: string | null;
-  subscription?: string | null;
+  subscription?: StripeRef;
+  payment_intent?: StripeRef;
+  payment_status?: string;
+  refunded?: boolean;
 }
 
 interface StripeEvent {
   id?: string;
   type?: string;
-  data?: { object?: StripeSession & { subscription?: string | null; id?: string } };
+  /** Unix seconds. */
+  created?: number;
+  data?: { object?: StripeObject };
 }
 
-function campaignEndsAt(from: Date): Date {
-  return new Date(from.getTime() + CAMPAIGN_DURATION_DAYS * 24 * 60 * 60 * 1000);
+function refId(ref: StripeRef): string | null {
+  return (typeof ref === "string" ? ref : ref?.id) || null;
 }
 
+/** Stores the order, first value wins on redelivery. The buyer email is
+ *  field-encrypted; the claim route decrypts it before comparing. */
 async function recordOrder(
+  db: Pool,
   sessionId: string,
   plan: PlanId,
-  email: string | null,
-  subscriptionId: string | null,
-): Promise<{ createdAt: Date; guildId: string | null }> {
-  const db = getDb();
-  if (!db) throw new Error("Database not configured");
+  session: StripeObject,
+): Promise<void> {
   await ensureSchema(db);
-  // P2-5: the buyer email is stored field-encrypted (AES-256-GCM via
-  // encryptField, same helper as the sign-in nonces), never in
-  // plaintext. The claim route decrypts before comparing. Rows
-  // written before this change stay in plaintext and keep working:
-  // decryptField passes non-"enc:v1:" values through unchanged, and
-  // the COALESCE below keeps the first stored value on redelivery,
-  // so a legacy row is never overwritten — just never re-encrypted.
-  // No migration: the column stays TEXT, the lookup is by session_id
-  // (PK), and the email index is untouched (it now indexes ciphertext
-  // for new rows, which no query uses — see lib/db.ts).
-  const storedEmail = email ? encryptField(email) : null;
-  const { rows } = await db.query<{ created_at: Date; guild_id: string | null }>(
-    `INSERT INTO v2_stripe_orders (session_id, plan, customer_email, subscription_id)
-     VALUES ($1, $2, $3, $4)
+  const email = session.customer_details?.email ?? session.customer_email ?? null;
+  await db.query(
+    `INSERT INTO v2_stripe_orders (session_id, plan, customer_email, subscription_id, payment_intent_id, payment_status)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (session_id) DO UPDATE
        SET plan = EXCLUDED.plan,
            customer_email = COALESCE(v2_stripe_orders.customer_email, EXCLUDED.customer_email),
-           subscription_id = COALESCE(v2_stripe_orders.subscription_id, EXCLUDED.subscription_id)
-     RETURNING created_at, guild_id`,
-    [sessionId, plan, storedEmail, subscriptionId],
+           subscription_id = COALESCE(v2_stripe_orders.subscription_id, EXCLUDED.subscription_id),
+           payment_intent_id = COALESCE(v2_stripe_orders.payment_intent_id, EXCLUDED.payment_intent_id),
+           payment_status = EXCLUDED.payment_status`,
+    [
+      sessionId,
+      plan,
+      email ? encryptField(email) : null,
+      refId(session.subscription),
+      refId(session.payment_intent),
+      session.payment_status ?? "paid",
+    ],
   );
-  const row = rows[0];
-  return {
-    createdAt: row?.created_at ? new Date(row.created_at) : new Date(),
-    // guild_id is ciphertext at rest (audit 2026-12-26 §2.6 item 6);
-    // decryptField passes legacy plaintext rows through.
-    guildId: row?.guild_id ? decryptField(row.guild_id) : null,
-  };
 }
 
-async function handleCheckoutCompleted(session: StripeSession): Promise<void> {
+/** The server this checkout was made for, when it carries a valid
+ *  signed token and the bot is still in that server. Otherwise the
+ *  order stays unbound and the buyer activates it by claiming it. */
+async function checkoutGuildId(sessionId: string, session: StripeObject): Promise<string | null> {
+  const guildId = guildIdFromSignedReference(session);
+  if (!guildId) return null;
+  const { isBotInGuild } = await import("@/lib/discord");
+  if (await isBotInGuild(guildId).catch(() => false)) return guildId;
+  console.error(
+    "[stripe] signed guild binding ignored — bot not in guild",
+    sessionId.slice(0, 12),
+    discordIdHash("guild", guildId),
+  );
+  return null;
+}
+
+async function handleCheckout(
+  session: StripeObject,
+  payment: { state: StripeObjectState; reason: string },
+  eventAt: Date,
+): Promise<void> {
   const sessionId = session.id;
   if (!sessionId) return;
-  // P4 (2026-12-18): the live Payment Links carry metadata
-  // `plan`, not `spiral_plan` — the old code read only spiral_plan,
-  // so every real checkout was logged as "without a known paid
-  // plan" and no order was ever recorded. Both keys are accepted
-  // now (see planFromSessionMetadata in lib/stripe.ts). There is
-  // still no price-id fallback: without a Stripe secret key the app
-  // cannot fetch line items, and guessing a plan from an unknown
-  // payment would be worse than logging.
   const plan = planFromSessionMetadata(session.metadata);
   if (!plan || plan === "free") {
+    // No price-id fallback: without a Stripe secret key the app cannot
+    // fetch line items, and guessing a plan would be worse than logging.
     console.error("[stripe] checkout completed without a known paid plan", sessionId.slice(0, 12));
     return;
   }
-  const email = session.customer_details?.email ?? session.customer_email ?? null;
-  const subscriptionId =
-    typeof session.subscription === "string" ? session.subscription : null;
-  const order = await recordOrder(sessionId, plan, email, subscriptionId);
-  // Guild binding, guild_id decision (2026-12-18): the binding
-  // arrives ONLY as a signed token in client_reference_id, minted
-  // by /api/stripe/guild-check after a server-side admin check.
-  // A raw guild id there (or in static link metadata) is ignored:
-  // anyone can append ?client_reference_id=<id> to a public Payment
-  // Link URL, so it proves nothing about who chose the guild. The
-  // token is verified by guildIdFromSignedReference (HMAC + expiry);
-  // then the guild itself is re-validated — the bot must still be a
-  // member of it — before anything is auto-assigned. When any of
-  // that fails the order stays unbound and the buyer activates it
-  // through the claim flow on /pricing/success; a paid order is
-  // never lost because a guild check failed.
-  const guildId = guildIdFromSignedReference(session);
-  if (guildId) {
-    const { isBotInGuild } = await import("@/lib/discord");
-    const botThere = await isBotInGuild(guildId).catch(() => false);
-    if (!botThere) {
-      console.error(
-        "[stripe] signed guild binding ignored — bot not in guild",
-        sessionId.slice(0, 12),
-        discordIdHash("guild", guildId),
-      );
-      return;
-    }
-    const endsAt = plan === "campaign" ? campaignEndsAt(order.createdAt) : null;
-    await setGuildPlan(guildId, plan, endsAt);
-    const db = getDb();
-    if (db) {
-      await db.query(
-        "UPDATE v2_stripe_orders SET guild_id = $1, guild_id_hash = $2, claimed_at = now() WHERE session_id = $3",
-        [encryptField(guildId), discordDbHash("guild", guildId), sessionId],
-      );
-    }
+  const db = getDb();
+  if (!db) throw new Error("Database not configured");
+  await recordOrder(db, sessionId, plan, session);
+  const guildId = await checkoutGuildId(sessionId, session);
+  await withBillingLock(db, async (client) => {
+    await setStripeObjectState(client, sessionId, payment.state, payment.reason, eventAt);
+    if (guildId) await tryClaimOrder(client, sessionId, guildId);
+    await settleStripeObject(client, sessionId);
+  });
+}
+
+async function handleObjectState(
+  objectId: string | null,
+  state: StripeObjectState,
+  reason: string,
+  eventAt: Date,
+): Promise<void> {
+  if (!objectId) return;
+  const db = getDb();
+  if (!db) throw new Error("Database not configured");
+  await ensureSchema(db);
+  const matched = await withBillingLock(db, async (client) => {
+    await setStripeObjectState(client, objectId, state, reason, eventAt);
+    return settleStripeObject(client, objectId);
+  });
+  if (matched === 0 && state !== "active") {
+    console.error(`[stripe] ${reason}: no order for this payment — review it in the Stripe dashboard`, objectId.slice(0, 12));
   }
 }
 
-async function handleSubscriptionDeleted(subscriptionId: string): Promise<void> {
-  const db = getDb();
-  if (!db) return;
-  await ensureSchema(db);
-  const { rows } = await db.query<{ guild_id: string | null }>(
-    "SELECT guild_id FROM v2_stripe_orders WHERE subscription_id = $1 AND guild_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
-    [subscriptionId],
-  );
-  const guildId = rows[0]?.guild_id ? decryptField(rows[0].guild_id) : undefined;
-  if (guildId) {
-    await setGuildPlan(guildId, "free", null);
+const SUBSCRIPTION_ON_HOLD = new Set(["unpaid", "canceled", "incomplete_expired", "paused"]);
+const SUBSCRIPTION_ACTIVE = new Set(["active", "trialing"]);
+
+async function handleEvent(event: StripeEvent): Promise<void> {
+  const object = event.data?.object;
+  if (!object) return;
+  const eventAt = typeof event.created === "number" ? new Date(event.created * 1000) : new Date();
+  switch (event.type) {
+    case "checkout.session.completed":
+      return handleCheckout(
+        object,
+        object.payment_status === "unpaid"
+          ? { state: "hold", reason: "payment-pending" }
+          : { state: "active", reason: "paid" },
+        eventAt,
+      );
+    case "checkout.session.async_payment_succeeded":
+      return handleCheckout(object, { state: "active", reason: "paid" }, eventAt);
+    case "checkout.session.async_payment_failed":
+      return handleCheckout(object, { state: "ended", reason: "payment-failed" }, eventAt);
+    case "customer.subscription.deleted":
+      return handleObjectState(object.id ?? null, "ended", "subscription-ended", eventAt);
+    case "customer.subscription.updated":
+      if (SUBSCRIPTION_ON_HOLD.has(object.status ?? "")) {
+        return handleObjectState(object.id ?? null, "hold", `subscription-${object.status}`, eventAt);
+      }
+      if (SUBSCRIPTION_ACTIVE.has(object.status ?? "")) {
+        return handleObjectState(object.id ?? null, "active", "subscription-active", eventAt);
+      }
+      return;
+    case "charge.refunded":
+      if (!object.refunded) return;
+      return handleObjectState(refId(object.payment_intent), "ended", "refunded", eventAt);
+    case "charge.dispute.created":
+      // warning_* is a bank inquiry; no money has been taken back.
+      if (object.status?.startsWith("warning_")) return;
+      return handleObjectState(refId(object.payment_intent), "hold", "disputed", eventAt);
+    case "charge.dispute.closed":
+      return object.status === "lost"
+        ? handleObjectState(refId(object.payment_intent), "ended", "dispute-lost", eventAt)
+        : handleObjectState(refId(object.payment_intent), "active", "dispute-closed", eventAt);
   }
 }
 
@@ -221,14 +273,7 @@ export async function POST(request: Request) {
     deduped = true;
   }
   try {
-    if (event.type === "checkout.session.completed" && event.data?.object) {
-      await handleCheckoutCompleted(event.data.object);
-    } else if (
-      event.type === "customer.subscription.deleted" &&
-      event.data?.object?.id
-    ) {
-      await handleSubscriptionDeleted(event.data.object.id);
-    }
+    await handleEvent(event);
   } catch (error) {
     console.error(
       "[stripe] webhook handler failed",
