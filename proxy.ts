@@ -236,8 +236,11 @@ export function proxy(request: NextRequest) {
   // are called server-side, never from the page, so they need no
   // connect-src entry. Images are local assets, data: QR codes and
   // blob: object URLs only — no arbitrary remote images.
+  // Cloudflare Turnstile (the human check) runs inside an iframe of
+  // its own origin; without this entry default-src blocks it.
   const csp = [
     "default-src 'self'",
+    "frame-src 'self' https://challenges.cloudflare.com",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",

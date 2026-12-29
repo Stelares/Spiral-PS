@@ -321,6 +321,7 @@ export const ptBRA = {
     waiting: "Aguardando seu dispositivo…",
     create: "Criar uma passkey",
     register: "Registrar uma passkey",
+    registered: "Passkey registrada. Da próxima vez, entre com seu dispositivo em vez da carteira.",
     continueToVerify: "Continuar para a verificação",
     continueToDashboard: "Continuar para o painel",
     unavailableCreate:

@@ -321,6 +321,7 @@ export const esA = {
     waiting: "Esperando a tu dispositivo…",
     create: "Crear una passkey",
     register: "Registrar una passkey",
+    registered: "Passkey registrada. La próxima vez, entra con tu dispositivo en lugar de tu billetera.",
     continueToVerify: "Continuar a la verificación",
     continueToDashboard: "Continuar al panel",
     unavailableCreate:

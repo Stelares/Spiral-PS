@@ -321,6 +321,7 @@ export const enA = {
     waiting: "Waiting for your device…",
     create: "Create a passkey",
     register: "Register a passkey",
+    registered: "Passkey registered. Next time, sign in with your device instead of your wallet.",
     continueToVerify: "Continue to Verify",
     continueToDashboard: "Continue to Dashboard",
     unavailableCreate:

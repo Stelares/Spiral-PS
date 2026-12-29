@@ -34,11 +34,13 @@ export async function GET(request: Request) {
   if (!ipRate.allowed) return rateLimited(ipRate);
   const session = await getSession().catch(() => null);
   if (!session) return ok({ session: null });
-  await rotateSessionIfDue(request.headers.get("host")).catch(() => null);
+  const rotation = await rotateSessionIfDue(request.headers.get("host")).catch(() => null);
   const verification = await getVerificationStateForSession(session).catch(() => null);
   const sessionOut = {
     maskedWallet: maskAddress(session.address),
-    createdAt: session.createdAt,
+    // A rotated session starts over: reporting the old token's date
+    // told returning users their brand-new session was about to expire.
+    createdAt: rotation === "rotated" ? Date.now() : session.createdAt,
     ...(session.identityId ? { identityId: session.identityId } : {}),
     methods: session.methods ?? [],
     ...(verification ? { verification: sessionVerificationFields(verification) } : {}),

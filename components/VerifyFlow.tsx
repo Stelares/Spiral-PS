@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import type { Dictionary } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 import { APP_URL } from "@/lib/subdomains";
+import HumanCheck from "@/components/HumanCheck";
 import VerifySecondaryOptions from "@/components/VerifySecondaryOptions";
 import {
   connectAccount,
@@ -117,253 +118,6 @@ async function apiPost<T>(path: string, body: unknown, fail?: (status: number) =
 }
 
 type Stage = "connect" | "nonce" | "sign" | "verify";
-
-// --- Human check (Cloudflare Turnstile, review §2.3) -----------------------
-// A passed challenge proves a browser session passed Cloudflare's
-// checks at that moment — not humanity, not uniqueness. The honest
-// label is "Human check passed". The token is verified server-side
-// (POST /api/auth/human-check); the widget only collects it. When the
-// site key is not configured, the option shows as unavailable —
-// never a fake pass, never a client-side bypass.
-
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        container: HTMLElement,
-        options: {
-          sitekey: string;
-          action?: string;
-          callback?: (token: string) => void;
-          "expired-callback"?: () => void;
-          "error-callback"?: () => void;
-        },
-      ) => string;
-      reset: (widgetId?: string) => void;
-      remove: (widgetId?: string) => void;
-    };
-  }
-}
-
-const TURNSTILE_SCRIPT_SRC =
-  "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-
-function loadTurnstileScript(): Promise<void> {
-  if (typeof window === "undefined") return Promise.reject(new Error("No window."));
-  if (window.turnstile) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = TURNSTILE_SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Could not load the human-check script."));
-    document.head.appendChild(script);
-  });
-}
-
-type HumanCheckStatus = "loading" | "unavailable" | "ready" | "passed" | "failed";
-
-/** Identity session without a wallet: the human-check branch of the
- *  /verify flow. Renders the Turnstile widget only when the server
- *  says it is configured; otherwise says so plainly. */
-function HumanCheckSection({ dict }: { dict: Dictionary }) {
-  const [status, setStatus] = useState<HumanCheckStatus>("loading");
-  const [message, setMessage] = useState("");
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const widgetRef = useRef<HTMLDivElement>(null);
-  const widgetIdRef = useRef<string | null>(null);
-  const nonceRef = useRef<string | null>(null);
-  const mountedRef = useRef(true);
-  const submittingRef = useRef(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  // Declared before renderWidget: the widget callback posts the token
-  // the challenge produced. On failure it resets the widget and leaves
-  // a Try Again button (which fetches a fresh server nonce) — it never
-  // re-renders itself, so there is no circular reference.
-  const submitToken = useCallback(async (token: string) => {
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    setSubmitting(true);
-    setMessage("");
-    try {
-      const result = await apiPost<{
-        verification: { humanCheckPassed: boolean; expiresAt: string | null };
-      }>(
-        "/api/auth/human-check",
-        {
-          turnstileToken: token,
-          ...(nonceRef.current ? { nonce: nonceRef.current } : {}),
-        },
-        (status) => `${dict.verifyFlow.requestFailedPrefix}${status}${dict.verifyFlow.requestFailedSuffix}`,
-      );
-      if (!mountedRef.current) return;
-      if (result.verification.humanCheckPassed) {
-        setExpiresAt(result.verification.expiresAt);
-        setStatus("passed");
-        // The /verify step indicator listens for this — it flips
-        // to done without a reload.
-        window.dispatchEvent(new Event("spiralid:verified"));
-        if (widgetIdRef.current && window.turnstile) {
-          window.turnstile.remove(widgetIdRef.current);
-          widgetIdRef.current = null;
-        }
-      } else {
-        setStatus("failed");
-        setMessage(dict.verifyFlow.humanCheckFailed);
-      }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      const text = err instanceof Error ? err.message : "";
-      setStatus("failed");
-      setMessage(
-        text === "SERVER_SLOW"
-          ? dict.verifyFlow.serverSlow
-          : text || dict.verifyFlow.humanCheckUnavailable,
-      );
-      // A fresh attempt needs a fresh nonce; the Try Again button
-      // below fetches one and re-renders the widget.
-      if (widgetIdRef.current && window.turnstile) window.turnstile.reset(widgetIdRef.current);
-      nonceRef.current = null;
-    } finally {
-      submittingRef.current = false;
-      if (mountedRef.current) setSubmitting(false);
-    }
-  }, [dict.verifyFlow.humanCheckFailed, dict.verifyFlow.humanCheckUnavailable, dict.verifyFlow.requestFailedPrefix, dict.verifyFlow.requestFailedSuffix, dict.verifyFlow.serverSlow]);
-
-  const renderWidget = useCallback(async () => {
-    try {
-      const res = await fetch("/api/auth/human-check", { cache: "no-store" });
-      const json = await res.json().catch(() => null);
-      if (!mountedRef.current) return;
-      if (!json?.success || !json.data?.configured || !json.data?.siteKey) {
-        setStatus("unavailable");
-        return;
-      }
-      nonceRef.current = typeof json.data.nonce === "string" ? json.data.nonce : null;
-      await loadTurnstileScript();
-      if (!mountedRef.current || !window.turnstile || !widgetRef.current) return;
-      if (widgetIdRef.current) window.turnstile.remove(widgetIdRef.current);
-      widgetIdRef.current = window.turnstile.render(widgetRef.current, {
-        sitekey: json.data.siteKey,
-        action: "human-check",
-        callback: (token: string) => void submitToken(token),
-        "expired-callback": () => {
-          // The token expired before it was used: reset the widget;
-          // the Try Again button fetches a fresh nonce.
-          if (widgetIdRef.current && window.turnstile) window.turnstile.reset(widgetIdRef.current);
-          nonceRef.current = null;
-          if (mountedRef.current) {
-            setStatus("failed");
-            setMessage(dict.verifyFlow.challengeExpired);
-          }
-        },
-        "error-callback": () => {
-          if (mountedRef.current) {
-            setStatus("failed");
-            setMessage(dict.verifyFlow.humanCheckLoadFailed);
-          }
-        },
-      });
-      setStatus("ready");
-    } catch {
-      if (mountedRef.current) {
-        setStatus("failed");
-        setMessage(dict.verifyFlow.humanCheckCouldNotLoad);
-      }
-    }
-  }, [submitToken, dict.verifyFlow.challengeExpired, dict.verifyFlow.humanCheckCouldNotLoad, dict.verifyFlow.humanCheckLoadFailed]);
-
-  useEffect(() => {
-    // Initial human-check load on mount; setState happens after the
-    // awaited config fetch / script load inside renderWidget.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void renderWidget();
-    return () => {
-      if (widgetIdRef.current && window.turnstile) {
-        try {
-          window.turnstile.remove(widgetIdRef.current);
-        } catch {
-          // Widget already gone (e.g. after a pass) — nothing to do.
-        }
-        widgetIdRef.current = null;
-      }
-    };
-  }, [renderWidget]);
-
-  if (status === "passed") {
-    return (
-      <div className="card" style={{ marginTop: "1.4rem" }}>
-        <h3 style={{ fontSize: "1.15rem" }}>{dict.verifyFlow.basicTitle}</h3>
-        <p>
-          {dict.verifyFlow.passedTextA}
-          {expiresAt
-            ? `${dict.verifyFlow.passedValidUntil}${new Date(expiresAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}.`
-            : "."}
-          {dict.verifyFlow.passedTextB}
-        </p>
-        <div className="btn-row" style={{ justifyContent: "center", marginBottom: 0 }}>
-          <a className="btn btn-primary" href={APP_URL}>
-            {dict.common.openDashboard}
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="card" style={{ marginTop: "1.4rem" }}>
-      <span className="eyebrow" style={{ marginBottom: "0.7rem" }}>{dict.verifyFlow.basicEyebrow}</span>
-      <h3 style={{ fontSize: "1.15rem" }}>{dict.verifyFlow.humanCheckTitle}</h3>
-      <p>
-        {dict.verifyFlow.humanCheckIntroA}
-        {dict.verifyFlow.humanCheckTextA}
-        <strong>{dict.verifyFlow.basicTitle}</strong>
-        {dict.verifyFlow.humanCheckTextB}
-      </p>
-      {status === "unavailable" ? (
-        <p className="small" role="status">
-          {dict.verifyFlow.humanCheckUnavailableNote}
-        </p>
-      ) : null}
-      {status === "loading" ? (
-        <p className="small" role="status">{dict.verifyFlow.loadingHumanCheck}</p>
-      ) : null}
-      <div
-        ref={widgetRef}
-        style={{ display: "flex", justifyContent: "center", minHeight: status === "ready" ? undefined : 0 }}
-      />
-      {submitting ? <p className="status" aria-live="polite">{dict.verifyFlow.checking}</p> : null}
-      {status === "failed" && message ? (
-        <p className="status status-error" role="alert">{message}</p>
-      ) : null}
-      {status === "failed" ? (
-        <div className="btn-row" style={{ justifyContent: "center", marginBottom: 0 }}>
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={submitting}
-            onClick={() => {
-              setStatus("loading");
-              void renderWidget();
-            }}
-          >
-            {dict.verifyFlow.tryAgain}
-          </button>
-        </div>
-      ) : null}
-      <p className="small">{dict.verifyFlow.turnstileNote}</p>
-    </div>
-  );
-}
 
 /** Stage-specific, honest errors: what failed, the wallet's own code/reason,
  *  and the concrete next step. Never one generic message for everything. */
@@ -689,7 +443,7 @@ export default function VerifyFlow({
       {error ? <p className="status status-error" role="alert">{error}</p> : null}
       <p className="small" style={{ marginTop: "1.2rem" }}>{dict.verifyFlow.footerNote}</p>
     </div>
-    {identityLinked ? <HumanCheckSection dict={dict} /> : null}
+    {identityLinked ? <HumanCheck dict={dict} /> : null}
     </>
   );
 }

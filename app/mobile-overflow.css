@@ -11,7 +11,7 @@
    ============================================================ */
 
 /* Grid/flex children may always shrink below their content. */
-.dash-main, .dash-panel, .dash-overview-main, .dash-preview-main, .dash-row-main, .dash-key-main { min-width: 0; }
+.dash-main, .dash-panel, .dash-preview-main, .dash-key-main { min-width: 0; }
 .dash-facts, .pass-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dash-facts > div, .pass-facts > div { min-width: 0; }
 .dash-facts dt, .dash-facts dd, .pass-facts dt, .pass-facts dd { min-width: 0; }
@@ -40,12 +40,11 @@
 .dash-new-key-value { max-width: 100%; }
 
 /* Spiral Pass panel: long links wrap inside the card. */
-.dash-preview-link, .dash-share-url { overflow-wrap: anywhere; min-width: 0; }
-.dash-share-row, .dash-preview { min-width: 0; }
+.dash-preview-link { overflow-wrap: anywhere; min-width: 0; }
+.dash-preview { min-width: 0; }
 
 @media (max-width: 960px) {
   /* The shell track must shrink, not size to min-content. */
-  .dash-overview { grid-template-columns: auto minmax(0, 1fr); }
   .docs-layout { grid-template-columns: minmax(0, 1fr); }
   .hero-grid, .trust-hero { grid-template-columns: minmax(0, 1fr); }
 }
@@ -61,11 +60,6 @@
   .dash-facts dd { text-align: right; font-size: 0.95rem; }
 
   /* Overview facts keep two columns, but tracks can shrink. */
-  .dash-facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-facts-row > div { min-width: 0; }
-  .dash-facts-row dd { overflow-wrap: anywhere; }
-  .dash-overview { grid-template-columns: minmax(0, 1fr); }
-  .dash-overview-actions { grid-template-columns: minmax(0, 1fr); }
 
   /* Public pass card facts: one column on mobile — two columns
    * broke "Public" mid-word ("Publi/c") and split the wallet and
