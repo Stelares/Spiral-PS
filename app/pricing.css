@@ -92,6 +92,23 @@
   justify-content: center;
   text-align: center;
   min-height: 44px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  /* Global .btn is nowrap. In the 5-column grid the card is ~164px
+     wide, so Portuguese/Spanish labels such as "Adicionar o bot do
+     Discord" spill past the pill. Wrap inside the button instead. */
+  white-space: normal;
+  line-height: 1.25;
+  padding: 0.65rem 0.8rem;
+  font-size: 0.92rem;
+}
+
+/* Keep the five desktop CTAs the same height when some labels wrap. */
+@media (min-width: 1081px) {
+  .pricing-card .pricing-cta {
+    min-height: 3.75rem;
+  }
 }
 
 /* Guild step on paid-plan cards: server pick before Stripe checkout.
