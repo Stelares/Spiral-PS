@@ -23,7 +23,6 @@ import { spawnSync } from "node:child_process";
 import { createIdentity, hashSubject, linkAccount } from "../lib/auth-identity";
 import { encryptField } from "../lib/crypto";
 import { getDb } from "../lib/db";
-import { scoreSocial } from "../lib/social";
 import { recordVerification } from "../lib/verification";
 
 const url = process.env.DATABASE_URL ?? "";

@@ -14,6 +14,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export {};
 
@@ -91,11 +93,14 @@ check(
   "P1-4: revocation is not required in test env without a DB (dev/demo mode)",
   isRevocationRequired() === false,
 );
+const sessionModule = pathToFileURL(
+  join(dirname(fileURLToPath(import.meta.url)), "../lib/session.ts"),
+).href;
 const prodCheck = spawnSync(
   "bun",
   [
     "-e",
-    `const { isRevocationRequired } = await import("/home/hatch/workspace/spiral-id-v2/lib/session.ts");
+    `const { isRevocationRequired } = await import(${JSON.stringify(sessionModule)});
      console.log(isRevocationRequired() ? "REQUIRED" : "NOT_REQUIRED");`,
   ],
   {

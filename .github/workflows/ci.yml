@@ -22,21 +22,6 @@ jobs:
       - name: ZK artifacts
         run: bun scripts/zk-check-artifacts.ts
       - name: Unit tests
-        run: |
-          bun scripts/test-p1p2-fixes.ts
-          bun scripts/test-plans.ts
-          bun scripts/test-trust-engine.ts
-          bun scripts/test-nullifier.ts
-          bun scripts/test-shield.ts
-          bun scripts/test-i18n-coverage.ts
-          bun scripts/test-stage34.ts
-          bun scripts/test-optional-signals.ts
-          bun scripts/test-sdk.ts
-          bun scripts/test-score-transparency.ts
-          bun scripts/test-demo-breakdown.ts
-          bun scripts/test-discord-basic-wiring.ts
-          bun scripts/test-anomaly.ts
-          bun scripts/test-webhooks.ts
-          bun scripts/test-verify-api.ts
-          bun scripts/test-sybil-cluster.ts
-          bun scripts/test-trust-v2-evidence.ts
+        run: bun run test
+      - name: Build
+        run: bun run build

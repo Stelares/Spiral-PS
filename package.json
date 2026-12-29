@@ -12,8 +12,9 @@
     "prebuild": "bun scripts/assemble-zk.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "bun scripts/run-ci-tests.ts"
   },
   "dependencies": {
     "circomlibjs": "^0.1.7",

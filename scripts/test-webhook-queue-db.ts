@@ -190,7 +190,7 @@ function capturingFetch(status: number, calls: CapturedCall[]) {
     return { status } as unknown as Response;
   };
 }
-const throwingFetch = async (_url: string, _init: RequestInit): Promise<Response> => {
+const throwingFetch = async (): Promise<Response> => {
   throw new TypeError("fetch failed");
 };
 

@@ -95,7 +95,6 @@ const SOLANA_SYSTEM_PROGRAM = "11111111111111111111111111111111";
 // treated as a Solana address.
 const DEV_EVM_WALLET = "0x79C1c88ad1B22d0745929865402feDf78b9dd12b";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = Date.UTC(2026, 11, 26, 12, 0, 0);
 const NOW_S = NOW_MS / 1000;
 const FAKE_KEY = "test-key-123";
@@ -316,7 +315,7 @@ const live = withSignals({
 });
 const pureV2 = trustEngineFromWallet(live);
 
-const stubReader = async (_address: string): Promise<SolanaShadowSignal> => signalHappy;
+const stubReader = async (): Promise<SolanaShadowSignal> => signalHappy;
 const inserted: unknown[][] = [];
 const fakeDb = {
   query: async (_sql: string, params: unknown[]) => {
@@ -387,7 +386,7 @@ check(
 );
 
 // Failing reader → "not observed", V1 untouched.
-const failingReader = async (_address: string): Promise<SolanaShadowSignal> => {
+const failingReader = async (): Promise<SolanaShadowSignal> => {
   throw new Error("simulated Alchemy outage");
 };
 const insertedFail: unknown[][] = [];
@@ -422,7 +421,7 @@ check(
 
 // Invalid Solana address → no fetch, unobserved.
 let readerCalled = false;
-const countingReader = async (_address: string): Promise<SolanaShadowSignal> => {
+const countingReader = async (): Promise<SolanaShadowSignal> => {
   readerCalled = true;
   return signalHappy;
 };
@@ -496,7 +495,7 @@ check(
 // humanityScore for Dev's wallet: the stub fetcher must never be
 // asked for "solana", and the score/seal must be the EVM-only one.
 const askedIds: string[] = [];
-const stubFetcher = async (networkId: string, _address: string): Promise<RawSignal> => {
+const stubFetcher = async (networkId: string): Promise<RawSignal> => {
   askedIds.push(networkId);
   if (networkId === "ethereum") return { txCount: 60, hasBalance: true };
   return { txCount: 0, hasBalance: false };

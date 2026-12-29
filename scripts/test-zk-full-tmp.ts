@@ -1,7 +1,7 @@
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { groth16 } from "snarkjs";
 import { join } from "node:path";
-import { audienceToField, computeCommitment, computeNullifier, randomZkSecret } from "../lib/zk";
+import { audienceToField, computeCommitment, randomZkSecret } from "../lib/zk";
 const BASE="https://www.spiralid.com";
 const account=privateKeyToAccount(generatePrivateKey());
 const address=account.address.toLowerCase();
