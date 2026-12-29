@@ -1,7 +1,7 @@
 /**
  * Read-only account facts for the signed-in user's own dashboard:
  * human-check freshness, recent verification evidence, recovery codes
- * left, Discord link and the live ZK commitment.
+ * left and Discord link.
  *
  * Only statuses, counts and dates leave this module. Never add
  * evidence payloads, revocation reasons, hashes, Discord ids or
@@ -19,7 +19,6 @@ import { getIdentityLinkByIdentity, getLinkByPass } from "./discord";
 import { getPassForAddress } from "./pass";
 import type { SessionData } from "./session";
 import { listVerifications, type VerificationRow } from "./verification";
-import { passHash } from "./zk";
 
 const HISTORY_LIMIT = 6;
 
@@ -106,17 +105,6 @@ async function readDiscord(
   };
 }
 
-async function readZkCommitment(passId: string): Promise<AccountStatus["zkCommitment"]> {
-  const db = getDb();
-  if (!db) throw new Error("no database");
-  await ensureSchema(db);
-  const { rows } = await db.query<{ expires_at: Date }>(
-    "SELECT expires_at FROM v2_zk_commitments WHERE pass_hash = $1 AND expires_at > now()",
-    [passHash(passId)],
-  );
-  return rows[0] ? { expiresAt: rows[0].expires_at.toISOString() } : null;
-}
-
 export async function getAccountStatus(
   session: Pick<SessionData, "address" | "identityId">,
 ): Promise<AccountStatus> {
@@ -138,17 +126,15 @@ export async function getAccountStatus(
       history: [],
       recovery: null,
       discord: null,
-      zkCommitment: null,
-      unavailable: ["verifications", "recovery", "discord", "zk"],
+      unavailable: ["verifications", "recovery", "discord"],
     };
   }
 
   const pass = session.address ? await getPassForAddress(session.address) : null;
-  const [rows, recovery, discord, zkCommitment] = await Promise.all([
+  const [rows, recovery, discord] = await Promise.all([
     identityId ? guard("verifications", listVerifications(identityId)) : null,
     identityId ? guard("recovery", readRecovery(identityId)) : null,
     guard("discord", readDiscord(pass?.id ?? null, identityId)),
-    pass ? guard("zk", readZkCommitment(pass.id)) : null,
   ]);
   return {
     hasIdentity: identityId !== null,
@@ -156,7 +142,6 @@ export async function getAccountStatus(
     history: rows ? verificationEvents(rows) : [],
     recovery,
     discord,
-    zkCommitment,
     unavailable,
   };
 }

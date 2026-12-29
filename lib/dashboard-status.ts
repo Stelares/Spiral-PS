@@ -24,7 +24,7 @@ export interface VerificationEvent {
   revokedAt: string | null;
 }
 
-export type AccountStatusPart = "verifications" | "recovery" | "discord" | "zk";
+export type AccountStatusPart = "verifications" | "recovery" | "discord";
 
 /** Response of GET /api/auth/account-status. */
 export interface AccountStatus {
@@ -34,7 +34,6 @@ export interface AccountStatus {
   history: VerificationEvent[];
   recovery: { remaining: number; generatedAt: string | null } | null;
   discord: { kind: "pass" | "identity"; linkedAt: string; activeRoles: number } | null;
-  zkCommitment: { expiresAt: string } | null;
   unavailable: AccountStatusPart[];
 }
 

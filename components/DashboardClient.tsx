@@ -937,7 +937,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             </Panel>
             <ApiKeysPanel tools={tools} account={account} />
             <CredentialForm tools={tools} kind="credential" />
-            <ZkPanel tools={tools} score={pass.score} verifiedHuman={verifiedHuman} account={account} />
+            <ZkPanel tools={tools} />
           </section>
 
           {/* 5 · Security & activity */}

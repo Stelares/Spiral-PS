@@ -59,7 +59,6 @@ const account = (over: Partial<AccountStatus> = {}): AccountStatus => ({
   history: [],
   recovery: { remaining: 10, generatedAt: inDays(-1) },
   discord: null,
-  zkCommitment: null,
   unavailable: [],
   ...over,
 });

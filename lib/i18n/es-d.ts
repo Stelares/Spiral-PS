@@ -705,29 +705,6 @@ export const esD = {
       "Credencial Basic Verified emitida. Solo prueba que tu cuenta pasó la verificación humana, nunca el sello Verified Human.",
     basicCredentialCopied: "Credencial Basic Verified copiada.",
     basicCredentialFailed: "No se pudo emitir la credencial Basic Verified.",
-    zkNeedsSeal:
-      "Las pruebas de conocimiento cero necesitan el sello Verified Human: 50+ puntos, una verificación humana reciente y una billetera activa por más de 90 días.",
-    zkCommitmentRegistered:
-      "Commitment ZK registrado por 30 días. Guarda tu secreto: perderlo significa que este commitment no se puede usar.",
-    zkCommitmentFailed: "No se pudo registrar el commitment ZK.",
-    zkAudienceInvalid:
-      "La audiencia debe tener entre 1 y 64 caracteres: letras, números, punto, guion o guion bajo.",
-    zkProofVerified:
-      "Prueba de conocimiento cero verificada: no se reveló billetera ni puntuación exacta.",
-    zkProofFailed: "No se pudo crear la prueba ZK.",
-    zkProofArtifactFailed:
-      "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
-    zkProofTimeout:
-      "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
-    zkScopedInvalid:
-      "La app y la acción deben tener entre 1 y 32 caracteres: letras, números, guion o guion bajo, sin puntos.",
-    zkAppLabel: "ID de la app",
-    zkAppPlaceholder: "App — p. ej., mi-app-discord",
-    zkActionLabel: "ID de la acción",
-    zkActionPlaceholder: "Acción — p. ej., votar",
-    zkScopedNote:
-      "Limita la prueba a una app + una acción: el mismo secreto prueba por separado por app y acción, así una prueba no se puede reutilizar en otro lugar. Deja ambos en blanco para probar para la audiencia de arriba.",
-    zkScopedAudienceLabel: "Audiencia con ámbito",
     loadErrorTitle: "No se pudo cargar tu panel",
     loadErrorText: "Comprueba tu conexión e inténtalo de nuevo.",
     tryAgain: "Intentar de nuevo",
@@ -1008,23 +985,11 @@ export const esD = {
       credentialCopied: "Credencial copiada.",
       zkTitle: "Prueba de conocimiento cero",
       zkText:
-        "Prueba Groth16 real: demuestra que tienes el sello Verified Human a una comunidad sin revelar tu billetera, handle ni puntuación exacta. El secreto se genera en tu navegador y nunca sale de él; solo el commitment se registra con nosotros durante 30 días. Verificar una prueba la usa una vez para esa comunidad. Configuración: ceremonia local de un solo operador; consulta Confianza para la advertencia honesta.",
-      zkNeedsSealNote:
-        "Necesita el sello Verified Human: 50+ puntos, una verificación humana reciente y una billetera activa por más de 90 días.",
-      zkSecretTitle: "Tu secreto ZK",
-      zkSecretNote:
-        " — guárdalo. Quien lo tenga puede probar con tu commitment hasta que caduque.",
-      copySecret: "Copiar secreto",
-      zkSecretCopied: "Secreto ZK copiado.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Crear commitment ZK",
-      rotateCommitment: "Rotar commitment ZK",
-      proveVerify: "Probar y verificar",
-      zkVerifiedNote:
-        "✓ Prueba verificada para esta audiencia — nullifier registrado, así que esta prueba no se puede reutilizar ahí.",
+        "Demuestra a una comunidad que tienes el sello Verified Human sin revelar tu billetera, handle ni puntuación exacta. Cada comunidad recibe su propia prueba, así que dos comunidades no pueden relacionarte a partir de las pruebas.",
+      zkUnavailable: "Aún no disponible",
+      zkUnavailableNote:
+        "Todavía no puedes crear esta prueba desde el panel. Para mostrar tu sello a una comunidad hoy, usa la credencial firmada de arriba.",
       checkTitle: "Verificar este pase",
-      zkActive:
-        "Tienes un commitment activo hasta el {date}. Para probar con él necesitas el secreto del dispositivo donde lo creaste.",
     },
     securityPanel: {
       passCreated: "Pase creado",
