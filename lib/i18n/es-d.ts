@@ -15,7 +15,7 @@ export const esD = {
     noCodeTextB: " en tu servidor y toca el botón que te envíe.",
     noCodeBtn: "Cómo funciona el bot",
     signedOutIntro:
-      "Dos formas de demostrar que eres humano: elige una. El enlace caduca en 15 minutos, así que no dejes esta pestaña mucho tiempo.",
+      "Tres formas de demostrar que eres humano: elige una. El enlace caduca en 15 minutos, así que no dejes esta pestaña mucho tiempo.",
     walletTitle: "Con cartera (más fuerte):",
     walletText: " conecta tu cartera y firma un mensaje gratuito: puntuación de 0 a 100, sello de Humano Verificado a los 50.",
     verifyWalletBtn: "Verificar con cartera",
@@ -61,6 +61,23 @@ export const esD = {
     linkConfirmText:
       "¿Vincular este Spiral Pass a tu cuenta de Discord? Un pase, una cuenta de Discord: eso es lo que hace caros a los bots.",
     linkClaimBtn: "Vincular y reclamar rol",
+    linking: "Vinculando…",
+    aboutLoading: "Comprobando de qué cuenta de Discord es este enlace…",
+    aboutAccount: "Este enlace conecta la cuenta de Discord ",
+    aboutServer: " en el servidor ",
+    aboutEnd: ". Continúa solo si esa cuenta es tuya y si tú ejecutaste /verify allí.",
+    aboutUnknown:
+      "No pudimos averiguar de qué cuenta de Discord es este enlace. Continúa solo si tú ejecutaste /verify. Si alguien te envió este enlace, cierra esta página.",
+    otherLinkA: "Tu Spiral ID ya está vinculada a ",
+    otherLinkUnknown: "otra cuenta de Discord",
+    otherLinkB:
+      ". Si esa cuenta no es tuya, o si quieres usar otra, desvincúlala aquí. También se quitan sus roles de Spiral ID.",
+    unlinkBtn: "Desvincular esa cuenta",
+    unlinking: "Desvinculando…",
+    unlinked: "Desvinculada. Se quitaron sus roles de Spiral ID.",
+    unlinkedRolesLeft:
+      "Desvinculada, pero Discord no permitió quitar el rol en al menos un servidor. Un administrador de allí puede quitarlo a mano.",
+    unlinkError: "Error al desvincular. Inténtalo de nuevo en un minuto.",
   },
   giveaway: {
     metaTitle: "Spiral ID para Sorteos",

@@ -496,6 +496,9 @@ ALTER TABLE v2_discord_link_codes ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_discord_link_codes_user_hash_idx ON v2_discord_link_codes (discord_user_id_hash);
 ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+-- Roles granted to this member here (encrypted JSON array). NULL on rows
+-- recorded before the column existed: the server's current roles apply.
+ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS role_ids TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS v2_discord_grants_hash_key ON v2_discord_grants (guild_id_hash, discord_user_id_hash);
 CREATE INDEX IF NOT EXISTS v2_discord_grants_user_hash_idx ON v2_discord_grants (discord_user_id_hash);
 ALTER TABLE v2_free_grant_reservations ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;

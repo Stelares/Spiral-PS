@@ -22,6 +22,7 @@ const tests = [
   "scripts/test-score-transparency.ts",
   "scripts/test-demo-breakdown.ts",
   "scripts/test-discord-basic-wiring.ts",
+  "scripts/test-discord-link.ts",
   "scripts/test-anomaly.ts",
   "scripts/test-webhooks.ts",
   "scripts/test-verify-api.ts",

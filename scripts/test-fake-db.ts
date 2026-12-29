@@ -122,7 +122,7 @@ export class FakePool {
     string,
     { discordUserId: string; guildId: string; expiresAt: Date; usedAt: Date | null }
   >();
-  discordGrants = new Map<string, { passId: string; grantedAt: Date }>();
+  discordGrants = new Map<string, { passId: string; grantedAt: Date; roleIds?: string }>();
   shieldDecisions: {
     guildId: string;
     applicantHash: string;
@@ -823,8 +823,19 @@ export class FakePool {
       const [guildCipher, , userCipher, , passId] = p as [string, string, string, string, string];
       const guildId = decryptField(guildCipher);
       const userId = decryptField(userCipher);
-      this.discordGrants.set(`${guildId}:${userId}`, { passId, grantedAt: new Date() });
+      const roleIds = this.discordGrants.get(`${guildId}:${userId}`)?.roleIds;
+      this.discordGrants.set(`${guildId}:${userId}`, { passId, grantedAt: new Date(), ...(roleIds ? { roleIds } : {}) });
       return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT role_ids FROM v2_discord_grants") || s.startsWith("UPDATE v2_discord_grants SET role_ids")) {
+      const [guildHash, userHash] = p as [string, string];
+      for (const [key, grant] of this.discordGrants) {
+        const [g, u] = key.split(":");
+        if (discordDbHash("guild", g) !== guildHash || discordDbHash("user", u) !== userHash) continue;
+        if (s.startsWith("UPDATE")) grant.roleIds = String(p[4]);
+        return { rows: [{ role_ids: grant.roleIds ?? null } as T], rowCount: 1 };
+      }
+      return empty;
     }
     if (s.startsWith("SELECT pass_id FROM v2_discord_grants")) {
       const [guildHash, userHash, guildId, userId] = p as [string, string, string, string];
@@ -866,7 +877,7 @@ export class FakePool {
       return { rows: [], rowCount: n };
     }
     if (s.startsWith("SELECT guild_id FROM v2_discord_grants")) {
-      // deleteLink reads the grant guilds, then decrypts via getGuildConfig.
+      // unlinkDiscordUser reads the grant guilds, then decrypts via getGuildConfig.
       const [userHash, plainUserId] = p as [string, string];
       const rows = [...this.discordGrants.keys()]
         .filter((key) => {
@@ -898,6 +909,28 @@ export class FakePool {
     }
 
     // --- Pass scores --------------------------------------------------------
+    if (s.startsWith("SELECT p.id, p.address, p.handle, p.short_code, p.is_public") && s.includes("WHERE p.address = $1")) {
+      const hit = [...this.passes].find(([, pass]) => pass.address.toLowerCase() === String(p[0]).toLowerCase());
+      if (!hit) return empty;
+      const [id, pass] = hit;
+      return {
+        rows: [
+          {
+            id,
+            address: pass.address,
+            handle: null,
+            short_code: null,
+            is_public: false,
+            created_at: pass.createdAt,
+            pass_updated_at: pass.updatedAt,
+            score_updated_at: pass.updatedAt,
+            score: pass.score,
+            is_verified: pass.isVerified,
+          } as T,
+        ],
+        rowCount: 1,
+      };
+    }
     if (s.includes("FROM v2_passes p JOIN v2_users u")) {
       const pass = this.passes.get(String(p[0]));
       if (!pass) return empty;

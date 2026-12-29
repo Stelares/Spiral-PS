@@ -15,7 +15,7 @@ export const ptBRD = {
     noCodeTextB: " no seu servidor e toque no botão que ele enviar.",
     noCodeBtn: "Como o bot funciona",
     signedOutIntro:
-      "Duas formas de provar que você é humano — escolha uma. O link expira em 15 minutos, então não saia desta aba por muito tempo.",
+      "Três formas de provar que você é humano — escolha uma. O link expira em 15 minutos, então não saia desta aba por muito tempo.",
     walletTitle: "Com carteira (mais forte):",
     walletText: " conecte sua carteira e assine uma mensagem gratuita — pontuação de 0 a 100, selo de Humano Verificado aos 50.",
     verifyWalletBtn: "Verificar com carteira",
@@ -61,6 +61,23 @@ export const ptBRD = {
     linkConfirmText:
       "Vincular este Spiral Pass à sua conta do Discord? Um passe, uma conta do Discord — é isso que deixa os bots caros.",
     linkClaimBtn: "Vincular e receber cargo",
+    linking: "Vinculando…",
+    aboutLoading: "Verificando de qual conta do Discord é este link…",
+    aboutAccount: "Este link conecta a conta do Discord ",
+    aboutServer: " no servidor ",
+    aboutEnd: ". Continue só se essa conta for sua e se foi você quem executou /verify lá.",
+    aboutUnknown:
+      "Não conseguimos descobrir de qual conta do Discord é este link. Continue só se foi você quem executou /verify. Se alguém enviou este link para você, feche esta página.",
+    otherLinkA: "Sua Spiral ID já está vinculada a ",
+    otherLinkUnknown: "outra conta do Discord",
+    otherLinkB:
+      ". Se essa conta não for sua, ou se você quiser usar outra, desvincule aqui. Os cargos da Spiral ID nela também são removidos.",
+    unlinkBtn: "Desvincular essa conta",
+    unlinking: "Desvinculando…",
+    unlinked: "Desvinculada. Os cargos da Spiral ID foram removidos.",
+    unlinkedRolesLeft:
+      "Desvinculada, mas o Discord não deixou remover o cargo em pelo menos um servidor. Um administrador de lá pode removê-lo manualmente.",
+    unlinkError: "Falha ao desvincular. Tente novamente em um minuto.",
   },
   giveaway: {
     metaTitle: "Spiral ID para Sorteios",
