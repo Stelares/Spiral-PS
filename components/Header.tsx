@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { APP_URL, DOCS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { usePathname, useRouter } from "next/navigation";
-import { DEFAULT_LOCALE, type Dictionary, type Locale } from "@/lib/i18n";
+import { DEFAULT_LOCALE, localizePath, type Dictionary, type Locale } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 
 // Nav labels come from the dictionary (props from the root layout).
@@ -63,7 +63,11 @@ export default function Header({
   locale?: Locale;
   dict?: Dictionary;
 }) {
-  const NAV = NAV_ITEMS(dict);
+  const L = (path: string) => localizePath(path, locale);
+  const NAV = NAV_ITEMS(dict).map((item) => ({
+    ...item,
+    href: item.href.startsWith("http") ? item.href : L(item.href),
+  }));
   const pathname = usePathname();
   // The dashboard URL carries a locale prefix on the app host
   // (app.spiralid.com/pt-BR/ rewrites to /dashboard, browser path
@@ -120,14 +124,14 @@ export default function Header({
     }).catch(() => null);
     setSession(null);
     setSigningOut(false);
-    router.push("/");
+    router.push(L("/"));
     router.refresh();
   }
 
   return (
     <header className={onDashboard || onAdmin ? "site-header site-header-dash" : "site-header"}>
       <div className="site-header-inner">
-        <Link className="brand" href="/" aria-label={dict.header.homeAria}>
+        <Link className="brand" href={L("/")} aria-label={dict.header.homeAria}>
           <Image src="/favicon.png" alt="" width={30} height={30} priority />
           <span>Spiral ID</span>
         </Link>
@@ -145,7 +149,7 @@ export default function Header({
           {/* Create Account is a plain nav link, but only while logged
               out — never next to Dashboard. (See NAV comment above.) */}
           {session === null ? (
-            <Link href="/sign-in?mode=create" className="nav-hide">
+            <Link href={L("/sign-in?mode=create")} className="nav-hide">
               {dict.common.createAccount}
             </Link>
           ) : null}
@@ -178,10 +182,10 @@ export default function Header({
             </>
           ) : (
             <>
-              <Link className="btn btn-ghost btn-sm header-signin" href="/sign-in">
+              <Link className="btn btn-ghost btn-sm header-signin" href={L("/sign-in")}>
                 {dict.common.signIn}
               </Link>
-              <Link className="btn btn-primary btn-sm header-cta" href="/verify">
+              <Link className="btn btn-primary btn-sm header-cta" href={L("/verify")}>
                 {dict.common.getVerified}
               </Link>
             </>
