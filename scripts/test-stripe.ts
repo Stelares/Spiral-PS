@@ -25,6 +25,8 @@ import {
 import { hasAdminPermissions } from "../lib/discord";
 import { decryptField, discordDbHash } from "../lib/crypto";
 
+process.env.SESSION_SECRET = "test_guild_checkout_secret_only";
+
 let passed = 0;
 let failed = 0;
 function check(name: string, condition: boolean) {
@@ -269,7 +271,6 @@ check(
 // ---------- Signed guild-checkout token (guild_id decision, 2026-12-18) ----------
 // The token is the ONLY guild binding the webhook trusts: a raw guild
 // id in a public Payment Link URL proves nothing about who chose it.
-process.env.SESSION_SECRET = "test_guild_checkout_secret_only";
 const GUILD_TOKEN_A = "1582737720625860640";
 const GUILD_TOKEN_B = "222222222222222222";
 const tokenA = signGuildCheckoutToken(GUILD_TOKEN_A);

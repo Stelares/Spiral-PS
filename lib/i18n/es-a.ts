@@ -482,7 +482,7 @@ export const esA = {
       },
       {
         q: "¿Cómo empiezan los planes de pago?",
-        a: "Elige primero tu servidor de Discord — comprobamos que eres administrador — y paga de forma segura con Stripe en USD. Si pasaste por el paso del servidor, el plan se activa en ese servidor de inmediato. Si te saltaste ese paso, reclama el plan en la página de confirmación (/pricing/success) con la sesión de checkout y el correo usado en el pago.",
+        a: "Elige primero tu servidor de Discord — comprobamos que eres administrador — y paga de forma segura con Stripe en USD. Si pasaste por el paso del servidor, el plan se activa en ese servidor de inmediato. Si te saltaste ese paso, reclama el plan en la página de confirmación (/pricing/success) con el correo usado en el pago, con la sesión iniciada en una cuenta de Spiral ID vinculada a un administrador de ese servidor en Discord.",
       },
       {
         q: "¿Puedo pagar con Pix?",
@@ -504,9 +504,9 @@ export const esA = {
     text: "Introduce el ID del servidor de Discord: comprobamos que eres administrador antes del pago, para que el plan caiga en el servidor correcto. En Discord: activa el modo desarrollador, haz clic derecho en el servidor y copia el ID del servidor.",
     label: "ID del servidor de Discord",
     needsLink:
-      "No pudimos saber qué cuenta de Discord es la tuya: inicia sesión y vincula tu cuenta de Discord primero (ejecuta /verify en tu servidor), o continúa sin elegir un servidor y elígelo después de pagar.",
+      "No pudimos saber qué cuenta de Discord es la tuya: inicia sesión y vincula tu cuenta de Discord primero (ejecuta /verify en tu servidor), o continúa sin elegir un servidor y elígelo después de pagar. En ambos casos, activar el plan requiere una cuenta de Discord vinculada que sea administradora del servidor.",
     discordUnavailable:
-      "La comprobación de Discord no está disponible ahora mismo. Aún puedes pagar: elige el servidor después de pagar.",
+      "La comprobación de Discord no está disponible ahora mismo. Aún puedes pagar: elige el servidor después de pagar, con la sesión iniciada en una cuenta vinculada a un administrador suyo en Discord.",
     networkError: "Error de red: inténtalo de nuevo o continúa sin elegir un servidor.",
     couldNotCheck: "No se pudo comprobar ese servidor",
     checking: "Comprobando…",
