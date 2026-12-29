@@ -47,7 +47,9 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   on every route (the embeddable badge is an image, unaffected by framing
   rules).
 - **No passwords at all**: sign-in is a wallet signature over a one-time,
-  10-minute nonce with domain and statement in the message. Nothing to
+  10-minute nonce with domain and statement in the message. Each nonce
+  request stands on its own (`v2_sign_in_nonces`, limits per wallet and
+  network address, the latter kept only as a keyed hash). Nothing to
   hash, nothing to phish, seed phrases never requested, no transactions or
   token approvals — ever. Since 2026-12-18 there are also Google sign-in
   and passkeys/WebAuthn as login methods (see `AUTH-FUNCTIONAL.md`) —

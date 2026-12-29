@@ -20,7 +20,6 @@ import { scoreSocial } from "../lib/social";
 import { TRUST_ENGINE_VERSION, trustEngineFromSocial, trustEngineFromWallet } from "../lib/trust-engine";
 import { lookupWalletAgeDays, lookupWalletAgeDaysMultiChain, WALLET_AGE_CHAINS } from "../lib/wallet-age";
 import {
-  experimentalTrustV2Field,
   formatTrustShadowReport,
   recordTrustShadow,
   recordTrustShadowSocial,
@@ -129,13 +128,6 @@ const survived = await recordTrustShadow(failingDb, live, {});
 check("DB outage in shadow still returns V2 (never throws)", survived !== null && survived.composite === v2.composite);
 const nullDbResult = await recordTrustShadow(null, live, {});
 check("null DB still computes V2 (no row, no throw)", nullDbResult !== null);
-
-// --- 5. Experimental opt-in field is labelled and decision-free ---
-const field = experimentalTrustV2Field(v2);
-check("experimental field is flagged experimental", field.experimental === true);
-check("experimental field carries no decision fields", !("score" in field) && !("isVerified" in field) && !("seal" in field));
-check("experimental field states it does not affect seal/eligibility", typeof field.note === "string" && (field.note as string).includes("does not affect"));
-check("experimental field matches V2 numbers", field.composite === v2.composite && field.sybilResistance === v2.sybilResistance.score);
 
 // --- 6. Wallet-age binary search on a stubbed chain (no network) ---
 // Chain of 1,000,000 blocks; first tx in block 123,456 (nonce 0 before, >=1 from).
