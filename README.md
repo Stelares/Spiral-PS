@@ -56,9 +56,11 @@ embeddable SVG badge for the Spiral Pass.
   Verified), pass a human check, get your humanity score
 - `/sign-in` — sign in / create an account (wallet, Google, passkey;
   recovery codes); `/auth/sign-in` is the real route
-- `/dashboard` — panels app: Overview, Spiral Pass, Score (per-network
-  breakdown + recheck), Developers (API keys), Security — sidebar on
-  desktop, fixed bottom tab bar on mobile
+- `/dashboard` — panels app: Overview (seal requirements, what needs
+  attention, inline human check), Spiral Pass, Score (per-network
+  breakdown + recheck), Developers (API keys, credentials), Security
+  (sign-in methods, passkeys, recovery codes, Discord, verification
+  history) — sidebar on desktop, fixed bottom tab bar on mobile
 - `/pricing` — Free / Community US$9/mo / Growth US$19/mo / Campaign US$29 / Platform
   US$49/mo; humans free, Stripe checkout live
 - `/giveaway` — giveaway use-case page (live in production since

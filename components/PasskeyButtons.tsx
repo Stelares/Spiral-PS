@@ -258,7 +258,11 @@ export function PasskeySignupButton({ returnTo, dict = en }: { returnTo?: string
 }
 
 /** Register a passkey for the signed-in identity. Requires a session. */
-export function PasskeyRegisterButton({ dict = en }: { dict?: Dictionary } = {}) {
+export function PasskeyRegisterButton({
+  dict = en,
+  className = "btn btn-outline",
+  onRegistered,
+}: { dict?: Dictionary; className?: string; onRegistered?: () => void } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -316,6 +320,7 @@ export function PasskeyRegisterButton({ dict = en }: { dict?: Dictionary } = {})
         },
       });
       setDone(true);
+      onRegistered?.();
     } catch (err) {
       setError(friendlyError(err, dict));
     } finally {
@@ -325,13 +330,13 @@ export function PasskeyRegisterButton({ dict = en }: { dict?: Dictionary } = {})
 
   return (
     <div>
-      <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void register()}>
+      <button type="button" className={className} disabled={busy} onClick={() => void register()}>
         {busy ? <span className="spinner" aria-hidden="true" /> : null}
         {busy ? dict.passkey.waiting : dict.passkey.register}
       </button>
       {done ? (
         <p className="status" role="status" style={{ marginTop: "0.6rem" }}>
-          Passkey registered. Next time, sign in with your device instead of your wallet.
+          {dict.passkey.registered}
         </p>
       ) : null}
       {error ? (

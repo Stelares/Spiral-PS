@@ -416,7 +416,7 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
   for (const { label, dict, disclaimer } of locales) {
     // The level name is a proper noun, identical in every locale.
     assert(dict.common.basicVerified.includes("Basic Verified"), `${label}: common.basicVerified names the level`);
-    // /verify human-check flow (VerifyFlow.tsx renders these keys).
+    // /verify human-check flow (HumanCheck.tsx renders these keys).
     assert(dict.verifyFlow.basicTitle.includes("Basic Verified"), `${label}: verifyFlow.basicTitle names the level`);
     assert(disclaimer.test(dict.verifyFlow.humanCheckTextB), `${label}: verifyFlow.humanCheckTextB disclaims the seal`);
     assert(disclaimer.test(dict.verifyFlow.passedTextB), `${label}: verifyFlow.passedTextB disclaims the seal`);
@@ -440,9 +440,11 @@ await check("B6: every surface naming Basic Verified also says it is not the Ver
 
   // 2. Source seams: each surface actually renders those dictionary keys.
   const verifyFlow = readFileSync(join(root, "components/VerifyFlow.tsx"), "utf8");
-  assert(verifyFlow.includes("dict.verifyFlow.basicTitle"), "VerifyFlow renders verifyFlow.basicTitle");
-  assert(verifyFlow.includes("dict.verifyFlow.passedTextB"), "VerifyFlow renders verifyFlow.passedTextB");
-  assert(verifyFlow.includes("dict.verifyFlow.humanCheckTextB"), "VerifyFlow renders verifyFlow.humanCheckTextB");
+  assert(verifyFlow.includes("<HumanCheck dict={dict} />"), "VerifyFlow renders HumanCheck");
+  const humanCheck = readFileSync(join(root, "components/HumanCheck.tsx"), "utf8");
+  assert(humanCheck.includes("dict.verifyFlow.basicTitle"), "HumanCheck renders verifyFlow.basicTitle");
+  assert(humanCheck.includes("dict.verifyFlow.passedTextB"), "HumanCheck renders verifyFlow.passedTextB");
+  assert(humanCheck.includes("dict.verifyFlow.humanCheckTextB"), "HumanCheck renders verifyFlow.humanCheckTextB");
   const withoutWallet = readFileSync(join(root, "components/VerifyWithoutWallet.tsx"), "utf8");
   assert(withoutWallet.includes("dict.common.basicVerified"), "VerifyWithoutWallet renders common.basicVerified");
   assert(withoutWallet.includes("d.textB"), "VerifyWithoutWallet renders verifyWithoutWallet.textB");
