@@ -986,9 +986,28 @@ export const esD = {
       zkTitle: "Prueba de conocimiento cero",
       zkText:
         "Demuestra a una comunidad que tienes el sello Verified Human sin revelar tu billetera, handle ni puntuación exacta. Cada comunidad recibe su propia prueba, así que dos comunidades no pueden relacionarte a partir de las pruebas.",
-      zkUnavailable: "Aún no disponible",
-      zkUnavailableNote:
-        "Todavía no puedes crear esta prueba desde el panel. Para mostrar tu sello a una comunidad hoy, usa la credencial firmada de arriba.",
+      zkNeedsSealNote:
+        "Necesita el sello Verified Human: 50+ puntos, una verificación humana reciente y una billetera activa por más de 90 días.",
+      zkHow:
+        "El secreto detrás de la prueba se crea en tu navegador y nunca sale de él. Tienes una prueba aceptada por comunidad, válida 30 días hasta que se use. Crear otra para la misma comunidad reemplaza la anterior.",
+      zkCreate: "Crear prueba",
+      zkProofTitle: "Tu prueba para {audience}",
+      zkProofNote:
+        " — envíala solo a esa comunidad. Funciona una vez: quien la verifique primero la consume.",
+      zkCopyProof: "Copiar prueba",
+      zkProofCopied: "Prueba copiada.",
+      zkProofReady: "Prueba lista. Cópiala y envíala a esa comunidad.",
+      zkAudienceInvalid:
+        "La audiencia debe tener entre 1 y 64 caracteres: letras, números, punto, guion o guion bajo.",
+      zkProofFailed: "No se pudo crear la prueba. Inténtalo de nuevo.",
+      zkArtifactFailed:
+        "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
+      zkTimeout:
+        "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
+      zkReload:
+        "Esta pestaña aún no puede crear pruebas. Recarga la página e inténtalo de nuevo.",
+      zkAlreadyUsed:
+        "Esa comunidad ya aceptó una prueba tuya, así que no puedes crear otra para ella.",
       checkTitle: "Verificar este pase",
     },
     securityPanel: {

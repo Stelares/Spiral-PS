@@ -4,6 +4,9 @@ declare module "snarkjs" {
       input: Record<string, unknown>,
       wasmPath: string,
       zkeyPath: string,
+      logger?: unknown,
+      witnessOptions?: unknown,
+      proverOptions?: { singleThread?: boolean },
     ): Promise<{ proof: unknown; publicSignals: string[] }>;
     verify(vk: unknown, publicSignals: unknown, proof: unknown): Promise<boolean>;
   };

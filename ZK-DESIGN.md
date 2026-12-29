@@ -64,7 +64,8 @@ What it does NOT prove (honest limits, also on /trust and /docs):
    secret `s` is generated for that audience (CSPRNG, never leaves the
    device). Never reuse a secret for another audience: the commitment
    is public, so the same one in two places links them.
-3. Browser computes `commitment = Poseidon(s, band)` with circomlibjs
+3. Browser runs the prover (§2.2), which outputs
+   `commitment = Poseidon(s, band)`,
    (same Poseidon as the circuit) and sends ONLY the commitment
    and the audience (`audience`, or `appId` + `actionId`) to
    `POST /api/zk/commitment` with the session cookie.
@@ -322,9 +323,9 @@ The Ed25519 signed credential (`lib/credential.ts`, 30-day JWT,
 pairwise pseudonym per audience) keeps working unchanged:
 
 - Existing integrations (API verify, Discord bot) are untouched.
-- The dashboard offers "Share credential" (signed JWT, instant,
-  verifier needs only the JWKS). Creating a ZK proof there is marked
-  as not available yet; the API side works (verifier learns strictly less —
+- The dashboard offers both: a signed credential (JWT, instant,
+  verifier needs only the JWKS) and a ZK proof (made in the browser
+  and registered for one audience; verifier learns strictly less —
   not even the score band beyond the threshold, and no pseudonym
   stable across audiences beyond the nullifier, which is
   audience-scoped by construction).
@@ -376,7 +377,7 @@ pairwise pseudonym per audience) keeps working unchanged:
 ## 8. Phases
 
 - **Phase 1 (this release):** circuit + setup + commitment registry
-  + verify API + offline verification (dashboard proving: not available yet)
+  + verify API + offline verification + dashboard proving
   + docs/trust honesty. Discord bot keeps the credential path.
 - **Phase 2:** Discord bot accepts ZK proofs (`/verify` offers the
   proof flow; the bot checks nullifier + registry instead of the

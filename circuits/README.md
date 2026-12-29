@@ -48,7 +48,7 @@ contributors, coordinator, and date first.
 | Circom compiler | **2.2.2** | External binary; pass its path as `CIRCOM_BIN`. Not installed in this repo or on PATH by default. |
 | snarkjs | **0.8.0** | `package.json` (`"snarkjs": "^0.8.0"`); installed `node_modules/snarkjs`. |
 | circomlib (circuit templates: Poseidon, bitify) | **2.0.5** | `package.json` devDependencies (`"circomlib": "^2.0.5"`); the circuit includes come from `node_modules/circomlib/circuits`. |
-| circomlibjs (browser/node Poseidon) | **0.1.7** | `package.json` (`"circomlibjs": "^0.1.7"`); used by `lib/zk.ts` and `lib/zk-prove.ts` — must compute the same Poseidon as the circuit. |
+| circomlibjs (node Poseidon) | **0.1.7** | `package.json` (`"circomlibjs": "^0.1.7"`); used by `lib/zk.ts` — must compute the same Poseidon as the circuit. |
 | ffjavascript (server-side Groth16 verify) | **0.2.63** | `package.json` transitive dependency of snarkjs/circomlibjs; used directly by `lib/zk.ts`. |
 | Curve | bn128 | Fixed by the circuit and the setup commands below. |
 | Powers of Tau power | **12** | Fixed in `scripts/zk-setup.ts` (`powersoftau new bn128 12`). |

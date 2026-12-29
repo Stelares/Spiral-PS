@@ -268,6 +268,10 @@ Implemented and published in this phase:
   `proxy.ts`, `script-src 'self' 'nonce-…' 'strict-dynamic'`,
   `style-src 'self' 'nonce-…'`. Inline style *attributes* (React style
   props, cannot execute code) keep `style-src-attr 'unsafe-inline'`.
+  The dashboard alone also gets `'wasm-unsafe-eval'`, because ZK proofs
+  are computed there with WebAssembly. It lets scripts already allowed
+  on that page compile WebAssembly; it does not allow JavaScript eval or
+  any new script source.
   Nonce requires dynamic rendering, so the root layout is
   `force-dynamic`; verified locally and in production that every
   emitted script carries the header nonce. HSTS/nosniff/frame/referrer/

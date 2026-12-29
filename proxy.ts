@@ -238,10 +238,15 @@ export function proxy(request: NextRequest) {
   // blob: object URLs only — no arbitrary remote images.
   // Cloudflare Turnstile (the human check) runs inside an iframe of
   // its own origin; without this entry default-src blocks it.
+  // Zero-knowledge proofs are computed in the browser with WebAssembly,
+  // so the dashboard may compile it. No other page may, and JavaScript
+  // eval stays blocked everywhere in production.
+  const page = localeRewrite ?? (isSubdomainRoot ? rootPath : pathname);
+  const wasm = page === "/dashboard" ? " 'wasm-unsafe-eval'" : "";
   const csp = [
     "default-src 'self'",
     "frame-src 'self' https://challenges.cloudflare.com",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${wasm}${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
