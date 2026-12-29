@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     }
 
     const nonce = decryptField(row.nonce);
-    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce });
+    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce, issuedAt: new Date(row.nonce_created_at) });
     if (!valid) return fail("Invalid signature", 401, "INVALID_SIGNATURE");
 
     // Consume the nonce atomically so it cannot be replayed.

@@ -309,5 +309,92 @@ check("logout revokes the live refresh tokens", revokedCount >= 1, `revoked=${re
 await expectThrow("refresh after logout rejected", () => refreshTokens(tokens3.refresh_token, DEMO_CLIENT_ID), "invalid_grant");
 check("unknown token revocation still returns false (route answers 200 anyway)", (await revokeToken("definitely-not-a-token")) === false);
 
+// --- P2-7 (2026-12-28): /revoke verifies the JWT signature ----------
+// A forged JWT — same jti as a live token, signed with a different
+// Ed25519 key — must not revoke anything. The old code decoded the
+// JWT without checking the signature, so this forgery would have
+// killed the live token.
+const { decodeJwt, generateKeyPair, SignJWT } = await import("jose");
+const { privateKey: forgePrivateKey } = await generateKeyPair("EdDSA");
+const liveTokens = await issueTokens({
+  subject: subject2,
+  clientId: DEMO_CLIENT_ID,
+  scopes: ["openid"],
+  nonce: null,
+  profile: { ...profile, handle: null },
+});
+const liveJti = (decodeJwt(liveTokens.access_token) as { jti?: string }).jti;
+const forgedSameJti = await new SignJWT({ scope: "openid" })
+  .setProtectedHeader({ alg: "EdDSA", kid: "forged", typ: "JWT" })
+  .setIssuer(CONNECT_ISSUER)
+  .setAudience(DEMO_CLIENT_ID)
+  .setSubject(subject2)
+  .setJti(liveJti ?? "missing-jti")
+  .setIssuedAt()
+  .setExpirationTime("1h")
+  .sign(forgePrivateKey);
+check("forged JWT reusing a live jti is refused", (await revokeToken(forgedSameJti)) === false);
+check(
+  "live token survives the forged revocation attempt",
+  (await verifyAccessToken(liveTokens.access_token, DEMO_CLIENT_ID).catch(() => null)) !== null,
+);
+await expectThrow("forged JWT does not verify", () => verifyAccessToken(forgedSameJti, DEMO_CLIENT_ID), "signature verification failed");
+// The properly signed token revokes fine, and re-revoking is idempotent.
+check("properly signed access token revokes", (await revokeToken(liveTokens.access_token)) === true);
+await expectThrow("revoked access token rejected", () => verifyAccessToken(liveTokens.access_token, DEMO_CLIENT_ID), "token_revoked");
+check("re-revoking an already revoked token is idempotent", (await revokeToken(liveTokens.access_token)) === true);
+
+// Confidential-client binding: only the owning client, authenticated,
+// may revoke its tokens. The "confidential-test" client (secret
+// "top-secret-value") was registered above.
+const confSubject = connectSubjectForPass("spiral_testpass456", "confidential-test");
+const confTokens = await issueTokens({
+  subject: confSubject,
+  clientId: "confidential-test",
+  scopes: ["openid"],
+  nonce: null,
+  profile: { ...profile, handle: null },
+});
+check(
+  "confidential refresh token refused without client auth",
+  (await revokeToken(confTokens.refresh_token)) === false,
+);
+check(
+  "confidential access token refused without client auth",
+  (await revokeToken(confTokens.access_token)) === false,
+);
+check(
+  "confidential refresh token refused for a different client",
+  (await revokeToken(confTokens.refresh_token, { clientId: DEMO_CLIENT_ID })) === false,
+);
+check(
+  "confidential access token refused for a different client",
+  (await revokeToken(confTokens.access_token, { clientId: DEMO_CLIENT_ID })) === false,
+);
+check(
+  "confidential access token still verifies after refused revocations",
+  (await verifyAccessToken(confTokens.access_token, "confidential-test").catch(() => null)) !== null,
+);
+// The refresh token's liveness can only be proven by using it (which
+// rotates it): keep the replacement for the revoke-with-auth check.
+const rotated = await refreshTokens(confTokens.refresh_token, "confidential-test").catch(() => null);
+check(
+  "confidential refresh token still usable after refused revocation (rotation succeeds)",
+  rotated !== null,
+);
+check(
+  "rotated refresh token revokes with owning client auth",
+  rotated !== null && (await revokeToken(rotated.refresh_token, { clientId: "confidential-test" })) === true,
+);
+check(
+  "confidential access token revokes with owning client auth",
+  (await revokeToken(confTokens.access_token, { clientId: "confidential-test" })) === true,
+);
+await expectThrow(
+  "revoked confidential access token rejected",
+  () => verifyAccessToken(confTokens.access_token, "confidential-test"),
+  "token_revoked",
+);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exitCode = 1;

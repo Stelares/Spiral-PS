@@ -1069,21 +1069,48 @@ export async function refreshTokens(
  * Revoke a token (RFC 7009): an opaque refresh token (hashed lookup)
  * or an access/ID token JWT (revoked by jti until its expiry).
  * Returns false for an unknown token — callers still answer 200.
+ *
+ * P2-7 (2026-12-28): the JWT path used to `decodeJwt` the token
+ * (no signature check) and revoke whatever jti it claimed, so a
+ * forged JWT could write a revocation row for an arbitrary jti and
+ * kill someone else's live access token. The signature is now
+ * verified first (same Ed25519 path as verifyAccessToken); a forged
+ * or expired JWT is refused. An already-revoked jti still answers
+ * true (idempotent). A token issued to a confidential client is
+ * only revocable by that client, authenticated — `opts.clientId`
+ * must match the token's audience/owner; without it the call is
+ * refused (fail-closed). Public-client tokens keep the old
+ * unauthenticated behaviour. The refusal is silent (false, route
+ * still answers 200) so the endpoint never becomes an oracle for
+ * whether a token exists or which client it belongs to.
  */
-export async function revokeToken(tokenOrJti: string): Promise<boolean> {
+export async function revokeToken(
+  tokenOrJti: string,
+  opts?: { clientId?: string | null },
+): Promise<boolean> {
   await ensureConnectSchema();
   const store = activeStore();
   if (tokenOrJti.includes(".")) {
-    let jti: string | undefined;
-    let expSeconds: number | undefined;
+    let payload: JWTPayload;
     try {
-      const decoded = decodeJwt(tokenOrJti);
-      if (typeof decoded.jti === "string") jti = decoded.jti;
-      if (typeof decoded.exp === "number") expSeconds = decoded.exp;
-    } catch {
+      payload = await verifyAccessToken(tokenOrJti);
+    } catch (error) {
+      // Already revoked: idempotent success — the jti is dead either way.
+      if ((error as Error).message === "token_revoked") return true;
       return false;
     }
+    const jti = typeof payload.jti === "string" ? payload.jti : undefined;
     if (!jti) return false;
+    const audiences = Array.isArray(payload.aud)
+      ? payload.aud
+      : typeof payload.aud === "string"
+        ? [payload.aud]
+        : [];
+    for (const aud of audiences) {
+      const owner = await store.getClient(aud);
+      if (owner && !owner.isPublic && opts?.clientId !== aud) return false;
+    }
+    const expSeconds = typeof payload.exp === "number" ? payload.exp : undefined;
     await store.revokeToken(
       sha256Hex(jti),
       (expSeconds ?? Math.floor(Date.now() / 1000) + CONNECT_ACCESS_TOKEN_TTL_SECONDS) * 1000,
@@ -1092,6 +1119,8 @@ export async function revokeToken(tokenOrJti: string): Promise<boolean> {
   }
   const row = await store.getRefresh(sha256Hex(tokenOrJti));
   if (!row) return false;
+  const owner = await store.getClient(row.clientId);
+  if (owner && !owner.isPublic && opts?.clientId !== row.clientId) return false;
   await store.revokeRefresh(row.tokenHash, Date.now());
   return true;
 }

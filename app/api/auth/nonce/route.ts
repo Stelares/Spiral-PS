@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ensureSchema, getDb } from "@/lib/db";
 import { addressSchema } from "@/lib/address";
-import { signInMessage } from "@/lib/auth-message";
+import { signInMessage, signInMessageTimes } from "@/lib/auth-message";
 import { encryptField } from "@/lib/crypto";
 import {
   RATE_LIMIT_10_PER_MIN,
@@ -34,11 +34,18 @@ export async function POST(request: Request) {
     if (!db) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     await ensureSchema(db);
     const nonce = randomBytes(16).toString("hex");
-    await db.query(
+    // P2-12: the EIP-4361 message is built from the stored creation
+    // time (RETURNING), so the text rebuilt at verify time from the
+    // same row is byte-identical — app-server "now" and DB now()
+    // can differ by milliseconds, which would break the signature.
+    const { rows } = await db.query<{ nonce_created_at: Date }>(
       `INSERT INTO v2_users (address, nonce, nonce_created_at) VALUES ($1, $2, now())
-       ON CONFLICT (address) DO UPDATE SET nonce = $2, nonce_created_at = now(), updated_at = now()`,
+       ON CONFLICT (address) DO UPDATE SET nonce = $2, nonce_created_at = now(), updated_at = now()
+       RETURNING nonce_created_at`,
       [address, encryptField(nonce)],
     );
-    return ok({ address, nonce, message: signInMessage(address, nonce) });
+    if (!rows[0]) throw new Error("Could not issue a nonce");
+    const issuedAt = new Date(rows[0].nonce_created_at);
+    return ok({ address, nonce, message: signInMessage(address, nonce, signInMessageTimes(issuedAt)) });
   } catch (error) { return handleError(error); }
 }
