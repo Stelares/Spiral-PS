@@ -1,5 +1,5 @@
 import { recoverMessageAddress, verifyTypedData } from "viem";
-import { signInMessage, signInTypedData } from "./auth-message";
+import { signInMessage, signInMessageTimes, signInTypedData } from "./auth-message";
 import { humanityScore, type HumanityResult } from "./score";
 import { startWalletAgeLookup } from "./trust-shadow";
 
@@ -35,6 +35,14 @@ export async function verifyWalletSignature(input: {
   signature: string;
   method?: WalletSignatureMethod;
   nonce: string;
+  /**
+   * Nonce creation time (stored). The EIP-4361 message is rebuilt
+   * from it so the signed text matches exactly — the issued-at and
+   * expiration in the message are the stored creation time + TTL,
+   * never wall-clock "now" (that would differ between issue and
+   * verify and break every signature). P2-12 (2026-12-28).
+   */
+  issuedAt: Date;
 }): Promise<boolean> {
   let signature = (
     input.signature.startsWith("0x") ? input.signature : `0x${input.signature}`
@@ -43,7 +51,7 @@ export async function verifyWalletSignature(input: {
   if (v === 0 || v === 1) {
     signature = `${signature.slice(0, -2)}${(v + 27).toString(16).padStart(2, "0")}` as `0x${string}`;
   }
-  const message = signInMessage(input.address, input.nonce);
+  const message = signInMessage(input.address, input.nonce, signInMessageTimes(input.issuedAt));
   let valid = false;
   if (input.method !== "typed") {
     const recovered = await recoverMessageAddress({ message, signature }).catch(() => null);

@@ -16,7 +16,7 @@ import { ensurePassForAddress, getPassForAddress, maskAddress, passPath } from "
 import { createIdentitySession, getSession } from "@/lib/session";
 import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
 import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
-import { signInMessage } from "@/lib/auth-message";
+import { signInMessage, signInMessageTimes } from "@/lib/auth-message";
 import {
   IdentityError,
   consumeIdentityNonce,
@@ -89,14 +89,30 @@ export async function POST(request: Request) {
 
     // Phase 1: issue a fresh nonce to sign.
     if (!rawSignature) {
-      const { nonce } = await issueIdentityNonce(session.identityId, address);
-      return ok({ address, nonce, message: signInMessage(address, nonce) });
+      const { nonce, nonceId } = await issueIdentityNonce(session.identityId, address);
+      // P2-12: the EIP-4361 message is built from the stored creation
+      // time, so the text rebuilt at verify time from the same row is
+      // byte-identical. (lib/auth-identity.ts is not edited here —
+      // the timestamp is read back by nonce id.)
+      const { rows } = await db.query<{ created_at: Date }>(
+        "SELECT created_at FROM v2_identity_nonces WHERE id = $1",
+        [nonceId],
+      );
+      if (!rows[0]) throw new Error("Could not read the issued nonce");
+      return ok({ address, nonce, message: signInMessage(address, nonce, signInMessageTimes(new Date(rows[0].created_at))) });
     }
 
     // Phase 2: verify the signature over the consumed nonce.
+    // Read the freshest nonce's creation time BEFORE consuming it:
+    // the EIP-4361 message is rebuilt from it at verify time.
+    const { rows: nonceRows } = await db.query<{ created_at: Date }>(
+      `SELECT created_at FROM v2_identity_nonces
+       WHERE identity_id = $1 AND address = $2 ORDER BY created_at DESC LIMIT 1`,
+      [session.identityId, address],
+    );
     const nonce = await consumeIdentityNonce(session.identityId, address);
-    if (!nonce) return fail("Request a nonce first", 400, "NONCE_REQUIRED");
-    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce });
+    if (!nonce || !nonceRows[0]) return fail("Request a nonce first", 400, "NONCE_REQUIRED");
+    const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce, issuedAt: new Date(nonceRows[0].created_at) });
     if (!valid) return fail("Invalid signature", 401, "INVALID_SIGNATURE");
 
     const subjectHash = hashSubject(address);

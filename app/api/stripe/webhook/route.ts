@@ -11,6 +11,7 @@ import {
   releaseStripeEvent,
   verifyStripeSignature,
 } from "@/lib/stripe";
+import { maskSensitiveInText } from "@/lib/mask";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -231,7 +232,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error(
       "[stripe] webhook handler failed",
-      error instanceof Error ? error.message : error,
+      maskSensitiveInText(error instanceof Error ? error.message : String(error)),
     );
     if (db && deduped && eventId) await releaseStripeEvent(db, eventId);
     // P1-6: return 500 on fulfillment failure so Stripe RETRIES the

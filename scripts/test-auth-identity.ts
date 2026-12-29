@@ -6,6 +6,7 @@
  * configured (DATABASE_URL / POSTGRES_URL) and clean up after
  * themselves; without a DB they are reported as skipped, not failed.
  */
+import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 import {
   createIdentity,
@@ -15,6 +16,7 @@ import {
   generateRecoveryCodes,
   getIdentityById,
   hashRecoveryCode,
+  hashRecoveryCodeLegacy,
   hashSubject,
   hasRecoveryCodes,
   IdentityError,
@@ -24,6 +26,7 @@ import {
   listLinkedAccounts,
   newRecoveryCode,
   normalizeRecoveryCode,
+  RECOVERY_CODE_TTL_MS,
   unlinkAccount,
   verifyRecoveryCode,
 } from "../lib/auth-identity";
@@ -93,6 +96,11 @@ await check("recovery code normalization + hashing", () => {
     "same code, different formatting must hash equal",
   );
   assert(hashRecoveryCode("aaaa-0000-0000-0000") !== hashRecoveryCode("bbbb-0000-0000-0000"), "different codes differ");
+  // P2-5: the stored hash is a peppered HMAC, not the plain SHA-256
+  // of the code — a DB leak alone must not enable offline brute-force.
+  assert(hashRecoveryCode("a3f9-41bc-88d2-0e71") !== hashRecoveryCodeLegacy("a3f9-41bc-88d2-0e71"), "HMAC hash differs from legacy plain hash");
+  assert(hashRecoveryCodeLegacy("a3f9-41bc-88d2-0e71") === hashRecoveryCodeLegacy("A3F941BC88D20E71"), "legacy hash is still deterministic + case-insensitive");
+  assert(RECOVERY_CODE_TTL_MS === 365 * 24 * 60 * 60_000, "recovery codes expire after 1 year");
 });
 
 await check("generateRecoveryCodePlaintexts returns 10 unique formatted codes", () => {
@@ -100,7 +108,9 @@ await check("generateRecoveryCodePlaintexts returns 10 unique formatted codes", 
   assert(codes.length === 10, `expected 10, got ${codes.length}`);
   assert(new Set(codes).size === 10, "codes must be unique");
   for (const code of codes) {
-    assert(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/.test(code), `bad format: ${code}`);
+    // P2-5: 8 groups of 4 hex chars = 16 random bytes = 128-bit entropy (was 4 groups / 64-bit).
+    assert(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/.test(code), `bad format: ${code}`);
+    assert(normalizeRecoveryCode(code).length === 32, "code is 32 hex chars (128-bit entropy)");
   }
   assert(newRecoveryCode() !== newRecoveryCode(), "fresh codes differ");
 });
@@ -345,13 +355,13 @@ if (!db) {
     const identity = await createIdentity();
     createdIdentityIds.push(identity.id);
     assert((await hasRecoveryCodes(identity.id)) === false, "no codes initially");
-    assert((await verifyRecoveryCode(identity.id, "0000-0000-0000-0000")) === false, "wrong code rejected");
+    assert((await verifyRecoveryCode(identity.id, "0000-0000-0000-0000-0000-0000-0000-0000")) === false, "wrong code rejected");
     const codes = await generateRecoveryCodes(identity.id);
     assert(codes.length === 10, "10 codes generated");
     assert((await hasRecoveryCodes(identity.id)) === true, "codes present after generate");
     assert((await verifyRecoveryCode(identity.id, codes[0])) === true, "first code verifies");
     assert((await verifyRecoveryCode(identity.id, codes[0])) === false, "same code cannot be reused");
-    assert((await verifyRecoveryCode(identity.id, "zzzz-zzzz-zzzz-zzzz")) === false, "wrong code rejected after use");
+    assert((await verifyRecoveryCode(identity.id, "zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz")) === false, "wrong code rejected after use");
     // Regenerate: old unused codes die, new ones work.
     const fresh = await generateRecoveryCodes(identity.id);
     assert((await verifyRecoveryCode(identity.id, codes[1])) === false, "old unused code invalidated by regenerate");
@@ -359,6 +369,34 @@ if (!db) {
     // Use the rest: no codes left.
     for (const code of fresh.slice(1)) assert((await verifyRecoveryCode(identity.id, code)) === true, "remaining codes verify");
     assert((await hasRecoveryCodes(identity.id)) === false, "no unused codes left");
+  });
+
+  await check("DB: P2-5 grandfathering — a pre-fix plain-SHA-256 code still verifies once", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    // Simulate a row stored before the fix: plain SHA-256, no pepper.
+    const legacyCode = "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111";
+    await db.query(
+      "INSERT INTO v2_recovery_codes (id, identity_id, code_hash) VALUES ($1, $2, $3)",
+      [randomUUID(), identity.id, hashRecoveryCodeLegacy(legacyCode)],
+    );
+    assert((await hasRecoveryCodes(identity.id)) === true, "legacy code counts as present");
+    assert((await verifyRecoveryCode(identity.id, legacyCode)) === true, "legacy code verifies (grandfathered)");
+    assert((await verifyRecoveryCode(identity.id, legacyCode)) === false, "legacy code is single-use too");
+  });
+
+  await check("DB: P2-5 expiry — a code older than 1 year never verifies", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const codes = await generateRecoveryCodes(identity.id);
+    // Age all of this identity's codes past the TTL via created_at.
+    await db.query(
+      "UPDATE v2_recovery_codes SET created_at = now() - interval '366 days' WHERE identity_id = $1",
+      [identity.id],
+    );
+    assert((await hasRecoveryCodes(identity.id)) === false, "expired codes do not count as present");
+    assert((await verifyRecoveryCode(identity.id, codes[0])) === false, "expired code rejected");
+    assert((await verifyRecoveryCode(identity.id, codes[1])) === false, "second expired code rejected");
   });
 
   await check("DB: identity nonce issue + consume-once", async () => {

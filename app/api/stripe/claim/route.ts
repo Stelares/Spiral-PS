@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decryptField, discordIdHash } from "@/lib/crypto";
+import { decryptField, discordIdHash, hashesEqual, sha256Hex } from "@/lib/crypto";
 import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { isPlanId, setGuildPlan } from "@/lib/plans";
@@ -86,9 +86,16 @@ export async function POST(request: Request) {
     // (A decrypt failure throws and surfaces as 500 via handleError,
     // same as the nonce path in /api/auth/verify — a server
     // misconfiguration, never a silent "wrong email".)
+    // P2-8 (2026-12-28): the checkout-email comparison is
+    // timing-safe — both sides are lowercased, SHA-256-hashed and
+    // compared with hashesEqual, so no length/prefix timing leaks
+    // which email is on file.
     if (
       !order.customer_email ||
-      decryptField(order.customer_email).toLowerCase() !== body.email.toLowerCase()
+      !hashesEqual(
+        sha256Hex(decryptField(order.customer_email).toLowerCase()),
+        sha256Hex(body.email.toLowerCase()),
+      )
     ) {
       console.error("[stripe] claim email mismatch", body.session_id.slice(0, 12), discordIdHash("guild", body.guild_id));
       return fail(

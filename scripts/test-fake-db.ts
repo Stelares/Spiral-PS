@@ -137,6 +137,17 @@ export class FakePool {
     decidedAt: Date;
   }[] = [];
   passes = new Map<string, FakePass>();
+  /** Spent ZK nullifier hashes (v2_zk_nullifiers), for the
+   *  /api/zk/nullifiers/<hash> lookup (P2-9 test). */
+  nullifiers = new Set<string>();
+  /** Admin audit rows (v2_admin_audit), for the logAdminAction
+   *  ipHash check (P2-3 test): only the ip hash is captured. */
+  adminAudit: { ipHash: string }[] = [];
+
+  /** Marks a nullifier hash as spent, so the lookup answers used: true. */
+  seedNullifier(hash: string): void {
+    this.nullifiers.add(hash);
+  }
   socialPasses = new Map<string, FakeSocialPass>();
   socialLinks = new Map<string, { socialPassId: string }>();
   /** Wallet address (lowercased) -> identity, for the verification
@@ -1087,6 +1098,18 @@ export class FakePool {
     }
     if (s.startsWith("SELECT COUNT(*) AS n FROM v2_social_passes sp")) {
       return { rows: [{ n: "0" } as T], rowCount: 1 };
+    }
+
+    // --- ZK nullifier lookup (app/api/zk/nullifiers/[hash]) ---------
+    if (s.startsWith("SELECT 1 FROM v2_zk_nullifiers WHERE nullifier_hash = $1")) {
+      if (this.nullifiers.has(String(p[0]))) return { rows: [{ "?column?": 1 } as T], rowCount: 1 };
+      return empty;
+    }
+
+    // --- Admin audit log (lib/admin.ts logAdminAction) ---------------
+    if (s.startsWith("INSERT INTO v2_admin_audit")) {
+      this.adminAudit.push({ ipHash: String(p[5]) });
+      return { rows: [] as T[], rowCount: 1 };
     }
 
     throw new Error(`fake db: unhandled SQL: ${s.slice(0, 100)}`);

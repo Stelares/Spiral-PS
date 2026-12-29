@@ -8,6 +8,7 @@ import {
   newOidcState,
   OIDC_STATE_COOKIE,
   providerNotConfiguredBody,
+  recordOidcState,
   sanitizeNext,
   signOidcState,
   type OidcProvider,
@@ -46,6 +47,11 @@ export async function GET(
     provider as OidcProvider,
     sanitizeNext(url.searchParams.get("next")),
   );
+  // P2-6 — single-use: record the state server-side before redirecting.
+  // If the store cannot record it, fail closed instead of issuing a
+  // state the callback could never consume exactly once.
+  const recorded = await recordOidcState(state.state).catch(() => false);
+  if (!recorded) return fail("Could not start sign-in", 502, "OIDC_STATE_STORE_FAILED");
   const redirectUri = `${url.origin}/api/auth/oidc/${provider}/callback`;
   let discovered;
   try {

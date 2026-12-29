@@ -13,6 +13,10 @@
  */
 import { GET } from "../app/api/verify/[id]/route";
 
+// P2-3 — simulate requests arriving through the Vercel edge so
+// x-real-ip is trusted (see lib/http.ts clientIp).
+process.env.VERCEL = "1";
+
 let passed = 0;
 let failed = 0;
 function check(name: string, ok: boolean, extra = "") {
@@ -31,7 +35,7 @@ async function get(
   headers: Record<string, string> = {},
 ): Promise<Response> {
   const req = new Request(`https://www.spiralid.com/api/verify/${id}`, {
-    headers: { "x-real-ip": ip, ...headers },
+    headers: { "x-real-ip": ip, "x-vercel-id": "dpl_test-only", ...headers },
   });
   return GET(req, { params: Promise.resolve({ id }) });
 }

@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
-import { decryptField, encryptField, sha256Hex } from "./crypto";
+import { decryptField, encryptField, hashesEqual, secretCandidates, sha256Hex } from "./crypto";
 import { normalizeAddress } from "./address";
 
 /**
@@ -124,14 +124,72 @@ export function normalizeRecoveryCode(code: string): string {
   return code.replace(/[\s-]/g, "").toLowerCase();
 }
 
+/**
+ * P2-5 (2026-12-28) — recovery codes are stored as peppered
+ * HMAC-SHA256, the same pattern as hashClientSecret
+ * (lib/connect-server.ts): the HMAC key is HKDF-derived from the
+ * primary pepper with its own info string, so a database leak alone
+ * no longer enables offline brute-force of the code space.
+ *
+ * Pepper candidates (lib/crypto.ts secretCandidates
+ * "recovery-code-pepper"): SPIRALID_RECOVERY_CODE_PEPPER (set this
+ * in Vercel), SPIRALID_RECOVERY_CODE_PEPPER_PREVIOUS (rotation),
+ * SESSION_SECRET. In production with none set this throws; outside
+ * production it falls back to the same dev literal the other pepper
+ * lists use — never a stored code, only the hash key.
+ */
+function recoveryCodePeppers(): string[] {
+  const unique = secretCandidates("recovery-code-pepper");
+  if (unique.length === 0) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SPIRALID_RECOVERY_CODE_PEPPER or SESSION_SECRET is required in production");
+    }
+    return ["dev-fallback-not-for-production"];
+  }
+  return unique;
+}
+
+function hashRecoveryCodeWith(pepper: string, code: string): string {
+  const key = Buffer.from(hkdfSync("sha256", pepper, "spiral-id", "recovery-code-v1", 32));
+  return createHmac("sha256", key).update(normalizeRecoveryCode(code)).digest("hex");
+}
+
+/** Peppered HMAC-SHA256 of a recovery code. Only this form is stored for new codes. */
 export function hashRecoveryCode(code: string): string {
+  return hashRecoveryCodeWith(recoveryCodePeppers()[0], code);
+}
+
+/**
+ * Legacy verify-only form: the plain SHA-256 hash stored for codes
+ * generated before the P2-5 fix. Existing codes are NOT silently
+ * invalidated — they keep verifying until used or regenerated, at
+ * which point the replacement is stored as peppered HMAC. No new
+ * code is ever stored this way.
+ */
+export function hashRecoveryCodeLegacy(code: string): string {
   return sha256Hex(normalizeRecoveryCode(code));
 }
 
-/** One printable recovery code: 4 groups of 4 hex chars (e.g. "a3f9-41bc-88d2-0e71"). */
+/** 1 year: a recovery code expires a year after generation (enforced via created_at — no schema change). */
+export const RECOVERY_CODE_TTL_MS = 365 * 24 * 60 * 60_000;
+
+/**
+ * One printable recovery code: 8 groups of 4 hex chars
+ * (e.g. "a3f9-41bc-88d2-0e71-9c2d-44aa-81f0-3b7e").
+ * 16 random bytes = 128-bit entropy (was 8 bytes / 64-bit, P2-5).
+ */
 export function newRecoveryCode(): string {
-  const hex = randomBytes(8).toString("hex");
-  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  const hex = randomBytes(16).toString("hex");
+  return [
+    hex.slice(0, 4),
+    hex.slice(4, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 24),
+    hex.slice(24, 28),
+    hex.slice(28, 32),
+  ].join("-");
 }
 
 /** Pure: 10 fresh, distinct recovery codes. */
@@ -420,7 +478,8 @@ export async function listLinkedAccounts(identityId: string): Promise<LinkedAcco
 /**
  * Generates 10 fresh recovery codes, invalidating all old UNUSED ones.
  * Returns the plaintext codes ONCE — the caller must show them to the
- * user now; only SHA-256 hashes are stored, so they can never be read back.
+ * user now; only peppered HMAC hashes are stored, so they can never be read back.
+ * Codes expire 1 year after generation (RECOVERY_CODE_TTL_MS).
  */
 export async function generateRecoveryCodes(identityId: string): Promise<string[]> {
   const db = dbRequired();
@@ -440,22 +499,39 @@ export async function generateRecoveryCodes(identityId: string): Promise<string[
   return codes;
 }
 
-/** Single-use: verifies a code and marks it used. Wrong or reused codes fail. */
+/**
+ * Single-use: verifies a code and marks it used. Wrong, reused or
+ * expired codes fail. Dual verification (P2-5 grandfathering): new
+ * codes match their peppered HMAC hash; codes generated before the
+ * fix match their plain-SHA-256 hash and keep working until used or
+ * regenerated. The lookup fetches the identity's unused hashes
+ * (at most 10 rows) and compares timing-safely instead of matching
+ * on one hash in SQL, because a code now has two possible stored
+ * forms. The consume UPDATE is still atomic on the matched row id.
+ */
 export async function verifyRecoveryCode(identityId: string, code: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
   await ensureIdentitySchema();
-  const hash = hashRecoveryCode(code);
-  const { rows } = await db.query<{ code_hash: string }>(
-    "SELECT code_hash FROM v2_recovery_codes WHERE identity_id = $1 AND code_hash = $2 AND used_at IS NULL",
-    [identityId, hash],
+  const { rows } = await db.query<{ id: string; code_hash: string; created_at: Date }>(
+    "SELECT id, code_hash, created_at FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL",
+    [identityId],
   );
-  if (!rows[0]) return false;
-  const { rowCount } = await db.query(
-    "UPDATE v2_recovery_codes SET used_at = now() WHERE identity_id = $1 AND code_hash = $2 AND used_at IS NULL",
-    [identityId, hash],
-  );
-  return (rowCount ?? 0) > 0;
+  const now = Date.now();
+  const hmacHash = hashRecoveryCode(code);
+  const legacyHash = hashRecoveryCodeLegacy(code);
+  for (const row of rows) {
+    // Expired (1 year after generation): never verifies.
+    if (now - new Date(row.created_at).getTime() > RECOVERY_CODE_TTL_MS) continue;
+    if (hashesEqual(row.code_hash, hmacHash) || hashesEqual(row.code_hash, legacyHash)) {
+      const { rowCount } = await db.query(
+        "UPDATE v2_recovery_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL",
+        [row.id],
+      );
+      return (rowCount ?? 0) > 0;
+    }
+  }
+  return false;
 }
 
 export async function hasRecoveryCodes(identityId: string): Promise<boolean> {
@@ -463,8 +539,8 @@ export async function hasRecoveryCodes(identityId: string): Promise<boolean> {
   if (!db) return false;
   await ensureIdentitySchema();
   const { rows } = await db.query<{ n: string }>(
-    "SELECT COUNT(*) AS n FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL",
-    [identityId],
+    "SELECT COUNT(*) AS n FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL AND created_at > $2",
+    [identityId, new Date(Date.now() - RECOVERY_CODE_TTL_MS)],
   );
   return Number(rows[0]?.n ?? 0) > 0;
 }

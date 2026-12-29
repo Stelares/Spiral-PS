@@ -153,15 +153,38 @@ function secretKey(): Uint8Array {
   // SESSION_SECRET is the only session secret now. The legacy value
   // can no longer mint or validate sessions even if it still exists
   // as an env var — delete it in the Vercel dashboard to finish.
+  // P2-11 (2026-12-28): no dev-fallback literal. A missing secret
+  // used to silently mint sessions under a published constant
+  // whenever NODE_ENV was mis-set; now it throws in every
+  // environment. Local dev and tests must set SESSION_SECRET
+  // (see .env.example).
   const secret = process.env.SESSION_SECRET;
-  if (!secret && process.env.NODE_ENV === "production") {
-    throw new Error("SESSION_SECRET environment variable is required in production");
+  if (!secret) {
+    throw new Error("SESSION_SECRET environment variable is required");
   }
-  return new TextEncoder().encode(secret || "dev-fallback-secret-not-for-production");
+  return new TextEncoder().encode(secret);
 }
 
 export function isSessionConfigured(): boolean {
-  return Boolean(process.env.SESSION_SECRET) || process.env.NODE_ENV !== "production";
+  return Boolean(process.env.SESSION_SECRET);
+}
+
+/**
+ * P2-5 — step-up window for minting fresh recovery codes. A session
+ * only counts as "recently authenticated" within 15 minutes of being
+ * minted, so a stolen session cannot mint persistent recovery codes
+ * long after the victim signed in. Caveat: rotation re-issues a
+ * token with a fresh createdAt, so a session that rotated within the
+ * window also passes — the window bounds the attack to 15 minutes
+ * after the victim's (or the attacker's) last rotation, it does not
+ * prove a fresh human step-up. A true step-up (fresh passkey/Google)
+ * is the follow-up; this is the no-schema-change enforcement.
+ */
+export const SESSION_RECENT_AUTH_MS = 15 * 60_000;
+
+/** Pure: was this session minted within the recent-auth window? */
+export function sessionIsRecentlyAuthenticated(createdAtMs: number, nowMs = Date.now()): boolean {
+  return createdAtMs <= nowMs && nowMs - createdAtMs < SESSION_RECENT_AUTH_MS;
 }
 
 /**

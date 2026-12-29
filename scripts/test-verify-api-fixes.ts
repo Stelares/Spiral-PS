@@ -22,6 +22,10 @@ import { mock } from "bun:test";
 import * as realScore from "../lib/score";
 import { getDb } from "../lib/db";
 
+// P2-3 — simulate requests arriving through the Vercel edge so
+// x-real-ip is trusted (see lib/http.ts clientIp).
+process.env.VERCEL = "1";
+
 // --- Guarantee the no-DB precondition, whatever the shell carries. ---
 for (const name of [
   "DATABASE_URL",
@@ -71,7 +75,7 @@ async function get(
   ip: string,
 ): Promise<Response> {
   const req = new Request(`https://www.spiralid.com/api/verify/${encodeURIComponent(id)}`, {
-    headers: { "x-real-ip": ip },
+    headers: { "x-real-ip": ip, "x-vercel-id": "dpl_test-only" },
   });
   return GET(req, { params: Promise.resolve({ id }) });
 }

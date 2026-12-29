@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth-identity";
 import {
   dbOidcStore,
+  consumeOidcState,
   discoverProvider,
   exchangeCode,
   getProviderStatus,
@@ -89,6 +90,12 @@ async function handleCallback(
   if (!saved || saved.provider !== providerName || saved.state !== stateParam) {
     return signInWithError("state_mismatch");
   }
+  // P2-6 — single-use: consume the state atomically BEFORE the code
+  // exchange. A second presentation of the same signed state (second
+  // authorization code inside the 10-min TTL) finds nothing to
+  // consume and is rejected here.
+  const firstUse = await consumeOidcState(saved.state).catch(() => false);
+  if (!firstUse) return signInWithError("state_mismatch");
 
   const redirectUri = `${url.origin}/api/auth/oidc/${provider}/callback`;
   let discovered;

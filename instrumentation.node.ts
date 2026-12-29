@@ -16,26 +16,31 @@
  * still applies its default behavior after logging.
  */
 
+import { maskSensitiveInText } from "./lib/mask";
+
 export function registerNodeHandlers(): void {
   try {
     if (!process.listenerCount("unhandledRejection")) {
       process.on("unhandledRejection", (reason: unknown) => {
         // P2-8 — message only: a rejection reason's stack (or a raw
         // non-Error value) can carry DB/driver error values.
+        // P2-4 — the message itself is masked: it can echo a
+        // 64-hex commitment/nullifier hash or a path param.
         console.error(
           "[node] unhandledRejection",
-          reason instanceof Error ? reason.message : String(reason),
+          maskSensitiveInText(reason instanceof Error ? reason.message : String(reason)),
         );
       });
     }
     if (!process.listenerCount("uncaughtException")) {
       process.on("uncaughtException", (error: Error) => {
         // P2-8 — message only: the stack can carry DB/driver values.
-        console.error("[node] uncaughtException", error?.message ?? String(error));
+        // P2-4 — masked, as above.
+        console.error("[node] uncaughtException", maskSensitiveInText(error?.message ?? String(error)));
       });
     }
   } catch (error) {
     // Instrumentation must never break startup: log and continue.
-    console.error("[node] instrumentation register failed", (error as Error)?.message ?? error);
+    console.error("[node] instrumentation register failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
   }
 }

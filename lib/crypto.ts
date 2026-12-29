@@ -113,7 +113,8 @@ export type SecretPurpose =
   | "field-encryption"
   | "api-key-pepper"
   | "connect-client-pepper"
-  | "credential-verify";
+  | "credential-verify"
+  | "recovery-code-pepper";
 
 /**
  * The single source for server-secret candidate lists (DUP-A5).
@@ -135,6 +136,9 @@ export type SecretPurpose =
  *   credential signing secrets, passed in as `extra` (their dedicated
  *   key logic stays in lib/credential.ts), plus SESSION_SECRET and the
  *   legacy SPIRAL_ID_SECRET when enabled, verify-only.
+ * - "recovery-code-pepper" (lib/auth-identity.ts): dedicated pepper,
+ *   `_PREVIOUS`, SESSION_SECRET — no legacy candidate, no encryption
+ *   key (same list shape as "connect-client-pepper").
  *
  * No purpose gains or loses a secret here: changing what is accepted
  * for a purpose is a security decision, not a refactor.
@@ -170,6 +174,13 @@ export function secretCandidates(purpose: SecretPurpose, extra: string[] = []): 
     case "credential-verify":
       secrets = [...extra, process.env.SESSION_SECRET, ...legacy];
       break;
+    case "recovery-code-pepper":
+      secrets = [
+        process.env.SPIRALID_RECOVERY_CODE_PEPPER,
+        process.env.SPIRALID_RECOVERY_CODE_PEPPER_PREVIOUS,
+        process.env.SESSION_SECRET,
+      ];
+      break;
   }
   return [...new Set(secrets.filter((value): value is string => Boolean(value)))];
 }
@@ -202,14 +213,12 @@ function kekCandidates(): Buffer[] {
   // Candidate list itself lives in secretCandidates("field-encryption").
   const unique = secretCandidates("field-encryption");
   if (unique.length === 0) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("SPIRALID_ENCRYPTION_KEY or SESSION_SECRET is required in production");
-    }
-    return [
-      Buffer.from(
-        hkdfSync("sha256", "dev-fallback-not-for-production", "spiral-id", "field-encryption-v1", 32),
-      ),
-    ];
+    // P2-11 (2026-12-28): no dev-fallback literal. A missing secret
+    // used to silently mint encryption under a published constant
+    // whenever NODE_ENV was mis-set; now it throws in every
+    // environment. Local dev and tests must set SESSION_SECRET or
+    // SPIRALID_ENCRYPTION_KEY (see .env.example).
+    throw new Error("SPIRALID_ENCRYPTION_KEY or SESSION_SECRET is required");
   }
   return unique.map(kekFrom);
 }
