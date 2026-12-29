@@ -360,6 +360,12 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               <Spinner on={reloading} />
               {reloading ? d.loading : d.tryAgain}
             </button>
+            {/* The sidebar and top bar actions need a loaded session, so
+                this is the only way out of the account from here. */}
+            <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={signOut}>
+              <Spinner on={busy === "logout"} />
+              {dict.common.signOut}
+            </button>
           </div>
         </div>
       </>
@@ -618,7 +624,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
       sessionMethods={sessionMethods}
       sessionSince={formatDate(sessionCreatedAt)}
       sessionExpires={formatDate(sessionExpiresMs)}
-      onSignOut={signOut}
     />
   );
 

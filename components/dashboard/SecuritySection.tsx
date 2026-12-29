@@ -3,7 +3,7 @@ import { PasskeyRegisterButton } from "../PasskeyButtons";
 import type { AccountStatusPart, VerificationEvent } from "@/lib/dashboard-status";
 import { discordStatus } from "./Overview";
 import type { DashTools, PassInfo } from "./types";
-import { LoadFailed, LoadingRows, Panel, Pill, Spinner, fill, type PillTone } from "./ui";
+import { LoadFailed, LoadingRows, Panel, Pill, fill, type PillTone } from "./ui";
 import type { AccountData } from "./useAccountData";
 
 // Long identifiers stay discreet in the UI: start…end, copy for the full value.
@@ -26,7 +26,6 @@ export default function SecuritySection({
   sessionMethods,
   sessionSince,
   sessionExpires,
-  onSignOut,
 }: {
   tools: DashTools;
   pass: PassInfo | null;
@@ -36,11 +35,10 @@ export default function SecuritySection({
   sessionMethods: string[];
   sessionSince: string | null;
   sessionExpires: string | null;
-  onSignOut: () => void;
 }) {
   const d = tools.dict.dashboard;
   const s = d.securityPanel;
-  const { busy, copied, formatDate } = tools;
+  const { copied, formatDate } = tools;
   const accountHref = tools.path("/auth/account");
   const retryAccount = () => account.reload("account");
 
@@ -284,15 +282,6 @@ export default function SecuritySection({
           ) : null}
         </dl>
         <p className="dash-row-note">{s.sessionNote} {s.privacyNote}</p>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm dash-panel-action"
-          disabled={busy !== null}
-          onClick={onSignOut}
-        >
-          <Spinner on={busy === "logout"} />
-          {tools.dict.common.signOut}
-        </button>
       </Panel>
     </>
   );
