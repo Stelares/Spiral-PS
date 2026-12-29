@@ -729,7 +729,7 @@ export async function identityIdForWalletAddress(
   return identity?.id ?? null;
 }
 
-interface WalletUserRow {
+export interface WalletUserRow {
   score: number;
   is_verified: boolean;
   created_at: Date;
@@ -767,20 +767,17 @@ async function readCommunityVerified(walletAddress: string | null): Promise<bool
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
-/**
- * Fresh verification state for an identity, read from the DB.
- * Never trusts the session JWT: the JWT carries no verification
- * snapshot at all (see lib/session.ts).
- */
-export async function getVerificationState(
-  identityId: string,
+/** Pure: an identity's state from the rows its reader fetched. */
+export function verificationStateFromRows(
+  input: {
+    rows: VerificationRow[];
+    walletAddress: string | null;
+    user: WalletUserRow | null;
+    communityVerified: boolean;
+  },
   nowMs = Date.now(),
-): Promise<VerificationState> {
-  const rows = await listVerifications(identityId).catch(() => [] as VerificationRow[]);
-  const walletAddress = await getLinkedWalletAddress(identityId).catch(() => null);
-  const user = walletAddress ? await readWalletUser(walletAddress) : null;
-  const communityVerified = await readCommunityVerified(walletAddress);
-
+): VerificationState {
+  const { rows, walletAddress, user, communityVerified } = input;
   const latestByMethod = new Map<string, VerificationRow>();
   for (const row of rows) {
     if (!latestByMethod.has(row.method)) latestByMethod.set(row.method, row);
@@ -814,6 +811,22 @@ export async function getVerificationState(
     },
     nowMs,
   );
+}
+
+/**
+ * Fresh verification state for an identity, read from the DB.
+ * Never trusts the session JWT: the JWT carries no verification
+ * snapshot at all (see lib/session.ts).
+ */
+export async function getVerificationState(
+  identityId: string,
+  nowMs = Date.now(),
+): Promise<VerificationState> {
+  const rows = await listVerifications(identityId).catch(() => [] as VerificationRow[]);
+  const walletAddress = await getLinkedWalletAddress(identityId).catch(() => null);
+  const user = walletAddress ? await readWalletUser(walletAddress) : null;
+  const communityVerified = await readCommunityVerified(walletAddress);
+  return verificationStateFromRows({ rows, walletAddress, user, communityVerified }, nowMs);
 }
 
 /**
