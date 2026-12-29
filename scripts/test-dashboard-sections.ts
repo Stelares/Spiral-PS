@@ -13,10 +13,9 @@
  *   SESSION_SECRET=<redacted>
  *   SESSION_SECRET=<redacted>
  *
- * (Without SESSION_SECRET the dev server falls back to
- * "dev-fallback-secret-not-for-production"; the script defaults to
- * the same fallback when SESSION_SECRET is unset, so plain
- * `bun run dev` + `bun scripts/test-dashboard-sections.ts` works.)
+ * (P2-11, 2026-12-28: the dev server no longer falls back to a dev
+ * literal — SESSION_SECRET is required on both sides now, so plain
+ * `bun run dev` without it refuses session work.)
  *
  * Checks, over real HTTP against the running app + the component
  * source:
@@ -37,7 +36,11 @@ import { readFileSync } from "node:fs";
 import { signSessionToken } from "../lib/session";
 
 const BASE = process.env.TEST_BASE_URL ?? "http://localhost:3000";
-const SECRET = process.env.SESSION_SECRET ?? "dev-fallback-secret-not-for-production";
+const SECRET = process.env.SESSION_SECRET;
+if (!SECRET) {
+  console.error("Set SESSION_SECRET (same value as the dev server) before running this script.");
+  process.exit(1);
+}
 const secretKey = new TextEncoder().encode(SECRET);
 
 const GOOGLE_IDENTITY = "test-identity-dashboard-nopass";

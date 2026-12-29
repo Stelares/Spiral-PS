@@ -21,6 +21,11 @@ import {
 } from "../lib/discord";
 import { PLANS, freeLimitMessage, planIsActive } from "../lib/plans";
 
+// P2-11 (2026-12-28): lib/crypto.ts no longer falls back to a dev
+// literal — the interaction handler encrypts guild settings, so the
+// suite sets an explicit test secret (never a production value).
+process.env.SESSION_SECRET ??= "test-only-discord-secret-not-production";
+
 let passed = 0;
 let failed = 0;
 function check(name: string, condition: boolean) {
