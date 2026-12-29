@@ -181,6 +181,8 @@ check(
 
 const route = readFileSync("app/api/auth/account-status/route.ts", "utf8");
 check("account-status reads the session, never a caller-supplied id", /searchParams|request\.json/.test(route), false);
+const csp = readFileSync("proxy.ts", "utf8");
+check("CSP lets the human check open its frame", /frame-src 'self' https:\/\/challenges\.cloudflare\.com/.test(csp), true);
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`);
