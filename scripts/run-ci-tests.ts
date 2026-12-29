@@ -58,6 +58,9 @@ const tests = [
   "scripts/test-basic-verification.ts",
   "scripts/test-dashboard-status.ts",
   "scripts/test-discord.ts",
+  "scripts/test-stripe.ts",
+  "scripts/test-stripe-sandbox.ts",
+  "scripts/test-billing-plans.ts",
 ];
 
 let failed = 0;
