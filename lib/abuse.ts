@@ -1,6 +1,12 @@
 import { ensureSchema, getDb } from "./db";
 import { sha256Scoped } from "./crypto";
-import { maskSensitiveInUrl } from "./mask";
+import { clientIp } from "./http";
+import { maskSensitiveInText, maskSensitiveInUrl } from "./mask";
+
+// P2-3 — the client-IP rule lives in exactly one place
+// (lib/http.ts clientIp); this module re-exports it so existing
+// import sites keep working. No second copy of the logic.
+export { clientIp };
 
 /**
  * Abuse controls for the no-wallet (social) path — and an honest note
@@ -57,18 +63,6 @@ export const SOCIAL_FP_HOUR_LIMIT = 2;
  *  the window passes. Wallet verification is unaffected. */
 export const SOCIAL_GUILD_WAVE_HOUR_LIMIT = 10;
 export const SOCIAL_GUILD_WAVE_DAY_LIMIT = 50;
-
-/** The client's public IP, same rule as lib/http clientKey: prefer
- *  x-real-ip, else the LAST x-forwarded-for entry (the one the proxy
- *  appended — the first entries are client-controllable). */
-export function clientIp(request: Request): string {
-  const forwarded = request.headers
-    .get("x-forwarded-for")
-    ?.split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return request.headers.get("x-real-ip")?.trim() || forwarded?.[forwarded.length - 1] || "unknown";
-}
 
 function hashValue(scope: string, value: string): string {
   return sha256Scoped(scope, value);
@@ -132,7 +126,7 @@ export async function socialVelocityBlocked(
     // still apply) rather than blocking every social verification.
     // P2-8: log it — a silent fail-open is how a farm hides. The
     // alert follow-up is an uptime/log monitor on "[abuse]".
-    console.error("[abuse] social velocity store failed (fail-open)", (error as Error)?.message ?? String(error));
+    console.error("[abuse] social velocity store failed (fail-open)", maskSensitiveInText((error as Error)?.message ?? String(error)));
     return { allowed: true };
   }
 }
@@ -166,7 +160,7 @@ export async function recordSocialVelocity(
   } catch (error) {
     // Best-effort only — but P2-8: log it, so a dead velocity store
     // (fail-open caps) is visible instead of silent.
-    console.error("[abuse] recordSocialVelocity failed", (error as Error)?.message ?? String(error));
+    console.error("[abuse] recordSocialVelocity failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
   }
 }
 
@@ -212,7 +206,7 @@ export async function socialGuildWaveBlocked(guildId: string): Promise<boolean> 
   } catch (error) {
     // Velocity store down: fail open (hour/day IP caps still apply)
     // rather than blocking every social verification. P2-8: log it.
-    console.error("[abuse] social guild wave check failed (fail-open)", (error as Error)?.message ?? String(error));
+    console.error("[abuse] social guild wave check failed (fail-open)", maskSensitiveInText((error as Error)?.message ?? String(error)));
     return false;
   }
 }
@@ -298,7 +292,7 @@ export function logAbuse(kind: string, request: Request, detail?: string): void 
       // The other logAbuse callers use fixed paths; only
       // /api/verify/[id] is parametrized with an identifier.
       path: maskSensitiveInUrl(new URL(request.url).pathname),
-      ...(detail ? { detail } : {}),
+      ...(detail ? { detail: maskSensitiveInText(detail) } : {}),
       at: new Date().toISOString(),
     }),
   );
@@ -323,6 +317,6 @@ export async function recordSocialGuildVelocity(guildId: string): Promise<void> 
     );
   } catch (error) {
     // Best-effort only — P2-8: log it so a dead store is visible.
-    console.error("[abuse] recordSocialGuildVelocity failed", (error as Error)?.message ?? String(error));
+    console.error("[abuse] recordSocialGuildVelocity failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
   }
 }

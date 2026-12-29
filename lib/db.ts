@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { newShortCode } from "./short-code";
+import { maskSensitiveInText } from "./mask";
 
 /**
  * Spiral ID database access.
@@ -113,7 +114,7 @@ export function getDb(): Pool | null {
     // (e.g. the provider closing a socket) and crashes the instance.
     // Log and keep serving: the next query opens a fresh connection.
     pool.on("error", (error) => {
-      console.error("[db] idle pool client error", (error as Error)?.message ?? error);
+      console.error("[db] idle pool client error", maskSensitiveInText((error as Error)?.message ?? String(error)));
     });
     globalForDb.spiralPool = pool;
   }
@@ -543,7 +544,7 @@ function backfillShortCodes(pool: Pool): void {
         }
       }
     } catch (error) {
-      console.error("[db] short-code backfill failed", (error as Error)?.message ?? error);
+      console.error("[db] short-code backfill failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
     } finally {
       backfillRunning = false;
     }

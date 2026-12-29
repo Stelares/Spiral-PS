@@ -3,6 +3,7 @@ import { discordIdHash } from "@/lib/crypto";
 import { formatDateShort } from "@/lib/date";
 import { discordConfig, verifyDiscordSignature, DEFAULT_MIN_SCORE } from "@/lib/discord-light";
 import { scoreToPct } from "@/lib/score";
+import { maskSensitiveInText } from "@/lib/mask";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -144,7 +145,7 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       // the reservation made above still counts the slot. Log loudly
       // so a missing row is visible, and keep the success reply.
       await recordGrant(guildId, userId, link.passId).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), (error as Error)?.message);
+        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
       });
       return reply(
         `✅ Verified human — score ${scorePct}/100. The <@&${config.roleId}> role is yours. No documents, no biometrics.`,
@@ -208,7 +209,7 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       // Stage 6: same as the wallet path — the role is granted, so a
       // DB failure here must not report a broken verification.
       await recordGrant(guildId, userId, socialLink.socialPassId).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), (error as Error)?.message);
+        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
       });
       return reply(
         `✅ Community Verified — score ${points}/${SOCIAL_MAX_POINTS}. The <@&${config.roleId}> role is yours. (Discord-only proof, up to 40 points — not the Verified Human seal. Re-verify within ${SOCIAL_REVERIFY_DAYS} days to keep it.)`,
@@ -251,7 +252,7 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
         );
       }
       await recordGrant(guildId, userId, `identity:${identityLink.identityId}`).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), (error as Error)?.message);
+        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
       });
       return reply(
         `✅ Basic Verified — the <@&${decision.roleId}> role is yours. (Authenticated account + human check passed — not the Verified Human seal. The check expires; re-verify at spiralid.com/verify to keep it.)`,
@@ -546,7 +547,7 @@ export async function POST(request: Request) {
         default: return reply("Unknown command. Try `/verify`.");
       }
     } catch (error) {
-      console.error("[discord] interaction failed", interaction.data?.name, (error as Error)?.message);
+      console.error("[discord] interaction failed", interaction.data?.name, maskSensitiveInText((error as Error)?.message ?? String(error)));
       return reply("Something broke on our side. Try again in a minute.");
     }
   };
@@ -599,7 +600,7 @@ export async function POST(request: Request) {
           if (!post.ok) console.error("[discord] followup post failed", post.status, await post.text().catch(() => ""));
         }
       } catch (error) {
-        console.error("[discord] followup edit error", (error as Error)?.message);
+        console.error("[discord] followup edit error", maskSensitiveInText((error as Error)?.message ?? String(error)));
       }
     });
     return NextResponse.json({ type: 5, data: { flags: EPHEMERAL } });

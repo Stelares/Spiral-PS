@@ -21,6 +21,7 @@ import {
   peekLinkCode,
   recordGrant,
 } from "@/lib/discord";
+import { maskSensitiveInText } from "@/lib/mask";
 import {
   RATE_LIMIT_10_PER_MIN,
   RATE_LIMIT_20_PER_MIN,
@@ -102,7 +103,7 @@ export async function POST(request: Request) {
     if (method === "basic") return linkBasic(request, code.trim());
     return linkWallet(request, code.trim());
   } catch (error) {
-    console.error("[discord] link failed", (error as Error)?.message);
+    console.error("[discord] link failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
     return fail("Internal server error", 500, "INTERNAL_ERROR");
   }
 }

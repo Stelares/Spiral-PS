@@ -38,6 +38,9 @@ process.env.STRIPE_PAYMENT_LINK_COMMUNITY = "https://buy.stripe.com/test_communi
 process.env.STRIPE_PAYMENT_LINK_CAMPAIGN = "https://buy.stripe.com/test_campaign";
 process.env.STRIPE_PAYMENT_LINK_PLATFORM = "https://buy.stripe.com/test_platform";
 (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+// P2-3 — simulate requests arriving through the Vercel edge so
+// x-forwarded-for is trusted (see lib/http.ts clientIp).
+process.env.VERCEL = "1";
 
 const db = installFakeDb();
 
@@ -111,7 +114,7 @@ async function postWebhook(
   const rawBody = opts.rawBody ?? JSON.stringify(event);
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    "x-forwarded-for": nextIp(),
+    "x-forwarded-for": nextIp(), "x-vercel-id": "dpl_test-only",
   };
   if (opts.signature !== undefined) headers["stripe-signature"] = opts.signature;
   else headers["stripe-signature"] = sign(rawBody);
@@ -131,7 +134,7 @@ async function postClaim(body: Record<string, unknown>): Promise<Response> {
       headers: {
         "content-type": "application/json",
         origin: "https://www.spiralid.com",
-        "x-forwarded-for": nextIp(),
+        "x-forwarded-for": nextIp(), "x-vercel-id": "dpl_test-only",
       },
       body: JSON.stringify(body),
     }),
@@ -145,7 +148,7 @@ async function postGuildCheck(body: Record<string, unknown>): Promise<Response> 
       headers: {
         "content-type": "application/json",
         origin: "https://www.spiralid.com",
-        "x-forwarded-for": nextIp(),
+        "x-forwarded-for": nextIp(), "x-vercel-id": "dpl_test-only",
       },
       body: JSON.stringify(body),
     }),
@@ -635,7 +638,7 @@ check("guild-check with an unknown plan is 400", resUnknownPlanCheck.status === 
 const resNoOrigin = await guildCheckPost(
   new Request("https://www.spiralid.com/api/stripe/guild-check", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
+    headers: { "content-type": "application/json", "x-forwarded-for": nextIp(), "x-vercel-id": "dpl_test-only" },
     body: JSON.stringify({ guild_id: GUILD_F, plan: "community" }),
   }),
 );

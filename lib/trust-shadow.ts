@@ -24,6 +24,7 @@ import {
   type HistoryProvider,
 } from "./history-provider";
 import { isAddress } from "./address";
+import { maskSensitiveInText } from "./mask";
 
 /**
  * Trust Engine V2 — SHADOW MODE (live in production, decides NOTHING).
@@ -347,7 +348,7 @@ export async function recordTrustShadow(
       let failureReason: string | null = null;
       const signal = await Promise.race([
         solanaPromise.catch((error: unknown) => {
-          failureReason = error instanceof Error ? error.message : String(error);
+          failureReason = maskSensitiveInText(error instanceof Error ? error.message : String(error));
           return null;
         }),
         new Promise<null>((resolve) =>
@@ -441,7 +442,7 @@ export async function recordTrustShadow(
     }
     return v2;
   } catch (error) {
-    console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    console.warn("[trust-shadow] failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     return null;
   }
 }
@@ -486,7 +487,7 @@ async function insertShadowRow(db: Pool, row: TrustShadowRow): Promise<void> {
       ],
     )
     .catch((error: unknown) => {
-      console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : String(error));
+      console.warn("[trust-shadow] insert failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     });
 }
 
@@ -523,7 +524,7 @@ export async function recordTrustShadowSocial(
     }
     return v2;
   } catch (error) {
-    console.warn("[trust-shadow] social failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    console.warn("[trust-shadow] social failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     return null;
   }
 }

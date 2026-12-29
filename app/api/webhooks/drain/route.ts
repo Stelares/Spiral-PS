@@ -3,6 +3,7 @@ import { ensureSchema, getDb } from "@/lib/db";
 import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
 import { drainAuthorized, drainWebhookQueueDb } from "@/lib/webhooks-drain";
 import { deliveryEnabled, loadEndpointsFromEnv } from "@/lib/webhooks-delivery";
+import { maskSensitiveInText } from "@/lib/mask";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error(
       "[webhooks-drain] drain failed",
-      err instanceof Error ? err.message : "unknown",
+      maskSensitiveInText(err instanceof Error ? err.message : "unknown"),
     );
     return NextResponse.json({ success: false, error: "drain_failed" }, { status: 503 });
   }

@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from "@/lib/db";
-import { RATE_LIMIT_60_PER_MIN, fail, guardedRoute, handleError, ok } from "@/lib/http";
+import { RATE_LIMIT_60_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, handleError, ok, rateLimitHeaders, rateLimitInfo, rateLimited } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -30,23 +30,22 @@ const NULLIFIER_HASH_RE = /^[0-9a-f]{64}$/;
  *   proof itself may be invalid — only POST /api/zk/verify
  *   decides that, atomically.
  *
- * Rate-limited (60/min per IP, guardedRoute) so the endpoint
- * cannot be used to sweep hashes at scale. Read-only GET: no
- * CSRF check (skipOrigin) — a GET changes no state, and
- * third-party verifiers call it from their own backends, like
- * POST /api/zk/verify.
+ * Rate-limited (60/min per IP) so the endpoint cannot be used
+ * to sweep hashes at scale. Read-only GET: no CSRF check — a GET
+ * changes no state, and third-party verifiers call it from their
+ * own backends, like POST /api/zk/verify. P2-9 — the limit is
+ * advertised with the same RateLimit-* headers /api/verify/*
+ * emits (limit on every response, Retry-After on a 429), so
+ * callers can self-regulate instead of discovering the limit by
+ * tripping it.
  */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ hash: string }> },
 ) {
   try {
-    const guard = await guardedRoute(request, {
-      scope: "zk-nullifier-lookup",
-      limit: RATE_LIMIT_60_PER_MIN,
-      skipOrigin: true,
-    });
-    if (guard) return guard;
+    const ipRate = await rateLimitInfo(clientKey(request, "zk-nullifier-lookup"), RATE_LIMIT_60_PER_MIN, RATE_LIMIT_WINDOW_1M_MS);
+    if (!ipRate.allowed) return rateLimited(ipRate);
     const { hash } = await params;
     if (!NULLIFIER_HASH_RE.test(hash)) {
       return fail("Nullifier hash must be 64 lowercase hex characters", 400, "VALIDATION_ERROR");
@@ -58,7 +57,7 @@ export async function GET(
       "SELECT 1 FROM v2_zk_nullifiers WHERE nullifier_hash = $1",
       [hash],
     );
-    return ok({ used: rows.length > 0 });
+    return ok({ used: rows.length > 0 }, 200, rateLimitHeaders(ipRate));
   } catch (error) {
     return handleError(error);
   }

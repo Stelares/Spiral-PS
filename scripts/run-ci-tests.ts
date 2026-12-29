@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 
 const tests = [
   "scripts/test-p1p2-fixes.ts",
+  "scripts/test-p2-batch-a.ts",
   "scripts/test-plans.ts",
   "scripts/test-trust-engine.ts",
   "scripts/test-nullifier.ts",
@@ -50,6 +51,7 @@ const tests = [
   "scripts/test-human-check.ts",
   "scripts/test-pass-qr.ts",
   "scripts/test-oidc.ts",
+  "scripts/test-p2-5-p2-6-p2-11.ts",
   "scripts/test-verification-state.ts",
   "scripts/test-auth-identity.ts",
   "scripts/test-basic-verification.ts",

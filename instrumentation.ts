@@ -31,7 +31,7 @@
  * runtimes.
  */
 
-import { maskSensitiveInUrl } from "./lib/mask";
+import { maskSensitiveInText, maskSensitiveInUrl } from "./lib/mask";
 
 export async function register(): Promise<void> {
   // Skip only in the Edge runtime: Next sets NEXT_RUNTIME to
@@ -48,20 +48,24 @@ export async function register(): Promise<void> {
 /** P2-8 / P2-11 extension — a request URL can carry a wallet
  *  address or a long Pass id in the path (/api/verify/0x…,
  *  /api/verify/spiral_…), and a query string can carry an
- *  identifier too: mask them before logging. Shared helper lives
- *  in lib/mask.ts (also used by logAbuse in lib/abuse.ts). */
+ *  identifier too: mask them before logging. P2-4 — the same
+ *  mask runs over error.message: a DB/driver error can echo a
+ *  64-hex commitment/nullifier hash or a path param in its
+ *  message. Shared helpers live in lib/mask.ts (also used by
+ *  logAbuse in lib/abuse.ts and handleError in lib/http.ts). */
 export function onRequestError(
   error: { digest?: string } & Error,
   request: { method: string; url: string },
 ): void {
   // P2-8 — log only digest + error.message, never the stack (it can
   // carry DB/driver error values) and never the raw URL.
+  // P2-4 — the message itself is masked (see above).
   console.error(
     "[node] request error",
     request.method,
     maskSensitiveInUrl(request.url),
     "digest=",
     error?.digest ?? "none",
-    error?.message ?? String(error),
+    maskSensitiveInText(error?.message ?? String(error)),
   );
 }

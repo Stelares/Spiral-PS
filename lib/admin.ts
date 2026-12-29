@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { hashesEqual } from "./crypto";
 import { ensureSchema, getDb } from "./db";
+import { clientIp } from "./http";
 import { getSession, type SessionData } from "./session";
 
 /**
@@ -135,15 +136,10 @@ export async function logAdminAction(input: {
     const db = getDb();
     if (!db) return;
     await ensureSchema(db);
-    // Same IP rule as lib/http.ts clientKey: prefer the
-    // platform-set x-real-ip; the first x-forwarded-for entry is
-    // client-controllable, the last one is appended by the proxy.
-    const forwarded = input.request?.headers
-      .get("x-forwarded-for")
-      ?.split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const ip = input.request?.headers.get("x-real-ip")?.trim() || forwarded?.[forwarded.length - 1] || "unknown";
+    // P2-3 — the client-IP rule lives in exactly one place
+    // (lib/http.ts clientIp); the audit ipHash uses it, never a
+    // second copy of the header logic.
+    const ip = input.request ? clientIp(input.request) : "unknown";
     const ipHash = createHash("sha256").update(`spiral-admin-audit:${ip}`).digest("hex").slice(0, 16);
     await db.query(
       `INSERT INTO v2_admin_audit (identity_id, action, target, before_json, after_json, ip_hash)
