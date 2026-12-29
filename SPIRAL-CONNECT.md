@@ -82,8 +82,11 @@ route (`POST /api/connect/consent`) narrows the grant with
 the scopes the user left checked — a subset of the request, never
 a superset. Tampered `granted_scope` values (unrequested or
 unknown scope names) are dropped, so a tampered form cannot widen
-the grant. A form with no `granted_scope` fields at all (older
-form) falls back to the full requested set. Tests:
+the grant. Browsers submit neither unticked nor disabled boxes, so
+a form with no `granted_scope` fields means every optional
+permission was left off: the grant is `openid` only. Tests:
+`scripts/test-connect-consent.ts` (consent, token, refresh and
+userinfo routes) and
 `scripts/test-connect.ts` (5 `narrowScopes` checks: subset,
 openid always kept, tampered values dropped, dedupe, empty grant
 → openid only).
@@ -99,6 +102,30 @@ succeeded, reply never arrived) finds the family revoked and must
 sign the user in again. Test:
 `scripts/test-connect-e2e.ts` — replaying the rotated token fails
 with `invalid_grant` AND the replacement token is dead too.
+
+## Current claims on refresh
+
+A refresh reads the person's current state (Verified Human, Basic
+Verified, score band, handle) and puts that in the new access and ID
+tokens; it does not repeat what was true at sign-in. The code and the
+refresh token carry an encrypted reference to the pass or identity
+the subject came from (inside the existing `claims` JSON, so there is
+no schema change). It is never a claim and never leaves the server.
+
+- State cannot be read: `503 temporarily_unavailable`. The presented
+  refresh token is not spent; retry with the same one.
+- The pass or identity no longer exists: `invalid_grant`.
+- Refresh tokens issued before this existed have no reference. They
+  keep working with the claims they were issued with, but rotating
+  them does not extend their expiry, so they end within 30 days of
+  their last issue and the next sign-in replaces them.
+
+Access tokens and `/userinfo` still show the state at the moment the
+access token was issued (up to one hour). Clients that need a fresher
+answer should refresh.
+
+Tests: `scripts/test-connect-consent.ts` (no database) and
+`scripts/test-connect-refresh-db.ts` (local Postgres only).
 
 ## Pending (needs Dev / a later step)
 

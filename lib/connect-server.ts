@@ -16,6 +16,13 @@ import { connectSigningKey, credentialJwks, scoreBand } from "./credential";
 import { SITE_URL } from "./pass";
 import { secretCandidates, sha256Hex } from "./crypto";
 import { hashesEqual } from "./auth-identity";
+import {
+  openConnectOwner,
+  readConnectProfile,
+  sealConnectOwner,
+  type ConnectOwner,
+  type ReadConnectProfile,
+} from "./connect-profile";
 
 /**
  * Spiral Connect server (Roadmap §3, slice C) — DB-backed OAuth 2.0 /
@@ -36,6 +43,8 @@ import { hashesEqual } from "./auth-identity";
  *   signing key (same key as /.well-known/jwks.json publishes).
  * - Refresh tokens are opaque 32-byte values, stored hashed, 30-day
  *   TTL, rotated on every use (old token revoked, rotation linked).
+ *   A refresh reads the person's current state; it never re-issues
+ *   the claims stored at sign-in.
  * - The pairwise `sub` is per (pass, client): clients cannot link
  *   the same person. Wallet address and exact score are NEVER
  *   claims — they are not scopes at all.
@@ -104,6 +113,8 @@ export interface CodeGrant {
   scopes: ConnectScope[];
   nonce: string | null;
   profile: ConnectProfile;
+  /** Sealed ConnectOwner; null on grants stored before it existed. */
+  owner: string | null;
 }
 
 export interface IssuedTokens {
@@ -128,6 +139,7 @@ interface RefreshRow {
   clientId: string;
   scopes: ConnectScope[];
   profile: ConnectProfile;
+  owner: string | null;
   createdAtMs: number;
   expiresAtMs: number;
   revokedAtMs: number | null;
@@ -227,6 +239,16 @@ function parseProfileJson(value: unknown): ConnectProfile {
   };
 }
 
+/** The owner lives in the claims JSON, so no column had to be added. */
+function claimsJson(row: { profile: ConnectProfile; owner: string | null }): string {
+  return JSON.stringify(row.owner ? { ...row.profile, owner: row.owner } : row.profile);
+}
+
+function parseOwnerJson(value: unknown): string | null {
+  const owner = ((value ?? {}) as { owner?: unknown }).owner;
+  return typeof owner === "string" && owner ? owner : null;
+}
+
 /** Postgres-backed store (used whenever a database is configured). */
 function pgStore(pool: Pool): ConnectStore {
   return {
@@ -271,7 +293,7 @@ function pgStore(pool: Pool): ConnectStore {
         [
           row.codeHash, row.clientId, row.subject, row.redirectUri,
           JSON.stringify(row.scopes), row.codeChallenge, row.nonce,
-          JSON.stringify(row.profile), row.expiresAtMs,
+          claimsJson(row), row.expiresAtMs,
         ],
       );
     },
@@ -297,6 +319,7 @@ function pgStore(pool: Pool): ConnectStore {
         codeChallenge: row.code_challenge,
         nonce: row.nonce,
         profile: parseProfileJson(row.claims),
+        owner: parseOwnerJson(row.claims),
         createdAtMs: new Date(row.created_at).getTime(),
         expiresAtMs: new Date(row.expires_at).getTime(),
       };
@@ -307,7 +330,7 @@ function pgStore(pool: Pool): ConnectStore {
          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), $7)`,
         [
           row.tokenHash, row.subject, row.clientId, JSON.stringify(row.scopes),
-          JSON.stringify(row.profile), row.expiresAtMs, row.rotatedFromHash,
+          claimsJson(row), row.expiresAtMs, row.rotatedFromHash,
         ],
       );
     },
@@ -328,6 +351,7 @@ function pgStore(pool: Pool): ConnectStore {
         clientId: row.client_id,
         scopes: parseScopesJson(row.scopes),
         profile: parseProfileJson(row.claims),
+        owner: parseOwnerJson(row.claims),
         createdAtMs: new Date(row.created_at).getTime(),
         expiresAtMs: new Date(row.expires_at).getTime(),
         revokedAtMs: row.revoked_at ? new Date(row.revoked_at).getTime() : null,
@@ -731,6 +755,7 @@ export async function issueCodeDB(input: {
   codeChallenge: string;
   nonce?: string | null;
   profile: ConnectProfile;
+  owner?: ConnectOwner;
   nowMs?: number;
 }): Promise<{ code: string; expiresAtMs: number }> {
   await ensureConnectSchema();
@@ -753,6 +778,7 @@ export async function issueCodeDB(input: {
     codeChallenge: input.codeChallenge,
     nonce: input.nonce ?? null,
     profile: input.profile,
+    owner: input.owner ? sealConnectOwner(input.owner) : null,
     createdAtMs: nowMs,
     expiresAtMs: nowMs + CONNECT_CODE_TTL_MS,
   });
@@ -789,6 +815,7 @@ export async function redeemCodeDB(
     scopes: row.scopes,
     nonce: row.nonce,
     profile: row.profile,
+    owner: row.owner,
   };
 }
 
@@ -861,19 +888,26 @@ async function storeRefreshToken(input: {
   clientId: string;
   scopes: ConnectScope[];
   profile: ConnectProfile;
+  owner: string | null;
   rotatedFromHash?: string | null;
+  /** Upper bound on the expiry, for a token that must not be extended. */
+  maxExpiresAtMs?: number;
   nowMs?: number;
 }): Promise<{ token: string; hash: string; expiresAtMs: number }> {
   const nowMs = input.nowMs ?? Date.now();
   const token = randomBytes(32).toString("base64url");
   const hash = sha256Hex(token);
-  const expiresAtMs = nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000;
+  const expiresAtMs = Math.min(
+    nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000,
+    input.maxExpiresAtMs ?? Infinity,
+  );
   await activeStore().putRefresh({
     tokenHash: hash,
     subject: input.subject,
     clientId: input.clientId,
     scopes: input.scopes,
     profile: input.profile,
+    owner: input.owner,
     createdAtMs: nowMs,
     expiresAtMs,
     revokedAtMs: null,
@@ -889,6 +923,8 @@ export async function issueTokens(input: {
   scopes: ConnectScope[];
   nonce?: string | null;
   profile: ConnectProfile;
+  /** Sealed owner from the redeemed code. */
+  owner?: string | null;
   nowMs?: number;
 }): Promise<IssuedTokens> {
   await ensureConnectSchema();
@@ -913,6 +949,7 @@ export async function issueTokens(input: {
     clientId: input.clientId,
     scopes: input.scopes,
     profile: input.profile,
+    owner: input.owner ?? null,
     nowMs: input.nowMs,
   });
   return {
@@ -987,12 +1024,20 @@ export async function verifyIdToken(
  * the user in again. That is the price of reuse detection; the
  * alternative (silent acceptance of replays) lets a stolen rotated
  * token mint fresh access tokens indefinitely.
+ *
+ * Claims are read again on every refresh, before the presented token
+ * is spent: if the state cannot be read the call fails with
+ * Error("temporarily_unavailable") and the same token still works. A
+ * pass or identity that no longer exists fails with invalid_grant.
+ * A token stored without an owner cannot be read again; it keeps the
+ * claims it was issued with, and rotating it never moves its expiry.
  */
 export async function refreshTokens(
   refreshToken: string,
   clientId: string,
   requestedScopes?: ConnectScope[],
   nowMs?: number,
+  readProfile: ReadConnectProfile = readConnectProfile,
 ): Promise<IssuedTokens> {
   await ensureConnectSchema();
   const now = nowMs ?? Date.now();
@@ -1014,6 +1059,19 @@ export async function refreshTokens(
     }
   }
   const scopes = requestedScopes ?? row.scopes;
+  let profile = row.profile;
+  if (row.owner) {
+    let current: ConnectProfile | null;
+    try {
+      const owner = openConnectOwner(row.owner);
+      current = owner ? await readProfile(owner, row.profile.authTime) : null;
+    } catch (error) {
+      console.error("[connect] refresh could not read current state", (error as Error)?.message ?? error);
+      throw new Error("temporarily_unavailable");
+    }
+    if (!current) throw new Error("invalid_grant");
+    profile = current;
+  }
   // Revoke the presented token BEFORE issuing the replacement.
   // The UPDATE is conditional on revoked_at IS NULL, so only one
   // concurrent refresh of the same token can win. A loser is reuse.
@@ -1027,14 +1085,14 @@ export async function refreshTokens(
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
     nowSeconds,
   });
   const idToken = await signIdToken({
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
     nonce: null,
     nowSeconds,
   });
@@ -1042,7 +1100,9 @@ export async function refreshTokens(
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
+    owner: row.owner,
+    maxExpiresAtMs: row.owner ? undefined : row.expiresAtMs,
     rotatedFromHash: row.tokenHash,
     nowMs: now,
   });
