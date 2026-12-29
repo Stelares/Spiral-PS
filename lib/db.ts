@@ -260,8 +260,8 @@ CREATE TABLE IF NOT EXISTS v2_stripe_orders (
 );
 -- Stage 6 (2026-12-18): webhook event dedup. Stripe retries a
 -- delivery for days on 500 and can deliver the same event twice;
--- the event id is recorded first (see recordStripeEvent in
--- lib/stripe.ts) so a retry is a no-op instead of a reprocess.
+-- the event id is recorded together with the event's changes (see
+-- recordStripeEvent in lib/stripe.ts), so a finished event runs once.
 CREATE TABLE IF NOT EXISTS v2_stripe_events (
   event_id TEXT PRIMARY KEY,
   event_type TEXT NOT NULL,
@@ -516,6 +516,10 @@ ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_status TEXT;
 ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_intent_id TEXT;
 CREATE INDEX IF NOT EXISTS v2_stripe_orders_payment_intent_idx ON v2_stripe_orders (payment_intent_id);
 ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS order_session_id TEXT;
+-- The plan the owner had set by hand when a paid order replaced it, so
+-- it can come back when that order ends. NULL when there is none.
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS manual_plan TEXT;
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS manual_ends_at TIMESTAMPTZ;
 -- Latest known state of a Stripe checkout session, subscription or
 -- payment intent. Kept apart from the orders because Stripe may
 -- deliver an end event before the checkout event that creates the order.
@@ -526,6 +530,34 @@ CREATE TABLE IF NOT EXISTS v2_stripe_object_states (
   event_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Orders recorded before object states existed (payment_status NULL)
+-- left no mark when they ended, except on the server's plan row, and the
+-- next plan change overwrites that. So note the ones that provably had
+-- not ended, before anything overwrites the proof. Either:
+-- - the order wrote the plan the server has now (ending it would have
+--   rewritten the row), or
+-- - no subscription end was received since the order was created, the
+--   event log reaches back that far, and the server is not on Free
+--   for a reason this order could explain.
+-- Later Stripe events override this state; an existing one is kept.
+INSERT INTO v2_stripe_object_states (object_id, state, reason, event_at)
+SELECT COALESCE(o.subscription_id, o.session_id), 'active', 'paid-before-tracking', o.claimed_at
+FROM v2_stripe_orders o
+JOIN v2_guild_plans p ON p.guild_id_hash = o.guild_id_hash
+  OR (p.guild_id_hash IS NULL AND o.guild_id_hash IS NULL AND p.guild_id = o.guild_id)
+WHERE o.payment_status IS NULL AND o.claimed_at IS NOT NULL
+  AND (
+    (p.plan = o.plan
+      AND (p.order_session_id IS NULL OR p.order_session_id = o.session_id)
+      AND p.updated_at BETWEEN o.claimed_at - interval '1 minute' AND o.claimed_at + interval '1 minute')
+    OR (NOT (p.plan = 'free' AND (p.order_session_id IS NULL OR p.order_session_id IN ('manual', o.session_id)))
+      AND o.created_at >= (SELECT min(received_at) FROM v2_stripe_events)
+      AND NOT EXISTS (
+        SELECT 1 FROM v2_stripe_events e
+        WHERE e.event_type = 'customer.subscription.deleted' AND e.received_at >= o.created_at
+      ))
+  )
+ON CONFLICT (object_id) DO NOTHING;
 `;
 
 /**
