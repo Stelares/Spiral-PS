@@ -15,7 +15,7 @@ export const ptBRD = {
     noCodeTextB: " no seu servidor e toque no botão que ele enviar.",
     noCodeBtn: "Como o bot funciona",
     signedOutIntro:
-      "Duas formas de provar que você é humano — escolha uma. O link expira em 15 minutos, então não saia desta aba por muito tempo.",
+      "Três formas de provar que você é humano — escolha uma. O link expira em 15 minutos, então não saia desta aba por muito tempo.",
     walletTitle: "Com carteira (mais forte):",
     walletText: " conecte sua carteira e assine uma mensagem gratuita — pontuação de 0 a 100, selo de Humano Verificado aos 50.",
     verifyWalletBtn: "Verificar com carteira",
@@ -61,6 +61,23 @@ export const ptBRD = {
     linkConfirmText:
       "Vincular este Spiral Pass à sua conta do Discord? Um passe, uma conta do Discord — é isso que deixa os bots caros.",
     linkClaimBtn: "Vincular e receber cargo",
+    linking: "Vinculando…",
+    aboutLoading: "Verificando de qual conta do Discord é este link…",
+    aboutAccount: "Este link conecta a conta do Discord ",
+    aboutServer: " no servidor ",
+    aboutEnd: ". Continue só se essa conta for sua e se foi você quem executou /verify lá.",
+    aboutUnknown:
+      "Não conseguimos descobrir de qual conta do Discord é este link. Continue só se foi você quem executou /verify. Se alguém enviou este link para você, feche esta página.",
+    otherLinkA: "Sua Spiral ID já está vinculada a ",
+    otherLinkUnknown: "outra conta do Discord",
+    otherLinkB:
+      ". Se essa conta não for sua, ou se você quiser usar outra, desvincule aqui. Os cargos da Spiral ID nela também são removidos.",
+    unlinkBtn: "Desvincular essa conta",
+    unlinking: "Desvinculando…",
+    unlinked: "Desvinculada. Os cargos da Spiral ID foram removidos.",
+    unlinkedRolesLeft:
+      "Desvinculada, mas o Discord não deixou remover o cargo em pelo menos um servidor. Um administrador de lá pode removê-lo manualmente.",
+    unlinkError: "Falha ao desvincular. Tente novamente em um minuto.",
   },
   giveaway: {
     metaTitle: "Spiral ID para Sorteios",
@@ -151,7 +168,7 @@ export const ptBRD = {
     addBot: "Adicionar o bot",
     claimTitle: "Ative-o no seu servidor",
     claimText:
-      "Cole o ID do seu servidor do Discord e o e-mail usado no pagamento. Para copiar o ID do servidor: ative o Modo Desenvolvedor no Discord, clique com o botão direito no nome do servidor, Copiar ID do Servidor.",
+      "Cole o ID do seu servidor do Discord e o e-mail usado no pagamento. Se você não escolheu um servidor antes de pagar, entre com a conta Spiral ID vinculada ao seu Discord — verificamos se você é admin do servidor. Para copiar o ID do servidor: ative o Modo Desenvolvedor no Discord, clique com o botão direito no nome do servidor, Copiar ID do Servidor.",
     claimGuildLabel: "ID do servidor do Discord",
     claimGuildPlaceholder: "1582737720625860640",
     claimEmailLabel: "E-mail usado no checkout",
@@ -256,7 +273,7 @@ export const ptBRD = {
     spiralBtn: "Continuar com Spiral ID",
     starting: "Iniciando login…",
     googleNote:
-      "O login com Google é uma opção do integrador: a Spiral ID não fornece um provedor Google. O app que integra o Spiral Connect configura seu próprio cliente OAuth do Google e URI de redirecionamento; a Spiral ID nunca vê credenciais do Google.",
+      "Este botão representa a opção de Google do próprio integrador, por isso não faz nada nesta demonstração. O app que quiser oferecê-la configura seu próprio cliente OAuth do Google e URI de redirecionamento, e a Spiral ID não participa desse login. Para usar o Google com a Spiral ID, escolha “Continuar com Spiral ID”.",
     demoNoteA: "Continuar com Spiral ID executa o fluxo real para o cliente público de demonstração ",
     demoNoteB:
       ": seu navegador gera o verificador e o desafio PKCE, você entra com sua carteira e aprova os escopos solicitados, e a página de callback mostra os claims verificados do ID-token (seu ID privado para este app, Humano Verificado, faixa de pontuação). Escopos aqui: openid + verified_human + score_band — sem endereço de carteira, sem pontuação exata.",
@@ -288,7 +305,7 @@ export const ptBRD = {
       },
     ],
     googlePara:
-      "O Google aparece como opção porque os integradores podem oferecê-lo junto com a Spiral ID — cada integrador configura seu próprio provedor Google. A Spiral ID não cria provedor Google nem chama nenhuma API do Google. Chaves de acesso/WebAuthn são um passo futuro, aguardando uma decisão de suporte de navegador/plataforma.",
+      "O Google aparece como opção porque os integradores podem oferecê-lo junto com a Spiral ID — cada integrador configura seu próprio provedor Google para isso. À parte disso, as contas da Spiral ID podem entrar com carteira, Google ou passkey.",
   },
   account: {
     metaTitle: "Conta",
@@ -324,6 +341,10 @@ export const ptBRD = {
     signOutEverywhere: "Sair em todos os lugares",
     signOutHere: "Sair aqui",
     unlinkBtn: "Desvincular",
+    unlinkWarning: "Desvincular encerra sua sessão em todos os outros dispositivos e navegadores. Você continua conectado aqui.",
+    unlinkConfirmBtn: "Desvincular",
+    unlinkKeepBtn: "Manter",
+    unlinkSessionsRemain: "Desvinculado, mas não foi possível encerrar as sessões nos seus outros dispositivos. Use “Sair em todos os lugares” abaixo.",
     unlinkedSuffixM: " desvinculado.",
     unlinkedSuffixF: " desvinculada.",
     unlinkError: "Não foi possível desvincular esse método de login.",
@@ -339,12 +360,12 @@ export const ptBRD = {
     metaDescription: "Como a Spiral ID trata seus dados: prova de humanidade sem documentos ou biometria.",
     eyebrow: "Privacidade",
     title: "Política de Privacidade",
-    updated: "Última atualização: 15 de dezembro de 2026",
+    updated: "Última atualização: 29 de dezembro de 2026",
     divergenceNote:
       "Esta página é uma tradução do original em inglês. Em caso de divergência, prevalece a versão em inglês.",
     introA: "A Spiral ID permite provar que você é humano ",
     introB:
-      ". Esta política explica, em linguagem simples, a pequena quantidade de dados que tratamos, por quê, e as escolhas que você tem. Para dúvidas ou pedidos de privacidade, entre em contato pelo ",
+      ". Esta política explica, em linguagem simples, os dados que tratamos, por quê, e as escolhas que você tem. Para dúvidas ou pedidos de privacidade, entre em contato pelo ",
     introC: ".",
     sections: [
       {
@@ -354,7 +375,7 @@ export const ptBRD = {
           "Nenhum documento oficial, passaporte ou número de identidade.",
           "Nenhuma biometria: sem impressão digital, reconhecimento facial ou escaneamento de íris.",
           "Nenhuma senha, frase-semente ou chave privada — nunca as digite em nenhum lugar que afirme ser a Spiral ID.",
-          "Nenhum nome, endereço de e-mail ou número de telefone é necessário para se verificar ou ter um Spiral Pass.",
+          "Nenhum nome, endereço de e-mail ou número de telefone é necessário para se verificar com uma carteira e ter um Spiral Pass. Entrar com o Google e comprar um plano envolvem um endereço de e-mail, como descrito abaixo.",
           "Nunca assumimos a custódia dos seus fundos. Assinar uma mensagem de login é gratuito e não move nada.",
         ],
         leaded: [],
@@ -381,6 +402,38 @@ export const ptBRD = {
             text: "um nonce único (um valor aleatório que você assina para provar o controle da carteira), armazenado criptografado e válido por cerca de 10 minutos, e um cookie de sessão descrito abaixo.",
           },
           {
+            lead: "Login com Google, se você usar:",
+            text: "pedimos ao Google seu perfil básico e seu endereço de e-mail para fazer o login. Armazenamos um hash do identificador da sua conta do Google, um hash do seu e-mail e uma versão mascarada dele (como d•••@•••.com). Não armazenamos o endereço em si, seu nome nem sua foto, e nunca vemos sua senha do Google.",
+          },
+          {
+            lead: "Passkeys, se você criar:",
+            text: "o identificador da passkey, sua chave pública, um contador de uso, o tipo de autenticador e como ele se conecta, e quando ela foi criada e usada pela última vez. Sua impressão digital, seu rosto ou o PIN do aparelho ficam no seu aparelho e nunca são enviados para nós.",
+          },
+          {
+            lead: "Códigos de recuperação, se você gerar:",
+            text: "apenas um hash de cada código.",
+          },
+          {
+            lead: "Discord, se você vincular:",
+            text: "seu ID de usuário do Discord, criptografado, e um hash dele usado nas buscas; o servidor em que você se verificou; e o cargo concedido. As configurações feitas por administradores de servidores (IDs de servidor e de cargo, pontuação mínima) também são armazenadas. Um registro das decisões de cargo guarda o ID do servidor, a pontuação e o resultado, e identifica você apenas por um hash.",
+          },
+          {
+            lead: "Verificação no Discord sem carteira, se você escolher:",
+            text: "a idade da sua conta do Discord, quando você entrou no servidor, seus cargos e se você impulsiona o servidor, além da pontuação resultante.",
+          },
+          {
+            lead: "Identificação do navegador, apenas na verificação no Discord sem carteira:",
+            text: "seu navegador combina versão, idioma, plataforma, tamanho da tela, fuso horário, número de processadores, memória e suporte a toque em um único hash e envia apenas esse hash. Armazenamos um novo hash dele, com um hash do seu endereço IP e a data, para limitar quantas verificações vêm de um mesmo navegador ou rede. Isso não é usado para publicidade nem para seguir você em outros sites.",
+          },
+          {
+            lead: "Compras, se você comprar um plano:",
+            text: "o Stripe processa o pagamento e nunca recebemos o número do seu cartão. Armazenamos o e-mail usado no checkout, o plano, os identificadores do checkout e da assinatura no Stripe e o servidor do Discord ao qual o plano se destina.",
+          },
+          {
+            lead: "Spiral Connect e provas de conhecimento zero, se você usar:",
+            text: "no Connect, o app que você autorizou, as permissões e informações que aprovou e hashes dos códigos e tokens emitidos. Nas provas, um compromisso criptográfico e um hash que impede o uso repetido da mesma prova; o segredo por trás deles fica no seu navegador.",
+          },
+          {
             lead: "Chaves de API, se você criar:",
             text: "apenas o hash com salt de cada chave — nunca a chave em si — além de um rótulo que você escolhe, uma contagem de uso e a hora do último uso.",
           },
@@ -398,6 +451,7 @@ export const ptBRD = {
         heading: "Cookies",
         paras: [
           "Usamos um cookie de sessão assinado, http-only e Secure para mantê-lo conectado por até 30 dias. Sair limpa o cookie e revoga essa sessão no nosso servidor. Não usamos este cookie para publicidade.",
+          "Também usamos outros dois cookies: um, por cerca de 10 minutos, para concluir o login com Google com segurança, e outro, por até um ano, para lembrar o idioma que você escolheu. O armazenamento local do seu navegador guarda quais notificações você já leu e, se você usar provas de conhecimento zero, o segredo por trás delas.",
         ],
         items: [],
         leaded: [],
@@ -428,6 +482,14 @@ export const ptBRD = {
             text: "para ler a atividade pública, enviamos o endereço da carteira sendo pontuada para endpoints RPC públicos das redes relevantes. Esses operadores podem ver o endereço consultado, como qualquer pessoa pode em um explorador de blocos.",
           },
           {
+            lead: "Google, Discord e Stripe:",
+            text: "participam apenas quando você usa o login com Google, os recursos do Discord ou um plano pago, e cada um trata seus dados de acordo com a própria política de privacidade.",
+          },
+          {
+            lead: "Apps que você conecta:",
+            text: "um app que você autoriza pelo Spiral Connect recebe as informações mostradas na tela de consentimento que você aprovar.",
+          },
+          {
             lead: "Provedores de infraestrutura:",
             text: "provedores de hospedagem, banco de dados, limitação de taxa e e-mail processam dados em nosso nome para que o serviço funcione. Eles podem operar em outros países, então os dados podem ser processados fora do seu país.",
           },
@@ -452,7 +514,7 @@ export const ptBRD = {
       {
         heading: "Por quanto tempo guardamos os dados",
         paras: [
-          "Seu endereço de carteira, pontuação, configurações do passe e hashes de chaves de API são mantidos enquanto sua Spiral ID existir, até você excluí-los ou nos pedir. Nonces expiram em minutos e sessões em 30 dias; registros de sessões revogadas e dados de limitação de taxa são mantidos apenas pelo tempo necessário para a segurança. Logs do servidor e eventuais backups são mantidos apenas pelo tempo razoavelmente necessário para operações e segurança, e depois excluídos ou sobrescritos no curso normal.",
+          "Seu endereço de carteira, pontuação, configurações do passe, hashes de chaves de API, métodos de login vinculados, vínculos com o Discord e registros de compra são mantidos enquanto sua Spiral ID existir, até você removê-los onde o serviço permite ou nos pedir a exclusão. O registro das decisões de cargo no Discord e os hashes de navegador e de endereço IP usados contra abusos não têm hoje uma data automática de exclusão. Nonces expiram em minutos e sessões em 30 dias; registros de sessões revogadas e dados de limitação de taxa são mantidos apenas pelo tempo necessário para a segurança. Logs do servidor e eventuais backups são mantidos apenas pelo tempo razoavelmente necessário para operações e segurança, e depois excluídos ou sobrescritos no curso normal.",
         ],
         items: [],
         leaded: [],
@@ -461,7 +523,7 @@ export const ptBRD = {
         heading: "Suas escolhas e direitos",
         paras: [
           {
-            pre: "No seu painel, você pode tornar seu passe privado, alterar ou remover seu handle, revogar chaves de API e sair. Para solicitar acesso, correção ou exclusão dos seus dados da Spiral ID — ou para se opor a um uso, restringi-lo, ou retirar o consentimento quando o consentimento era a base — envie um e-mail para ",
+            pre: "No seu painel, você pode tornar seu passe privado, alterar ou remover seu handle, revogar chaves de API e sair. Você pode desvincular um método de login na página da sua conta e desvincular o Discord com o comando /unlink do bot. Ainda não existe um botão para excluir a conta inteira. Para solicitar acesso, correção ou exclusão dos seus dados da Spiral ID — ou para se opor a um uso, restringi-lo, ou retirar o consentimento quando o consentimento era a base — envie um e-mail para ",
             link: "privacy@spiralid.com",
             post: ". Para não agirmos sobre os dados de outra pessoa, podemos pedir que você assine uma mensagem com sua carteira para provar que a controla; não pediremos documentos, sua frase-semente ou sua chave privada. Responderemos dentro do prazo exigido pela lei aplicável a você.",
           },
@@ -661,7 +723,6 @@ export const ptBRD = {
     metaTitle: "Painel",
     metaDescription:
       "Seu painel Spiral ID: pontuação de humanidade, visibilidade do Spiral Pass e handle.",
-    eyebrow: "Spiral ID — Painel",
     navAria: "Seções do painel",
     copied: "Copiado ✓",
     copy: "Copiar",
@@ -706,29 +767,6 @@ export const ptBRD = {
       "Credencial Basic Verified emitida. Ela prova apenas que sua conta passou no human check — nunca o selo Verified Human.",
     basicCredentialCopied: "Credencial Basic Verified copiada.",
     basicCredentialFailed: "Não foi possível emitir a credencial Basic Verified.",
-    zkNeedsSeal:
-      "Provas de conhecimento zero precisam do selo Verified Human — 50+ pontos, um human check recente e uma carteira ativa há mais de 90 dias.",
-    zkCommitmentRegistered:
-      "Commitment ZK registrado por 30 dias. Guarde seu segredo — perdê-lo significa que este commitment não pode ser usado.",
-    zkCommitmentFailed: "Não foi possível registrar o commitment ZK.",
-    zkAudienceInvalid:
-      "A audiência deve ter de 1 a 64 caracteres: letras, números, ponto, hífen ou sublinhado.",
-    zkProofVerified:
-      "Prova de conhecimento zero verificada — nenhuma carteira ou pontuação exata foi revelada.",
-    zkProofFailed: "Não foi possível criar a prova ZK.",
-    zkProofArtifactFailed:
-      "Não foi possível carregar os arquivos de prova. Verifique sua conexão e tente novamente.",
-    zkProofTimeout:
-      "A prova demorou demais neste aparelho. Feche outras abas e tente novamente.",
-    zkScopedInvalid:
-      "App e ação devem ter de 1 a 32 caracteres: letras, números, hífen ou sublinhado — sem pontos.",
-    zkAppLabel: "ID do app",
-    zkAppPlaceholder: "App — ex.: meu-app-discord",
-    zkActionLabel: "ID da ação",
-    zkActionPlaceholder: "Ação — ex.: votar",
-    zkScopedNote:
-      "Restrinja a prova a um app + uma ação: o mesmo segredo prova separadamente por app e ação, então uma prova não pode ser reutilizada em outro lugar. Deixe os dois em branco para provar para a audiência acima.",
-    zkScopedAudienceLabel: "Audiência com escopo",
     loadErrorTitle: "Não foi possível carregar seu painel",
     loadErrorText: "Verifique sua conexão e tente novamente.",
     tryAgain: "Tentar novamente",
@@ -736,16 +774,6 @@ export const ptBRD = {
     // Checklist de início (Área 3): verificar → pass → selo, a
     // partir do estado real da conta. Só aparece enquanto algo
     // estiver pendente — uma conta pronta nunca vê isso.
-    onboarding: {
-      title: "O que fazer agora",
-      pending: "A fazer",
-      verifyLabel: "Verifique sua conta",
-      verifyHint: "Faça o human check — sem carteira — ou vincule uma carteira.",
-      passLabel: "Crie seu Spiral Pass",
-      passHint: "Verifique-se uma vez e seu pass é criado com sua pontuação.",
-      sealLabel: "Ganhe o selo Verified Human",
-      sealHint: "Pontuação 50+, um human check recente e uma carteira ativa há mais de 90 dias.",
-    },
     mobileScoreVerified: "Verified Human, pontuação {n} de 100",
     mobileScoreUnverified: "Pontuação {n} de 100, ainda não verificado",
     bell: {
@@ -802,6 +830,18 @@ export const ptBRD = {
       sessionExpiringTitle: "A sessão expira em breve",
       sessionExpiringBody: "Este login termina em {date}. Entre novamente para continuar.",
       soon: "em breve",
+      humanCheckExpiredTitle: "Seu human check expirou",
+      humanCheckExpiredBody: "Ele valia até {date}. Renove para manter ou conquistar sua verificação.",
+      humanCheckExpiringTitle: "Seu human check expira em breve",
+      humanCheckExpiringBody: "Ele vale até {date}. Renove antes disso para nada expirar.",
+      scoreStaleTitle: "Sua pontuação precisa de revalidação",
+      scoreStaleBody: "Ela foi salva há mais de 90 dias. Recalcule para atualizar seu passe.",
+      recoveryNoneTitle: "Você não tem códigos de recuperação",
+      recoveryNoneBody: "Eles são o caminho de volta se você perder todos os métodos de login.",
+      recoveryLowTitle: "Restam poucos códigos de recuperação",
+      recoveryLowBody: "Códigos restantes: {n}. Gere um novo conjunto antes que acabem.",
+      singleMethodTitle: "Só um jeito de entrar",
+      singleMethodBody: "Vincule um segundo método para que perder um nunca bloqueie seu acesso.",
     },
     noPass: {
       basicIntroA: "Sua conta logada passou no human check",
@@ -840,19 +880,9 @@ export const ptBRD = {
       devPanelText:
         "Chaves de API e a credencial de selo assinada precisam de um Spiral Pass — elas provam coisas sobre um passe, e não há passe aqui ainda. Se você passou no human check, emita uma credencial Basic Verified em Visão geral: ela prova apenas que sua conta passou no check, para uma comunidade.",
       verifyToCreate: "Verifique-se para criar seu passe",
-      securityNoteNoPass:
-        "Sem senha, documento ou biometria — seu método de login é a chave. Só o estado atual; nenhum histórico de atividade é registrado.",
-    },
-    panelEyebrows: {
-      pass: "01 — Sua prova",
-      score: "02 — O mecanismo",
-      developers: "03 — Para comunidades",
-      security: "04 — Sem senha para vazar",
     },
     passTitle: "Spiral Pass",
-    scoreTitle: "Detalhamento da pontuação",
     devTitle: "Para desenvolvedores",
-    securityTitle: "Segurança",
     docsLink: "Documentação →",
     trustLink: "Confiança →",
     signInMethod: "Método de login",
@@ -885,9 +915,6 @@ export const ptBRD = {
       recheckScore: "Recalcular pontuação",
       viewPublicPass: "Ver passe público",
       previewPrivate: "Pré-visualizar passe (privado)",
-      thresholdSeal: "selo 50",
-      verifiedState: "✓ Humano Verificado",
-      notVerifiedState: "Ainda não verificado",
     },
     passPanel: {
       publicBadge: "Público",
@@ -912,12 +939,10 @@ export const ptBRD = {
       makePublicAria: "Tornar o Spiral Pass público",
       nowPrivate: "Seu Spiral Pass agora é privado.",
       nowPublic: "Seu Spiral Pass é público. Compartilhe seu link!",
-      shareLabel: "3 · Compartilhar",
       copyPassLink: "Copiar link do passe",
       passLinkCopied: "Link do Spiral Pass copiado.",
       viewPass: "Ver passe →",
       previewPrivateLink: "Pré-visualizar (privado) →",
-      makePublicFirstTitle: "Torne seu passe público primeiro",
       makePublicFirstNote: "Torne seu passe público para copiar e compartilhar o link.",
       embedBadge: "Incorporar selo",
       embedPublicText: "Mostre seu selo no seu site ou perfil:",
@@ -925,6 +950,8 @@ export const ptBRD = {
         "Torne seu passe público primeiro — o selo só carrega para passes públicos.",
       copyBadgeCode: "Copiar código do selo",
       badgeCopied: "Código do selo copiado.",
+      previewTitle: "Seu passe",
+      settingsTitle: "Handle e visibilidade",
     },
     scorePanel: {
       intro:
@@ -940,6 +967,7 @@ export const ptBRD = {
       signalErrorUnreachable: "Não foi possível alcançar os RPCs públicos desta rede.",
       whyNoActivity: "Nenhuma transação ainda nesta rede — 0 pontos.",
       whyBelowActive: "Menos de 3 transações, então não conta como ativa para o bônus de amplitude.",
+      whyAtCap: "No limite — esta rede não dá mais pontos.",
       whyNearCap: "Perto do limite — restam só {n} pontos aqui.",
       whyDiminishing: "Retornos decrescentes: as primeiras transações valeram mais.",
       holdsBalance: "tem saldo",
@@ -968,7 +996,6 @@ export const ptBRD = {
         "Bônus de saldo — {n} de 6 pontos. Até {h} pontos a mais por manter saldo nativo em mais mainnets (+2 cada).",
       improveCeiling:
         "Sua pontuação está no teto desta fórmula — todas as redes estão perto do limite e os dois bônus estão no máximo.",
-      evidenceTitle: "Evidência on-chain",
       evidenceLink: "Ver atividade em {network}",
       scoreStale:
         "Esta pontuação tem mais de 90 dias — precisa de revalidação. Toque em Recalcular pontuação para atualizar. Seu selo continua até você recalcular.",
@@ -979,10 +1006,8 @@ export const ptBRD = {
       pointsOther: "{n} pontos",
       networksRead: "Redes lidas",
       networksReadPartial: " · parcial, pontuação guardada protegida",
-      nextStep: "Próximo passo:",
-      nextStepMissing: "{missing} — comece na página Verificar.",
-      nextStepDefault:
-        "atividade em mainnet (Ethereum pesa mais); depois, recalcule a pontuação.",
+      summaryTitle: "Sua pontuação",
+      networksTitle: "Por rede",
     },
     devPanel: {
       introA: "Comunidades e plataformas podem conferir este passe com uma requisição",
@@ -1022,27 +1047,167 @@ export const ptBRD = {
       credentialCopied: "Credencial copiada.",
       zkTitle: "Prova de conhecimento zero",
       zkText:
-        "Prova Groth16 de verdade: prove que você tem o selo Verified Human para uma comunidade sem revelar sua carteira, handle ou pontuação exata. O segredo é gerado no seu navegador e nunca sai dele; só o commitment é registrado com a gente por 30 dias. Verificar uma prova a usa uma vez para aquela comunidade. Configuração: cerimônia local de um único operador — veja Confiança para a ressalva honesta.",
+        "Prove a uma comunidade que você tem o selo Verified Human sem revelar sua carteira, handle ou pontuação exata. Cada comunidade recebe sua própria prova, então duas comunidades não conseguem associar você pelas provas.",
       zkNeedsSealNote:
         "Precisa do selo Verified Human — 50+ pontos, um human check recente e uma carteira ativa há mais de 90 dias.",
-      zkSecretTitle: "Seu segredo ZK",
-      zkSecretNote:
-        " — guarde-o. Quem o tiver pode provar com seu commitment até ele expirar.",
-      copySecret: "Copiar segredo",
-      zkSecretCopied: "Segredo ZK copiado.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Criar commitment ZK",
-      rotateCommitment: "Rotacionar commitment ZK",
-      proveVerify: "Provar e verificar",
-      zkVerifiedNote:
-        "✓ Prova verificada para esta audiência — nullifier registrado, então esta prova não pode ser reutilizada aí.",
+      zkHow:
+        "O segredo por trás da prova é criado no seu navegador e nunca sai dele. Você tem uma prova aceita por comunidade, válida por 30 dias até ser usada. Criar outra para a mesma comunidade substitui a anterior.",
+      zkCreate: "Criar prova",
+      zkProofTitle: "Sua prova para {audience}",
+      zkProofNote:
+        " — envie só para essa comunidade. Ela funciona uma vez: quem verificar primeiro a consome.",
+      zkCopyProof: "Copiar prova",
+      zkProofCopied: "Prova copiada.",
+      zkProofReady: "Prova pronta. Copie e envie para essa comunidade.",
+      zkAudienceInvalid:
+        "A audiência deve ter de 1 a 64 caracteres: letras, números, ponto, hífen ou sublinhado.",
+      zkProofFailed: "Não foi possível criar a prova. Tente novamente.",
+      zkArtifactFailed:
+        "Não foi possível carregar os arquivos de prova. Verifique sua conexão e tente novamente.",
+      zkTimeout:
+        "A prova demorou demais neste aparelho. Feche outras abas e tente novamente.",
+      zkReload:
+        "Esta aba ainda não consegue criar provas. Recarregue a página e tente novamente.",
+      zkAlreadyUsed:
+        "Essa comunidade já aceitou uma prova sua, então não é possível criar outra para ela.",
+      checkTitle: "Conferir este passe",
     },
     securityPanel: {
       passCreated: "Passe criado",
       passId: "ID do passe",
       copyPassIdAria: "Copiar o ID completo do passe",
-      securityNotePass:
-        "Sem senha, documento ou biometria — a assinatura da sua carteira é a chave. Só o estado atual; nenhum histórico de atividade é registrado.",
+      methodsTitle: "Métodos de login",
+      manage: "Gerenciar",
+      linkedOn: "Vinculado em {date}",
+      walletOnly:
+        "Você entrou só com a carteira. Vincule o Google nas configurações da conta para ter códigos de recuperação e o human check.",
+      passkeysTitle: "Passkeys",
+      passkeysEmpty: "Nenhuma passkey ainda. Adicione uma para entrar com este aparelho.",
+      passkeyAdded: "Adicionada em {date}",
+      passkeyUsed: "usada pela última vez em {date}",
+      passkeyNeverUsed: "nunca usada",
+      recoveryTitle: "Códigos de recuperação",
+      recoveryLeft: "{n} códigos restantes",
+      recoveryLeftOne: "1 código restante",
+      recoveryNone: "Nenhum código",
+      recoveryGenerated: "Gerados em {date}. Cada código funciona uma vez, por até um ano.",
+      recoveryNoneText:
+        "Gere um conjunto agora: eles devolvem seu acesso se você perder todos os métodos de login.",
+      recoveryGenerate: "Gerar códigos",
+      recoveryManage: "Gerar novo conjunto",
+      sessionTitle: "Esta sessão",
+      sessionNote: "As sessões se renovam sozinhas enquanto você usa a Spiral ID.",
+      historyTitle: "Histórico de verificações",
+      historyEmpty: "Nenhuma verificação registrada ainda.",
+      historyValidUntil: "válida até {date}",
+      historyExpiredOn: "expirou em {date}",
+      historyRevokedOn: "revogada em {date}",
+      privacyNote:
+        "Sem senha, documento ou biometria. Guardamos as verificações listadas aqui, não um registro do que você faz.",
+      historyMethods: {
+        wallet: "Carteira",
+        antibot: "Human check",
+        social: "Comunidade (Discord)",
+        passkey: "Passkey",
+        google: "Google",
+      },
+      historyStates: {
+        passed: "Aprovada",
+        expired: "Expirada",
+        revoked: "Revogada",
+      },
+    },
+    accountLink: "Configurações da conta",
+    retry: "Tentar de novo",
+    close: "Fechar",
+    unavailable: "Indisponível",
+    couldNotLoad: "Não foi possível carregar isto agora.",
+    scoreAria: "Pontuação de humanidade: {n} de 100",
+    leads: {
+      pass: "Sua prova pública: o link que você compartilha, seu handle e quem pode vê-lo.",
+      score: "Do que sua pontuação é feita, rede por rede, e o que a faria subir.",
+      developers: "Verifique passes pela API, gerencie suas chaves e emita provas privadas.",
+      security: "Como você entra, como recupera o acesso e o que temos registrado.",
+    },
+    humanCheck: {
+      title: "Human check",
+      intro:
+        "Um check rápido no navegador, sem documentos e sem biometria. Vale por 30 dias e, sozinho, não prova que você é humano.",
+      passed: "Human check aprovado. Seu status está sendo atualizado.",
+      failed: "O human check não passou. Tente novamente.",
+      unavailable: "O human check está temporariamente indisponível. Tente novamente em instantes.",
+      loadFailed: "O human check falhou ao carregar. Tente novamente.",
+      couldNotLoad: "O human check não pôde carregar. Verifique sua conexão e tente novamente.",
+      notConfigured: "O human check ainda não está configurado.",
+      take: "Fazer o check",
+      renew: "Renovar o check",
+    },
+    attention: {
+      title: "Precisa da sua atenção",
+      suggestion: "Sugestão",
+      important: "Importante",
+      partial: "Algumas verificações da conta não puderam ser carregadas.",
+      recheck: "Recalcular",
+      generate: "Gerar códigos",
+      addMethod: "Adicionar método",
+      openPass: "Abrir passe",
+    },
+    checklist: {
+      title: "Requisitos do Verified Human",
+      progress: "{n} de 4 completos",
+      wallet: "Carteira vinculada",
+      walletTodo: "Vincule uma carteira para somar o histórico on-chain dela como evidência.",
+      walletRevoked: "A evidência desta carteira foi revogada. Entre com ela novamente para renovar.",
+      score: "Pontuação de 50 ou mais",
+      scoreDone: "Sua pontuação é {n} de 100.",
+      scoreTodo: "Sua pontuação é {n} de 100. Para chegar a 50: +{m}.",
+      scoreNoWallet: "Calculada a partir da atividade on-chain quando há uma carteira vinculada.",
+      scoreAction: "Ver como melhorar",
+      check: "Human check recente",
+      checkDone: "Válido até {date}.",
+      checkExpired: "Expirou em {date}.",
+      checkTodo: "Um check rápido no navegador, válido por 30 dias.",
+      checkNoIdentity: "Vincule o Google nas configurações da conta para poder fazer o check.",
+      age: "Carteira ativa há mais de 90 dias",
+      ageDays: "Primeira transação há {n} dias.",
+      ageUnknown: "Ainda não conseguimos ler a idade dela. Isso nunca conta contra você.",
+      ageNoWallet: "Contada a partir da primeira transação da carteira vinculada.",
+      community: "Community Verified vem de uma comunidade no Discord. É separado do selo Verified Human.",
+      states: {
+        done: "Concluído",
+        expiring: "Expirando",
+        expired: "Expirado",
+        todo: "A fazer",
+        unknown: "Ainda não lido",
+      },
+    },
+    summary: {
+      title: "Resumo da conta",
+      passNone: "Não criado",
+      passNoneNote: "Criado quando você verifica uma carteira",
+      passPublicNote: "Qualquer pessoa com o link pode ver",
+      passPrivateNote: "Só você pode ver",
+      signIn: "Acesso",
+      methodsOne: "1 método",
+      methodsOther: "{n} métodos",
+      recoveryLeft: "Códigos de recuperação: {n}",
+      keys: "Chaves de API",
+      keysActiveOne: "1 ativa",
+      keysActiveOther: "{n} ativas",
+      keysNone: "Nenhuma ainda",
+      keysUses: "Usos no total: {n}",
+      keysNoneNote: "Para sua comunidade ou plataforma",
+    },
+    discordCard: {
+      connected: "Conectado",
+      notConnected: "Não conectado",
+      since: "Conectado em {date}",
+      rolesOne: "1 cargo ativo",
+      rolesOther: "{n} cargos ativos",
+      text:
+        "Servidores que usam o bot da Spiral ID podem dar um cargo a partir da sua verificação. Eles nunca veem sua carteira.",
+      emptyNote: "Use /verify em um servidor",
+      how: "Como funciona",
     },
   },
   admin: {

@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { maskSensitiveInText } from "./mask";
 
 /**
  * Health history for /status (audit 2026-12-26 §7.5).
@@ -40,7 +41,7 @@ export async function recordHealthSample(db: Pool, sample: HealthSampleInput): P
     );
     return (rowCount ?? 0) > 0;
   } catch (error) {
-    console.error("[health] sample write failed", (error as Error)?.message ?? error);
+    console.error("[health] sample write failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
     return false;
   }
 }
@@ -124,7 +125,7 @@ export async function getHealthHistory(
       newestSampleAt: rows[rows.length - 1].sampled_at,
     };
   } catch (error) {
-    console.error("[health] history read failed", (error as Error)?.message ?? error);
+    console.error("[health] history read failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
     return null;
   }
 }

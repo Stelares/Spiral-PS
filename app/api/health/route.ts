@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { runHealthCheck } from "@/lib/health-check";
+import { publicHealthView, runHealthCheck } from "@/lib/health-check";
 import { recordHealthSample } from "@/lib/health-samples";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_60_PER_MIN, clientKey, rateLimitInfo, rateLimited } from "@/lib/http";
 
@@ -40,15 +40,13 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json(
-    {
-      status: result.status,
-      timestamp: result.timestamp,
-      services: result.services,
-      checks: result.checks,
-      version: "1.0.0",
-      environment: process.env.NODE_ENV ?? "development",
-      responseTime: result.responseTime,
-    },
+    // P2-10 — the public body is the trimmed view (status +
+    // timestamp + per-service up/down and latency). The detailed
+    // checks (store, chains, webhooks, history) stay server-side
+    // and are NOT in this body; see publicHealthView. The
+    // health-history sampler below still records the full raw
+    // latencies — that write is internal, not this response.
+    publicHealthView(result),
     { status: result.status === "healthy" ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );
 }

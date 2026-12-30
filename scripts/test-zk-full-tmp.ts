@@ -1,8 +1,15 @@
+/**
+ * Full ZK flow with a throwaway wallet: sign-in, commitment, proof,
+ * verification and replay. It writes rows, so it runs against a local
+ * server (with a database) unless another host is allowed on purpose
+ * (scripts/write-target.ts). Run: bun scripts/test-zk-full-tmp.ts
+ */
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { groth16 } from "snarkjs";
 import { join } from "node:path";
-import { audienceToField, computeCommitment, computeNullifier, randomZkSecret } from "../lib/zk";
-const BASE="https://www.spiralid.com";
+import { audienceToField, computeCommitment, randomZkSecret } from "../lib/zk";
+import { requireWriteTarget } from "./write-target";
+const BASE=requireWriteTarget();
 const account=privateKeyToAccount(generatePrivateKey());
 const address=account.address.toLowerCase();
 let cookie="";

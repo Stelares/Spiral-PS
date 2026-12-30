@@ -1,6 +1,6 @@
 import { RATE_LIMIT_120_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, clientKey, ok, rateLimitInfo, rateLimited } from "@/lib/http";
 import { getPassForAddress, maskAddress, passPath } from "@/lib/pass";
-import { getSession } from "@/lib/session";
+import { getSession, rotateSessionIfDue } from "@/lib/session";
 import { getVerificationStateForSession, sessionVerificationFields } from "@/lib/verification";
 import { listLinkedAccounts } from "@/lib/auth-identity";
 
@@ -26,6 +26,15 @@ export async function GET(request: Request) {
   if (!ipRate.allowed) return rateLimited(ipRate);
   const session = await getSession().catch(() => null);
   if (!session) return ok({ session: null });
+  // P1-3 (2026-12-28): rotation is enforced here too, not only on
+  // GET /api/auth/session. The header calls this route on every page
+  // load, so a session older than the 7-day rotation interval is
+  // exchanged on the user's next visit anywhere on the site — a
+  // stolen cookie is useful for at most the rotation interval, not
+  // the full 30 days. Best-effort on this read path: a rotation
+  // failure never blocks the response (fail-closed lives in
+  // getSession + logout/revoke-all).
+  await rotateSessionIfDue(request.headers.get("host")).catch(() => null);
   const pass = session.address
     ? await getPassForAddress(session.address).catch(() => null)
     : null;

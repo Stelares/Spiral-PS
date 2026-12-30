@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth-identity";
 import {
   dbOidcStore,
+  consumeOidcState,
   discoverProvider,
   exchangeCode,
   getProviderStatus,
@@ -18,6 +19,7 @@ import {
   maskEmail,
   providerSubjectHash,
   resolveOidcLogin,
+  sanitizeNext,
   verifyIdToken,
   verifyOidcState,
   OIDC_STATE_COOKIE,
@@ -25,6 +27,7 @@ import {
   type OidcProvider,
 } from "@/lib/oidc";
 import { maskAddress } from "@/lib/pass";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
 import { createIdentitySession, getSession } from "@/lib/session";
 import { APP_URL } from "@/lib/subdomains";
 
@@ -62,8 +65,11 @@ async function handleCallback(
     return fail("Unknown provider", 404, "UNKNOWN_PROVIDER");
   }
   const providerName = provider as OidcProvider;
+  const session = await getSession().catch(() => null);
   const signInWithError = (error: string) => {
-    const dest = new URL(`/auth/sign-in?error=${encodeURIComponent(error)}`, url.origin);
+    // The sign-in page sends signed-in users away, error and all.
+    const page = session ? "/auth/account" : "/auth/sign-in";
+    const dest = new URL(`${page}?error=${encodeURIComponent(error)}`, url.origin);
     const response = NextResponse.redirect(dest);
     response.cookies.set(OIDC_STATE_COOKIE, "", { path: "/api/auth/oidc", maxAge: 0 });
     return response;
@@ -89,6 +95,12 @@ async function handleCallback(
   if (!saved || saved.provider !== providerName || saved.state !== stateParam) {
     return signInWithError("state_mismatch");
   }
+  // P2-6 — single-use: consume the state atomically BEFORE the code
+  // exchange. A second presentation of the same signed state (second
+  // authorization code inside the 10-min TTL) finds nothing to
+  // consume and is rejected here.
+  const firstUse = await consumeOidcState(saved.state).catch(() => false);
+  if (!firstUse) return signInWithError("state_mismatch");
 
   const redirectUri = `${url.origin}/api/auth/oidc/${provider}/callback`;
   let discovered;
@@ -117,7 +129,6 @@ async function handleCallback(
   const emailHashValue = claims.email ? hashEmail(claims.email) : undefined;
   const display = claims.email ? maskEmail(claims.email) : null;
 
-  const session = await getSession().catch(() => null);
   let currentIdentityId = session?.identityId ?? null;
   const address = session?.address || null;
 
@@ -137,6 +148,10 @@ async function handleCallback(
     } catch {
       return signInWithError("identity_error");
     }
+  }
+
+  if (session && !(await findIdentityByLinkedAccount(providerName, subjectHash).catch(() => null))) {
+    if (await requireRecentSignIn(session)) return signInWithError("recent_auth");
   }
 
   let resolution;
@@ -169,14 +184,19 @@ async function handleCallback(
   const methods = await identityMethods(resolution.identityId);
   await createIdentitySession(
     resolution.identityId,
-    { address: walletAddress || null, methods },
+    {
+      address: walletAddress || null,
+      methods,
+      signedInAt: resolution.action === "linked" && session ? session.createdAt : Date.now(),
+    },
     new URL(request.url).host,
   );
 
+  const next = sanitizeNext(saved.next);
   const dest = resolution.emailNotice
     ? new URL("/auth/account?notice=email-exists", url.origin)
-    : saved.next
-      ? new URL(saved.next, url.origin)
+    : next
+      ? new URL(next, url.origin)
       : new URL(APP_URL);
   const response = NextResponse.redirect(dest);
   response.cookies.set(OIDC_STATE_COOKIE, "", { path: "/api/auth/oidc", maxAge: 0 });

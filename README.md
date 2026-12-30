@@ -4,7 +4,7 @@ Prove you're human. Spiral ID is proof of humanity for the age of AI — no
 documents, no biometrics. Verify once with your wallet, pass a fresh
 human check, and earn the Verified Human seal (score 50+, human check
 valid 30 days, wallet active 90+ days — legacy seals verified before
-2026-12-19 keep the seal while the score is fresh; see `SECURITY.md`
+2026-12-18 keep the seal while the score is fresh; see `SECURITY.md`
 for the verification bar). Share your Spiral Pass anywhere:
 `spiralid.com/@yourhandle` or the short `spiralid.com/p/<code>`.
 Wallet-free accounts (Google sign-in or passkey)
@@ -33,8 +33,13 @@ Checks used in this project:
 ```bash
 bun run typecheck
 bun run lint
+bun run test
 bun run build
 ```
+
+GitHub Actions runs the same typecheck, lint, ZK artifact check,
+unit tests, and production build on every pull request
+(`.github/workflows/ci.yml`).
 
 ## Stack
 
@@ -51,15 +56,19 @@ embeddable SVG badge for the Spiral Pass.
   Verified), pass a human check, get your humanity score
 - `/sign-in` — sign in / create an account (wallet, Google, passkey;
   recovery codes); `/auth/sign-in` is the real route
-- `/dashboard` — panels app: Overview, Spiral Pass, Score (per-network
-  breakdown + recheck), Developers (API keys), Security — sidebar on
-  desktop, fixed bottom tab bar on mobile
+- `/auth/recover` — sign in with a recovery code
+- `/auth/confirm` — sign in again before changing sign-in methods
+- `/dashboard` — panels app: Overview (seal requirements, what needs
+  attention, inline human check), Spiral Pass, Score (per-network
+  breakdown + recheck), Developers (API keys, credentials), Security
+  (sign-in methods, passkeys, recovery codes, Discord, verification
+  history) — sidebar on desktop, fixed bottom tab bar on mobile
 - `/pricing` — Free / Community US$9/mo / Growth US$19/mo / Campaign US$29 / Platform
   US$49/mo; humans free, Stripe checkout live
 - `/giveaway` — giveaway use-case page (live in production since
   2026-12-18; listed in the sitemap since 2026-12-19, by Dev's decision)
 - `/explorer` — public-pass lookup + aggregate counts (live in
-  production since 2026-12-18; not in the sitemap)
+  production since 2026-12-18; listed in the sitemap since 2026-12-26)
 - `/connect/demo` — Spiral Connect demo (Continue with Google as an
   integrator placeholder + Continue with Spiral ID, real PKCE flow)
 - `/p/<code>`, `/@handle` — public Spiral Pass (short link; handle is the
@@ -81,7 +90,10 @@ embeddable SVG badge for the Spiral Pass.
 
 ## Docs in this repo
 
+- `CONTRIBUTING.md` — setup, tests, pull requests, DCO sign-off
+- `CODE_OF_CONDUCT.md` — Contributor Covenant 2.1
 - `SECURITY.md` — security model, score engine, API keys, next phase
+- `TRUST-ENGINE.md` — V1 seal bar and Trust Engine v2 (shadow)
 - `SOCIAL-VERIFY.md` — no-wallet Discord verification (Community
   Verified, cap 40, low-value use only)
 - `ZK-DESIGN.md` — real Groth16 ZK proofs (live; single-operator

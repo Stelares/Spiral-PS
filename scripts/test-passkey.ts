@@ -25,6 +25,7 @@ import {
   type AuthenticationResponseJson,
   type RegistrationResponseJson,
 } from "../lib/passkey";
+import chromeFixture from "./fixtures/passkey-chrome.json";
 import { PASSKEY_DEFAULT_DISPLAY_NAME, passkeyDisplayNameBodySchema, resolveRegisterDisplayName } from "../lib/passkey-routes";
 
 const IDENTITY = "0x1234567890abcdef1234567890abcdef12345678";
@@ -117,8 +118,9 @@ function clientData(type: "webauthn.create" | "webauthn.get", challenge: string,
   return b64urlEncode(Buffer.from(JSON.stringify({ type, challenge, origin }), "utf8"));
 }
 
+/** ASN.1 DER, the format WebAuthn requires for ES256 (node's default). */
 function signEs256(data: Buffer): Buffer {
-  return sign(null, data, { key: ecPrivateKey, dsaEncoding: "ieee-p1363" });
+  return sign("sha256", data, ecPrivateKey);
 }
 
 function registrationAuthData(credentialId: Buffer, rpHash = rpIdHash()): Buffer {
@@ -185,7 +187,8 @@ function makeAssertionResponse(
   authData.writeUInt32BE(signCount, 33);
   const signed = Buffer.concat([authData, createHash("sha256").update(b64urlDecode(clientDataB64)).digest()]);
   const signature = signEs256(signed);
-  if (opts.tamperSignature) signature[0] = (signature[0] as number) ^ 0xff;
+  // The last byte belongs to the S value: still valid DER, wrong signature.
+  if (opts.tamperSignature) signature[signature.length - 1] = (signature[signature.length - 1] as number) ^ 0x01;
   return {
     id: b64urlEncode(credentialId),
     rawId: b64urlEncode(credentialId),
@@ -307,7 +310,7 @@ await check("registration fmt=packed with bad sig is rejected", async () => {
   // Corrupt the attestation signature by rebuilding with a wrong sig:
   const clientDataB64 = clientData("webauthn.create", options.challenge);
   const authData = registrationAuthData(credId);
-  const badSig = Buffer.alloc(64, 1);
+  const badSig = sign("sha256", Buffer.from("something else"), ecPrivateKey);
   const attObj = b64urlEncode(
     cborMap([
       [cborText("fmt"), cborText("packed")],
@@ -488,6 +491,70 @@ await expectCode("signup: challenge bound to another identity is rejected", "CHA
     stores,
   );
 });
+
+await expectCode("authentication rejects a raw R||S signature", "BAD_SIGNATURE", async () => {
+  const options = await authenticationOptions(SIGNUP_IDENTITY, HOST, stores);
+  const response = makeAssertionResponse(options.challenge, signupCredentialId as Buffer, 2);
+  const signed = Buffer.concat([
+    b64urlDecode(response.response.authenticatorData),
+    createHash("sha256").update(b64urlDecode(response.response.clientDataJSON)).digest(),
+  ]);
+  response.response.signature = b64urlEncode(sign("sha256", signed, { key: ecPrivateKey, dsaEncoding: "ieee-p1363" }));
+  await verifyAuthentication(options.challenge, response, HOST, SIGNUP_IDENTITY, stores);
+});
+
+/* Recorded from Google Chrome, so the suite checks what a browser
+ * really sends and not only what this file's own signer produces. */
+await check("a sign-up and sign-in recorded from Chrome both verify", async () => {
+  const { registration, authentication } = chromeFixture;
+  const recorded = createMemoryStores();
+  const issued = new Map([
+    [registration.challenge, registration.identityId],
+    [authentication.challenge, null],
+  ]);
+  recorded.challenges.consume = async (challenge) =>
+    issued.has(challenge) ? { ok: true, identityId: issued.get(challenge) ?? null } : { ok: false };
+  await verifyRegistration(registration.identityId, registration.challenge, registration.response, HOST, recorded);
+  const result = await verifyAuthentication(authentication.challenge, authentication.response, HOST, null, recorded);
+  if (result.identityId !== registration.identityId) throw new Error(`identity is ${result.identityId}`);
+});
+
+/* A credential row can outlive its link. It must not sign in, be
+ * listed, or make the device think it is still registered. */
+{
+  const unlinked = new Set<string>();
+  const linkStores = createMemoryStores(unlinked);
+  const credId = randomBytes(32);
+  const register = async () => {
+    const options = await registrationOptions(SIGNUP_IDENTITY, "Dev", HOST, linkStores);
+    await verifyRegistration(SIGNUP_IDENTITY, options.challenge, makeRegistrationResponse(options.challenge, credId), HOST, linkStores);
+  };
+  const signIn = async (count: number) => {
+    const options = await authenticationOptions(null, HOST, linkStores);
+    return verifyAuthentication(options.challenge, makeAssertionResponse(options.challenge, credId, count), HOST, null, linkStores);
+  };
+  await check("linked passkey signs in", async () => {
+    await register();
+    await signIn(1);
+  });
+  unlinked.add(b64urlEncode(credId));
+  await expectCode("unlinked passkey is refused although its row still exists", "UNKNOWN_CREDENTIAL", async () => {
+    if (!(await linkStores.passkeys.get(b64urlEncode(credId)))) throw new Error("the row should still exist");
+    await signIn(2);
+  });
+  await check("unlinked passkey is not listed or excluded from registration", async () => {
+    if ((await listPasskeys(SIGNUP_IDENTITY, linkStores)).length !== 0) throw new Error("still listed");
+    const options = await registrationOptions(SIGNUP_IDENTITY, "Dev", HOST, linkStores);
+    if (options.excludeCredentials.length !== 0) throw new Error("still excluded");
+  });
+  await check("a passkey stored under a wallet address needs no link", async () => {
+    const wallet = createMemoryStores(new Set([b64urlEncode(credId)]));
+    const options = await registrationOptions(IDENTITY, "Dev", HOST, wallet);
+    await verifyRegistration(IDENTITY, options.challenge, makeRegistrationResponse(options.challenge, credId), HOST, wallet);
+    const login = await authenticationOptions(null, HOST, wallet);
+    await verifyAuthentication(login.challenge, makeAssertionResponse(login.challenge, credId, 1), HOST, null, wallet);
+  });
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

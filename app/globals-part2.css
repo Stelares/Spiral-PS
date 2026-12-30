@@ -20,40 +20,10 @@
 .dash-steps li.active .dash-step-dot { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 12px rgb(190 242 100 / 0.35); }
 .dash-steps li.done .dash-step-dot { background: var(--lime); border-color: var(--lime); color: #000; }
 
-/* Onboarding checklist (Area 3): verify → pass → seal, from real
- * account state. Full-width row at the bottom of Overview; the
- * component returns null once everything is done, so a finished
- * account never sees it. Each item is a 44px link to where the
- * work happens. */
-.dash-onboarding { grid-column: 1 / -1; border-top: 1px solid var(--hairline); padding-top: 1.2rem; margin-top: 0.4rem; text-align: left; }
-.dash-onboarding h3 { font-size: 1.05rem; margin-bottom: 0.7rem; }
-.dash-onboarding ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
-.dash-onboarding li a {
-  display: flex; gap: 0.8rem; align-items: flex-start;
-  min-height: 2.75rem; padding: 0.6rem 0.8rem; border-radius: var(--radius-m);
-  border: 1px solid var(--border); background: var(--lime-ghost); color: var(--text);
-}
-.dash-onboarding li a:hover { text-decoration: none; border-color: var(--border-strong); }
-.dash-onboarding-dot {
-  flex: none; width: 26px; height: 26px; border-radius: 50%;
-  display: grid; place-items: center; margin-top: 0.1rem;
-  font-size: 0.85rem; font-weight: 700;
-  background: var(--lime-faint); color: var(--lime); border: 1px solid var(--border);
-}
-.dash-onboarding li.done .dash-onboarding-dot { background: var(--lime); border-color: var(--lime); color: #000; }
-.dash-onboarding li strong { display: block; font-size: 0.98rem; }
-.dash-onboarding li small { display: block; color: var(--faint); font-size: 0.9rem; }
-.dash-onboarding li.done strong { color: var(--muted); }
-/* No-pass overview is a centered empty state: keep the list narrow. */
-.dash-empty .dash-onboarding { max-width: 460px; margin: 1.4rem auto 0; }
-
 .dash-row { padding: 1.15rem 0; border-top: 1px solid var(--hairline); }
 .dash-row h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
 .dash-row label { margin-top: 0; }
 .dash-switch-row { border-top: 1px solid var(--hairline); }
-.dash-share-row { display: flex; gap: 1.2rem; align-items: flex-start; }
-.dash-row-main { min-width: 0; flex: 1; }
-.dash-share-url { margin: 0; color: var(--lime); overflow-wrap: anywhere; }
 .dash-row-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
 .dash-handle-controls { display: flex; gap: 0.65rem; align-items: stretch; }
 .dash-input-prefix { flex: 1; min-width: 0; }
@@ -82,20 +52,10 @@
 .dash-details summary::after { content: "+"; color: var(--lime); font-size: 1.3rem; font-weight: 400; transition: transform 0.25s var(--ease); }
 .dash-details[open] summary::after { transform: rotate(45deg); }
 
-@media (max-width: 960px) {
-  .dash-overview { grid-template-columns: auto 1fr; }
-  .dash-overview-actions { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
-  .dash-grid-rich { grid-template-columns: 1fr; }
-}
 @media (max-width: 640px) {
-  .dash-overview { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 1.5rem 1.3rem; }
-  .dash-overview-main > p { margin-inline: auto; }
-  .dash-facts-row { justify-content: center; text-align: left; }
-  .dash-overview-actions { width: 100%; grid-template-columns: 1fr; }
   .dash-preview { flex-wrap: wrap; }
   .dash-handle-controls { flex-direction: column; }
   .dash-save { width: 100%; }
-  .dash-head-actions { width: 100%; justify-content: space-between; }
 }
 
 /* Dashboard sidebar layout (2026-12-15) */
@@ -117,7 +77,6 @@
   margin-top: auto; padding-top: 1.1rem; border-top: 1px solid var(--hairline);
   display: grid; gap: 0.55rem; justify-items: start;
 }
-.dash-side-signout { padding-left: 0.4rem; }
 .dash-main { min-width: 0; }
 .dash-section { margin-bottom: 1.1rem; scroll-margin-top: calc(var(--header-h) + 1.4rem); }
 .dash-skeleton-side { height: 420px; }
@@ -141,8 +100,6 @@
 @media (max-width: 640px) {
   .dash-signals { grid-template-columns: 1fr; }
   .dash-side-nav a svg { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
 }
 
 /* Dashboard API keys */
@@ -265,15 +222,13 @@
 .pass-score-breakdown h3 { margin: 0 0 0.6rem; font-size: 1.05rem; }
 .pass-score-breakdown .pass-facts { margin-top: 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pass-score-breakdown .pass-facts dd { white-space: normal; }
-/* Score transparency (Area 1): formula explainer + improvement list,
- * shared by the dashboard score panel and the public pass breakdown.
+/* Score transparency (Area 1): improvement list of the public pass
+ * breakdown (the dashboard has its own, in dashboard.css).
  * Existing tokens only; lists read as muted notes, like the rest of
  * the panel. */
-.dash-score-how { margin: 0 0 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid var(--hairline); }
-.dash-score-how h3, .dash-improve h3 { margin: 0 0 0.45rem; font-size: 0.98rem; }
-.dash-score-how ul, .dash-improve ul { margin: 0.45rem 0 0.6rem; padding-left: 1.1rem; display: grid; gap: 0.3rem; font-size: 0.86rem; color: var(--muted); }
-.dash-score-how ul li::marker, .dash-improve ul li::marker { color: var(--lime); }
-.dash-score-how .dash-row-note { margin: 0.35rem 0 0; }
+.dash-improve h3 { margin: 0 0 0.45rem; font-size: 0.98rem; }
+.dash-improve ul { margin: 0.45rem 0 0.6rem; padding-left: 1.1rem; display: grid; gap: 0.3rem; font-size: 0.86rem; color: var(--muted); }
+.dash-improve ul li::marker { color: var(--lime); }
 .dash-improve { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--hairline); }
 .dash-improve .dash-row-note { margin-top: 0.35rem; }
 @media (max-width: 640px) {
@@ -314,30 +269,20 @@
 .dash-head-compact h1 { font-size: clamp(1.65rem, 3.2vw, 2.2rem); margin-bottom: 0.25rem; }
 .dash-sub { font-size: 0.96rem; }
 .dash-section { margin-bottom: 0.9rem; }
-.dash-overview { padding: 1.3rem 1.5rem; gap: 1.5rem; margin-bottom: 0.9rem; }
-.dash-overview-score .score-ring { width: 96px; height: 96px; }
-.dash-overview-main h2 { font-size: clamp(1.2rem, 2.2vw, 1.5rem); }
-.dash-overview-main > p { margin-bottom: 0.8rem; }
-.dash-facts-row { padding-top: 0.75rem; gap: 0.6rem 1.8rem; }
 .dash-card-head { margin-bottom: 0.85rem; }
 .dash-card-head h2 { font-size: 1.18rem; }
 .dash-preview { padding: 1rem 1.15rem; margin-bottom: 1rem; }
 .dash-row { padding: 0.9rem 0; }
 .dash-signals { gap: 0.95rem 1.8rem; }
 .dash-facts div { padding: 0.5rem 0; }
-.dash-status { margin-bottom: 0.85rem; }
 .dash-empty { padding: 1.8rem 1.6rem; }
 .dash-skeleton-side { height: 340px; }
-.dash-skeleton-panel { height: 150px; }
 .dash-skeleton-card { height: 240px; }
 
-@media (max-width: 960px) {
-}
 @media (max-width: 640px) {
   .page { padding: 2rem 0 2.8rem; }
   .section { padding: 2.4rem 0; }
   .card, .split .card { padding: 1.25rem; }
-  .dash-overview { padding: 1.15rem 1rem; }
   .cta-band { padding: 2rem 1.25rem; }
 }
 
@@ -347,13 +292,6 @@
 .dash-head-compact h1 { font-size: clamp(1.45rem, 3vw, 1.9rem); margin-bottom: 0.15rem; }
 .dash-sub { font-size: 0.92rem; }
 .dash-section { margin-bottom: 0; }
-.dash-overview { padding: 1rem 1.2rem; gap: 1.1rem; }
-.dash-overview-score { gap: 0.5rem; }
-.dash-overview-score .score-ring { width: 84px; height: 84px; }
-.dash-overview-score .score-ring-center b { font-size: 1.5rem; }
-.dash-overview-main h2 { font-size: 1.15rem; margin-bottom: 0.25rem; }
-.dash-overview-main > p { margin-bottom: 0.6rem; font-size: 0.95rem; }
-.dash-facts-row { padding-top: 0.55rem; gap: 0.45rem 1.4rem; }
 .dash-card-head { margin-bottom: 0.6rem; }
 .dash-card-head h2 { font-size: 1.08rem; }
 .dash-row-note { font-size: 0.86rem; }
@@ -379,11 +317,9 @@
 .dash-key-list { margin-top: 0.7rem; gap: 0.45rem; }
 .dash-key-list li { padding: 0.6rem 0.8rem; }
 .dash-new-key { margin-top: 0.65rem; padding: 0.85rem 0.95rem; }
-.dash-status { margin-bottom: 0.6rem; }
 .dash-side-foot { padding-top: 0.8rem; }
 .dash-skeleton-side { height: 300px; }
 .dash-skeleton-head { height: 56px; margin-bottom: 0.8rem; }
-.dash-skeleton-panel { height: 150px; margin-bottom: 0; }
 .dash-skeleton-card { display: none; }
 
 @media (max-width: 960px) {
@@ -392,14 +328,6 @@
 @media (max-width: 640px) {
   .dash-head-compact h1 { font-size: 1.35rem; }
   .dash-sub { font-size: 0.86rem; }
-  .dash-overview {
-    grid-template-columns: auto 1fr; justify-items: stretch; text-align: left;
-    padding: 0.9rem; gap: 0.8rem 0.95rem;
-  }
-  .dash-overview-score .score-ring { width: 76px; height: 76px; }
-  .dash-overview-main > p { margin-inline: 0; }
-  .dash-facts-row { display: grid; grid-template-columns: 1fr 1fr; justify-content: stretch; }
-  .dash-overview-actions { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; width: 100%; }
   .dash-preview { flex-wrap: nowrap; }
   .dash-handle-controls { flex-direction: row; }
   .dash-save { width: auto; }
@@ -664,55 +592,18 @@ th { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.1em; t
 }
 .dash-side-status .mono { color: var(--lime); font-weight: 700; font-size: 0.88rem; }
 .dash-side-foot { gap: 0.7rem; }
-.dash-side-signout { min-height: 2.75rem; }
 
-.dash-eyebrow { margin-bottom: 0.7rem; }
 .dash-head-compact { margin-bottom: 1.1rem; }
 .dash-head-compact h1 {
   font-size: clamp(2.2rem, 4.6vw, 3.4rem); font-weight: 650;
   line-height: 1; letter-spacing: -0.045em; margin-bottom: 0.45rem;
 }
 .dash-sub { font-size: 1.02rem; max-width: 620px; }
-.dash-status { border-radius: 12px; }
-p.dash-status.status-ok {
-  border: 1px solid var(--border); background: var(--lime-ghost);
-  padding: 0.75rem 1rem; color: var(--lime);
-}
 .dash-panel { border-radius: 20px; animation: rise 0.45s var(--ease) both; }
 .dash-card-head { margin-bottom: 1rem; align-items: flex-start; }
 .dash-card-head h2 { font-size: clamp(1.55rem, 3vw, 2.1rem); font-weight: 650; letter-spacing: -0.038em; line-height: 1.05; }
-.dash-panel-eyebrow { margin-bottom: 0.55rem; font-size: 0.72rem; }
 .dash-card-link { min-height: 2.75rem; display: inline-flex; align-items: center; }
 
-/* Overview: seal as premium object */
-.dash-overview {
-  position: relative; overflow: hidden; isolation: isolate;
-  grid-template-columns: auto 1fr auto; gap: 2rem; padding: 1.8rem 2rem;
-  border-radius: 22px; border-color: rgb(190 242 100 / 0.45);
-  background:
-    radial-gradient(560px 320px at 12% -60px, rgb(190 242 100 / 0.16), transparent 65%),
-    linear-gradient(165deg, var(--surface-3), var(--surface) 58%);
-  box-shadow: 0 34px 90px -32px rgb(0 0 0 / 0.98), 12px 12px 0 -2px rgb(190 242 100 / 0.12);
-}
-.dash-overview-spiral {
-  position: absolute; z-index: -1; right: -90px; top: 50%; translate: 0 -50%;
-  width: 380px; height: auto; opacity: 0.13;
-  animation: hero-spiral-spin 120s linear infinite; pointer-events: none;
-}
-.dash-overview-score { gap: 0.85rem; }
-.dash-overview-score .score-ring { width: 132px !important; height: 132px !important; }
-.dash-overview-score .score-ring svg { width: 100%; height: 100%; }
-.dash-overview-score .score-ring-center b { font-size: 2.7rem; font-weight: 700; letter-spacing: -0.045em; }
-.dash-threshold { width: 168px; }
-.dash-threshold-track { position: relative; height: 7px; border-radius: 999px; background: rgb(255 255 255 / 0.09); overflow: visible; }
-.dash-threshold-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgb(190 242 100 / 0.5), var(--lime)); box-shadow: 0 0 14px rgb(190 242 100 / 0.5); transition: width 0.7s var(--ease); }
-.dash-threshold-mark { position: absolute; left: 50%; top: -4px; width: 2px; height: 15px; background: #fff; border-radius: 2px; }
-.dash-threshold-labels { display: flex; justify-content: space-between; margin-top: 0.45rem; font-size: 0.68rem; color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; }
-.dash-overview-main h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); font-weight: 650; letter-spacing: -0.04em; line-height: 1.05; }
-.dash-overview-main > p { font-size: 1.02rem; }
-.dash-facts-row dt { letter-spacing: 0.14em; }
-.dash-facts-row dd { font-size: 1.02rem; }
-.dash-overview-actions .btn { min-height: 3rem; }
 
 /* Spiral Pass panel */
 .dash-preview {
@@ -765,18 +656,7 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
 .dash-key-list .btn { min-height: 2.75rem; }
 
 /* Security + empty states */
-.dash-empty-premium {
-  max-width: 640px; text-align: left; padding: 2.2rem; border-radius: 22px;
-  border-color: rgb(190 242 100 / 0.45);
-  background:
-    radial-gradient(460px 280px at 10% -50px, rgb(190 242 100 / 0.15), transparent 65%),
-    linear-gradient(165deg, var(--surface-3), var(--surface) 60%);
-  box-shadow: 0 34px 90px -32px rgb(0 0 0 / 0.98), 12px 12px 0 -2px rgb(190 242 100 / 0.12);
-}
-.dash-empty-premium img { margin: 0.4rem 0 1rem; width: 72px; }
-.dash-empty-premium .btn-row { justify-content: flex-start; }
-.dash-empty-title { font-size: clamp(2rem, 4.5vw, 3rem); font-weight: 650; letter-spacing: -0.042em; line-height: 1.02; }
-.dash-skeleton-side, .dash-skeleton-head, .dash-skeleton-panel { border-radius: 18px; }
+.dash-skeleton-side, .dash-skeleton-head { border-radius: 18px; }
 
 @media (max-width: 960px) {
   .trust-hero { grid-template-columns: 1fr; gap: 1.2rem; }
@@ -785,30 +665,22 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
   .docs-side { padding: 0.8rem; }
   .dash-side-nav-text small { display: none; }
   .dash-side-status { width: auto; flex: 1; }
-  .dash-overview { grid-template-columns: auto 1fr; }
-  .dash-overview-actions { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 640px) {
   .page { padding-top: 2.2rem; }
   .page-hero-left h1, .docs-hero h1, .trust-hero h1, .not-found h1 { font-size: clamp(2.7rem, 13vw, 3.6rem); }
   .legal-page h1 { font-size: clamp(2.5rem, 12vw, 3.3rem); }
   .dash-head-compact h1 { font-size: clamp(2rem, 10vw, 2.7rem); }
-  .dash-overview { grid-template-columns: 1fr; justify-items: stretch; text-align: left; padding: 1.3rem 1.15rem; gap: 1.2rem; }
-  .dash-overview-score { justify-items: start; }
-  .dash-overview-score .score-ring { width: 112px !important; height: 112px !important; }
-  .dash-threshold { width: 100%; max-width: 240px; }
-  .dash-overview-actions { grid-template-columns: 1fr; }
   .dash-preview { flex-wrap: wrap; transform: none; }
   .dash-preview:hover { transform: none; }
   .dash-qr { width: 76px; height: 76px; }
   .dash-handle-controls { flex-direction: column; }
   .dash-save { width: 100%; min-height: 3rem; }
   .dash-side-foot { flex-wrap: wrap; }
-  .dash-empty-premium { padding: 1.5rem 1.25rem; }
   .cta-band { padding: 1.7rem 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .trust-spiral, .dash-overview-spiral { animation: none; }
+  .trust-spiral { animation: none; }
   .dash-preview, .dash-preview:hover, .dash-side-nav a:hover { transform: none; }
   .dash-panel { animation: none; }
 }
@@ -853,7 +725,6 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
    * on desktop, where the two-column hero gives it room. */
   .trust-spiral { display: none; }
   /* Dashboard overview backdrop shrinks with the card. */
-  .dash-overview-spiral { width: 240px; right: -70px; opacity: 0.08; }
 }
 
 @media (max-width: 640px) {
@@ -876,7 +747,6 @@ input, .dash-key-create input { border-radius: 13px; min-height: 3.1rem; }
   .pass-page-hero h1 { font-size: clamp(2.7rem, 13vw, 3.6rem); }
   .eyebrow { margin-bottom: 1.1rem; }
   .mechanism-row { font-size: 0.8rem; gap: 0.5rem 1.15rem; }
-  .dash-overview-spiral { width: 200px; right: -60px; }
 }
 
 /* ============================================================

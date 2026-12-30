@@ -8,10 +8,14 @@ import {
   newOidcState,
   OIDC_STATE_COOKIE,
   providerNotConfiguredBody,
+  recordOidcState,
   sanitizeNext,
   signOidcState,
   type OidcProvider,
 } from "@/lib/oidc";
+import { listLinkedAccounts } from "@/lib/auth-identity";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
+import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -42,10 +46,24 @@ export async function GET(
     return fail("Too many requests", 429, "RATE_LIMITED");
   }
   const url = new URL(request.url);
+  // Adding this provider to the account needs a recent sign-in; say so
+  // before the round trip. Signing in again with it is always allowed.
+  const session = await getSession().catch(() => null);
+  if (session) {
+    const linked = session.identityId ? await listLinkedAccounts(session.identityId).catch(() => []) : [];
+    if (!linked.some((account) => account.provider === provider) && (await requireRecentSignIn(session))) {
+      return NextResponse.redirect(new URL("/auth/account?error=recent_auth", url.origin));
+    }
+  }
   const state = newOidcState(
     provider as OidcProvider,
     sanitizeNext(url.searchParams.get("next")),
   );
+  // P2-6 — single-use: record the state server-side before redirecting.
+  // If the store cannot record it, fail closed instead of issuing a
+  // state the callback could never consume exactly once.
+  const recorded = await recordOidcState(state.state).catch(() => false);
+  if (!recorded) return fail("Could not start sign-in", 502, "OIDC_STATE_STORE_FAILED");
   const redirectUri = `${url.origin}/api/auth/oidc/${provider}/callback`;
   let discovered;
   try {

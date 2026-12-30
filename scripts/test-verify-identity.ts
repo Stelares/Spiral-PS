@@ -5,10 +5,9 @@
  *   SESSION_SECRET=test-verify-identity-secret bun run dev
  *   SESSION_SECRET=test-verify-identity-secret bun scripts/test-verify-identity.ts
  *
- * (Without SESSION_SECRET the dev server falls back to
- * "dev-fallback-secret-not-for-production"; the script defaults to
- * the same fallback when SESSION_SECRET is unset, so plain
- * `bun run dev` + `bun scripts/test-verify-identity.ts` also works.)
+ * (P2-11, 2026-12-28: the dev server no longer falls back to a dev
+ * literal — SESSION_SECRET is required on both sides now, so plain
+ * `bun run dev` without it refuses session work.)
  *
  * Checks, over real HTTP against the running app:
  *  1. /verify anonymous -> 200, VerifyFlow renders.
@@ -56,7 +55,11 @@ import { signSessionToken } from "../lib/session";
 
 const BASE = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SECRET = process.env.SESSION_SECRET ?? "dev-fallback-secret-not-for-production";
+const SECRET = process.env.SESSION_SECRET;
+if (!SECRET) {
+  console.error("Set SESSION_SECRET (same value as the dev server) before running this script.");
+  process.exit(1);
+}
 const secretKey = new TextEncoder().encode(SECRET);
 
 const GOOGLE_IDENTITY = "test-identity-google-only";
@@ -178,7 +181,9 @@ await check("/verify anonymous shows the wallet-free card with both buttons", as
 await check("/verify anonymous copy does not promise a human check below", async () => {
   const res = await get("/verify");
   assert(res.status === 200, `expected 200, got ${res.status}`);
-  assert(!res.text.includes("take the human check below"), "stale copy still promises a human check below");
+  // Rendered markup only: the RSC payload carries the whole dictionary.
+  const rendered = res.text.replace(/<script[\s\S]*?<\/script>/g, "");
+  assert(!rendered.includes("take the human check below"), "stale copy still promises a human check below");
 });
 
 await check("/verify with Google-only identity does NOT render the wallet-free card", async () => {

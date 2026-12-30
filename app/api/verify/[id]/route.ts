@@ -7,7 +7,7 @@ import {
 import { RATE_LIMIT_WINDOW_1M_MS, clientKey, fail, hasApiKey, ok, rateLimit, rateLimitHeaders, rateLimitInfo } from "@/lib/http";
 import { logAbuse, recordAbuseStrike } from "@/lib/abuse";
 import { getDb } from "@/lib/db";
-import { getPass, passUrl } from "@/lib/pass";
+import { getPass, getPassForAddress, nameLookup, passUrl } from "@/lib/pass";
 import { humanityScore, scoreToPct } from "@/lib/score";
 import {
   getVerificationStateForWalletAddress,
@@ -28,7 +28,10 @@ interface Props { params: Promise<{ id: string }> }
  * Public verification API for communities and platforms.
  * GET /api/verify/<passId|handle|shortCode> -> pass verification state
  * GET /api/verify/<0xWallet>                -> live humanity score
- * Only public passes are visible; private passes return 404.
+ * Only public passes are visible; private passes return 404. A wallet
+ * lookup answers for any wallet, and adds the `verification` block only
+ * when that wallet's pass is public: a private pass and no pass look
+ * the same.
  *
  * `verifiedHuman` follows the new bar (lib/verification.ts, option A):
  * wallet linked + on-chain score >= 50 + a fresh human check passed +
@@ -112,17 +115,17 @@ export async function GET(request: Request, { params }: Props) {
     "Cache-Control": "public, max-age=15, stale-while-revalidate=30",
   };
   const { id } = await params;
-  // The public URL form is /api/verify/@handle (home + docs): strip
-  // a leading "@" before any lookup so @demo / @<handle> resolve
-  // exactly like demo / <handle>. The strip runs before the address
+  // The public URL form is /api/verify/@handle (home + docs). getPass
+  // reads the "@" itself; it is dropped here only for the address
   // check, so /api/verify/@0x… also reaches the wallet branch.
-  const lookupId = id.startsWith("@") ? id.slice(1) : id;
+  const lookupId = nameLookup(id) ?? id;
 
   if (/^0x[a-fA-F0-9]{40}$/.test(lookupId)) {
     const { score, isVerified } = await humanityScore(lookupId.toLowerCase());
     const state = getDb()
       ? await getVerificationStateForWalletAddress(lookupId.toLowerCase()).catch(() => null)
       : null;
+    const isPublic = state ? (await getPassForAddress(lookupId.toLowerCase()))?.isPublic === true : false;
     return ok({
       address: lookupId.toLowerCase(),
       // Public scale is 0–100 (whole points); the internal score
@@ -132,11 +135,11 @@ export async function GET(request: Request, { params }: Props) {
       // New bar; no-DB (or failed state read) is fail-closed: false,
       // never the legacy score seal (see header).
       verifiedHuman: state ? state.verifiedHuman : false,
-      ...(state ? { verification: publicVerificationFields(state) } : {}),
+      ...(state && isPublic ? { verification: publicVerificationFields(state) } : {}),
     }, 200, rateHeaders);
   }
 
-  const pass = await getPass(lookupId).catch(() => null);
+  const pass = await getPass(id).catch(() => null);
   if (!pass || (!pass.isPublic && !pass.demo)) return fail("Spiral Pass not found", 404, "NOT_FOUND");
   if (pass.method === "social") {
     return ok({

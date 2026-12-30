@@ -26,6 +26,9 @@
 import { createHash } from "node:crypto";
 
 process.env.SPIRALID_CREDENTIAL_SIGNING_KEY = "test-only-credential-secret-not-production";
+// P2-3 — simulate requests arriving through the Vercel edge so
+// x-real-ip is trusted (see lib/http.ts clientIp).
+process.env.VERCEL = "1";
 process.env.SESSION_SECRET = "test-only-session-secret-not-production";
 
 let passed = 0;
@@ -37,7 +40,7 @@ function check(name: string, cond: boolean, extra = "") {
 }
 
 function req(ip: string, path = "https://www.spiralid.com/api/health"): Request {
-  return new Request(path, { headers: { "x-real-ip": ip } });
+  return new Request(path, { headers: { "x-real-ip": ip, "x-vercel-id": "dpl_test-only" } });
 }
 
 // --- Stage 1: peppered client-secret hashing ------------------------------
@@ -143,6 +146,11 @@ check("logAbuse never includes the raw IP", parsed !== null && !JSON.stringify(p
 check("logAbuse includes an ipHash", parsed !== null && typeof parsed.ipHash === "string" && (parsed.ipHash as string).length === 16);
 
 // --- Stage 1: route-level rate limits (real route handlers, in-process) --
+// Fixed windows are aligned to Date.now(). A loop that crosses a minute
+// boundary starts a new bucket, so the 61st call can miss the limit.
+const realNow = Date.now.bind(Date);
+const frozenNow = realNow();
+Date.now = () => frozenNow;
 const tokenRoute = await import("../app/api/connect/token/route");
 const tokenIp = "203.0.113.20";
 let tokenStatus = 0;
@@ -150,7 +158,7 @@ for (let i = 1; i <= 61; i++) {
   const res = await tokenRoute.POST(
     new Request("https://www.spiralid.com/api/connect/token", {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": tokenIp },
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": tokenIp, "x-vercel-id": "dpl_test-only" },
       body: new URLSearchParams({ grant_type: "refresh_token", client_id: "no-such-client" }),
     }),
   );
@@ -163,11 +171,19 @@ check("token endpoint trips per-IP limit on the 61st call (60/min)", tokenStatus
 const bigBody = await tokenRoute.POST(
   new Request("https://www.spiralid.com/api/connect/token", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": "203.0.113.21", "content-length": "20000" },
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": "203.0.113.21", "x-vercel-id": "dpl_test-only", "content-length": "20000" },
     body: "x=".padEnd(20_000, "a"),
   }),
 );
 check("token endpoint rejects an oversize body", bigBody.status === 400, `status=${bigBody.status}`);
+const bigBodyNoLength = await tokenRoute.POST(
+  new Request("https://www.spiralid.com/api/connect/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-real-ip": "203.0.113.22", "x-vercel-id": "dpl_test-only" },
+    body: "x=".padEnd(20_000, "a"),
+  }),
+);
+check("token endpoint rejects an oversize body without Content-Length", bigBodyNoLength.status === 400, `status=${bigBodyNoLength.status}`);
 
 const healthRoute = await import("../app/api/health/route");
 const healthIp = "203.0.113.30";
@@ -190,6 +206,7 @@ for (let i = 1; i <= 21; i++) {
         "content-type": "application/json",
         origin: "https://www.spiralid.com",
         "x-real-ip": recoverIp,
+        "x-vercel-id": "dpl_test-only",
       },
       body: JSON.stringify({ identityId: `id-${i}`, code: "aaaa-bbbb-cccc-dddd" }),
     }),
@@ -204,13 +221,14 @@ let userinfoStatus = 0;
 for (let i = 1; i <= 301; i++) {
   const res = await userinfoRoute.GET(
     new Request("https://www.spiralid.com/api/connect/userinfo", {
-      headers: { authorization: "Bearer invalid.invalid.invalid", "x-real-ip": userinfoIp },
+      headers: { authorization: "Bearer invalid.invalid.invalid", "x-real-ip": userinfoIp, "x-vercel-id": "dpl_test-only" },
     }),
   );
   userinfoStatus = res.status;
   if (i === 1) check("userinfo answers 401 for a bad token (before limit)", res.status === 401, `status=${res.status}`);
 }
 check("userinfo trips per-IP limit on the 301st call (300/min)", userinfoStatus === 429, `status=${userinfoStatus}`);
+Date.now = realNow;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

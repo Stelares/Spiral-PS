@@ -30,11 +30,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ notice?: string }>;
+  searchParams: Promise<{ notice?: string; error?: string }>;
 }) {
   const dict = await getDictionary();
   const d = dict.account;
-  const { notice } = await searchParams;
+  const { notice, error } = await searchParams;
   const session = await getSession().catch(() => null);
   if (!session) redirect("/auth/sign-in");
 
@@ -68,7 +68,14 @@ export default async function AccountPage({
         </p>
       ) : null}
 
+      {error ? (
+        <p className="auth-error" role="alert">
+          {dict.auth.errors[error as keyof typeof dict.auth.errors] ?? dict.auth.errors.default}
+        </p>
+      ) : null}
+
       <AccountClient
+        needsSignIn={error === "recent_auth"}
         linked={linked}
         isIdentity={isIdentity}
         hasRecoveryCodes={hasCodes}

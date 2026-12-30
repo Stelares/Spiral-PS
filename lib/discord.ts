@@ -4,11 +4,12 @@ export { discordConfig, verifyDiscordSignature, DISCORD_APPLICATION_ID, DEFAULT_
 export type { DiscordConfig } from "./discord-light";
 import { ensureSchema, getDb } from "./db";
 import { getPass, getPassForAddress, SITE_URL } from "./pass";
-import { decryptId, discordDbHash, discordIdHash, encryptField, sha256Scoped } from "./crypto";
+import { decryptField, decryptId, discordDbHash, discordIdHash, encryptField, sha256Scoped } from "./crypto";
 import { scoreToPct } from "./score";
 import { scoreBandFromPoints, type WebhookEventType } from "./webhooks";
 import { emitWebhookEventDb, type WebhookQueueDbLike } from "./webhooks-queue-db";
 import { normalizeAddress } from "./address";
+import { maskSensitiveInText } from "./mask";
 import type { SocialScore } from "./social";
 
 /**
@@ -597,7 +598,8 @@ export async function isBotInGuild(
  * The requester's Discord user id, from their Spiral ID session:
  * session wallet -> Spiral Pass -> linked Discord account (the
  * /discord/link 1:1 link). Identity sessions resolve through their
- * linked wallet. Null when signed out, unlinked, or outside a
+ * linked wallet, or through their own Discord link when they have
+ * no wallet (Google/passkey). Null when signed out, unlinked, or outside a
  * request scope — getSession() reads next/headers cookies and
  * throws there (sandbox invocations included) — so this never
  * throws. Session and identity modules are imported dynamically so
@@ -614,11 +616,13 @@ export async function getSessionDiscordUserId(): Promise<string | null> {
       const { getLinkedWalletAddress } = await import("./auth-identity");
       address = await getLinkedWalletAddress(session.identityId).catch(() => null);
     }
-    if (!address) return null;
-    const pass = await getPassForAddress(address).catch(() => null);
-    if (!pass) return null;
-    const link = await getLinkByPass(pass.id);
-    return link?.discordUserId ?? null;
+    if (address) {
+      const pass = await getPassForAddress(address).catch(() => null);
+      const link = pass ? await getLinkByPass(pass.id) : null;
+      if (link) return link.discordUserId;
+    }
+    if (!session.identityId) return null;
+    return (await getIdentityLinkByIdentity(session.identityId))?.discordUserId ?? null;
   } catch {
     return null;
   }
@@ -918,6 +922,75 @@ export async function createSocialLink(
   if ((inserted.rowCount ?? 0) === 0) throw sybilClash();
 }
 
+const GRANT_WHERE = `(guild_id_hash = $1 AND discord_user_id_hash = $2)
+          OR (guild_id = $3 AND discord_user_id = $4
+              AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL)`;
+
+function parseRoleIds(stored: string | null | undefined): string[] {
+  if (!stored) return [];
+  try {
+    const ids = JSON.parse(decryptField(stored)) as unknown;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Adds a role to the ones this member got here. /setup can change a
+ *  server's role later, so unlinking needs the role actually granted. */
+async function rememberGrantedRole(guildId: string, discordUserId: string, roleId: string): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  const key = [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId];
+  const { rows } = await db.query<{ role_ids: string | null }>(
+    `SELECT role_ids FROM v2_discord_grants WHERE ${GRANT_WHERE}`,
+    key,
+  );
+  const known = parseRoleIds(rows[0]?.role_ids);
+  if (known.includes(roleId)) return;
+  await db.query(`UPDATE v2_discord_grants SET role_ids = $5 WHERE ${GRANT_WHERE}`, [
+    ...key,
+    encryptField(JSON.stringify([...known, roleId])),
+  ]);
+}
+
+/** What to tell a member whose account was unlinked mid-verification. */
+export const UNLINKED_DURING_VERIFY =
+  "This Discord account was unlinked while it was being verified, so no role was kept. Run /verify in Discord to link again.";
+
+async function isStillLinked(discordUserId: string, passId: string): Promise<boolean> {
+  if (passId.startsWith("identity:")) {
+    return (await getIdentityLinkByDiscordUser(discordUserId))?.identityId === passId.slice("identity:".length);
+  }
+  if ((await getLinkByDiscordUser(discordUserId))?.passId === passId) return true;
+  return (await getSocialLinkByDiscordUser(discordUserId))?.socialPassId === passId;
+}
+
+/**
+ * Grants a role and records it. The role call and the database are
+ * separate, so an unlink can run in between; the link is read again at
+ * the end and the role is taken back when it is gone. A bookkeeping
+ * failure is logged and does not undo a role the member already has.
+ */
+export async function grantMemberRole(
+  guildId: string,
+  discordUserId: string,
+  roleId: string,
+  passId: string,
+): Promise<{ ok: boolean; unlinked: boolean }> {
+  const granted = await grantRole(guildId, discordUserId, roleId);
+  if (!granted.ok) return { ok: false, unlinked: false };
+  try {
+    await recordGrant(guildId, discordUserId, passId);
+    await rememberGrantedRole(guildId, discordUserId, roleId);
+  } catch (error) {
+    console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", discordUserId), maskSensitiveInText((error as Error)?.message ?? String(error)));
+  }
+  if (await isStillLinked(discordUserId, passId).catch(() => true)) return { ok: true, unlinked: false };
+  await revokeMemberRoles(guildId, discordUserId, [roleId]);
+  return { ok: false, unlinked: true };
+}
+
 export async function recordGrant(
   guildId: string,
   discordUserId: string,
@@ -984,37 +1057,53 @@ async function emitDiscordGrantWebhook(
   });
 }
 
-/** Removes a grant row (role removal itself is the caller's job).
- *  Used when a periodic re-verification fails: the seal is gone, so
- *  the grant goes with it — the link stays, so the member can
- *  re-verify later. */
-export async function removeGrant(guildId: string, discordUserId: string): Promise<void> {
+/**
+ * Takes away the Spiral ID roles a member has in one server: the ones
+ * recorded with the grant, the server's current ones, and `extra`. The
+ * grant row goes only when Discord confirms every removal (404 means
+ * the role, member or server no longer exists), so a failed removal
+ * can be retried. Returns whether everything was removed.
+ */
+export async function revokeMemberRoles(
+  guildId: string,
+  discordUserId: string,
+  extra: string[] = [],
+): Promise<boolean> {
   const db = getDb();
-  if (!db) return;
+  if (!db) return false;
   await ensureSchema(db);
-  // Phase 5 — read the pass id before deleting, so the revocation
-  // webhook can name the pass. A failed read just skips emission.
-  const { rows } = await db
-    .query<{ pass_id: string }>(
-      `SELECT pass_id FROM v2_discord_grants
-       WHERE (guild_id_hash = $1 AND discord_user_id_hash = $2)
-          OR (guild_id = $3 AND discord_user_id = $4
-              AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL)`,
-      [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId],
-    )
-    .catch(() => ({ rows: [] as { pass_id: string }[] }));
-  await db.query(
-    `DELETE FROM v2_discord_grants
-     WHERE (guild_id_hash = $1 AND discord_user_id_hash = $2)
-        OR (guild_id = $3 AND discord_user_id = $4
-            AND guild_id_hash IS NULL AND discord_user_id_hash IS NULL)`,
+  const key = [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId];
+  const { rows } = await db.query<{ role_ids: string | null }>(
+    `SELECT role_ids FROM v2_discord_grants WHERE ${GRANT_WHERE}`,
+    key,
+  );
+  const config = await getGuildConfig(guildId).catch(() => null);
+  const roleIds = new Set([...parseRoleIds(rows[0]?.role_ids), ...extra]);
+  if (config) roleIds.add(config.roleId);
+  if (config?.basicRoleId) roleIds.add(config.basicRoleId);
+  if (roleIds.size === 0) return false;
+  const results = await Promise.all([...roleIds].map((roleId) => removeRole(guildId, discordUserId, roleId)));
+  if (!results.every((result) => result.ok || result.status === 404)) return false;
+  await db.query(`DELETE FROM v2_discord_grants WHERE ${GRANT_WHERE}`, key);
+  return true;
+}
+
+/** Removes a member's roles in one server because the seal is gone,
+ *  and tells webhook receivers. The link stays, so the member can
+ *  re-verify later. */
+export async function revokeSeal(guildId: string, discordUserId: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  await ensureSchema(db);
+  const { rows } = await db.query<{ pass_id: string }>(
+    `SELECT pass_id FROM v2_discord_grants WHERE ${GRANT_WHERE}`,
     [discordDbHash("guild", guildId), discordDbHash("user", discordUserId), guildId, discordUserId],
   );
-  // Phase 5 — webhook emission (fail-open logging only). The grant
-  // going away mirrors the seal being revoked.
-  if (rows[0]) {
+  const removed = await revokeMemberRoles(guildId, discordUserId);
+  if (removed && rows[0]) {
     void emitDiscordGrantWebhook(rows[0].pass_id, "verification.revoked", db).catch(() => undefined);
   }
+  return removed;
 }
 
 /** Stored pass score (0-1) without a live RPC refresh — interactions
@@ -1328,58 +1417,75 @@ export async function guildStats(guildId: string): Promise<{ granted: number }> 
   return { granted: Number(rows[0]?.count ?? 0) };
 }
 
-/** Removes a link and its grants; returns guilds to strip the role in.
- *  The Basic Verified role is stripped too when the guild configured
- *  one — unlinking removes every Spiral ID role, seal and basic. */
-export async function deleteLink(
+export interface UnlinkResult {
+  /** A wallet, social or identity link existed. */
+  hadLink: boolean;
+  /** Servers where every Spiral ID role is confirmed gone. */
+  serversCleared: number;
+  /** Servers where Discord did not confirm the removal. Their grant
+   *  rows stay, so running the unlink again retries them. */
+  serversFailed: number;
+}
+
+/**
+ * Unlinks a Discord account and removes its Spiral ID roles, seal and
+ * basic, in every server that granted one. The links go first: a
+ * verification running at the same time then sees that the link is gone
+ * (grantMemberRole) or left a grant row that is read below.
+ * `currentGuildId` is the server the member asked from; its roles are
+ * removed even when the grant was never recorded.
+ */
+export async function unlinkDiscordUser(
   discordUserId: string,
-): Promise<{ guildId: string; roleId: string }[]> {
+  currentGuildId?: string,
+): Promise<UnlinkResult> {
   const db = getDb();
-  if (!db) return [];
+  if (!db) throw new Error("Database not configured");
   await ensureSchema(db);
-  const userHash = discordDbHash("user", discordUserId);
-  // Guild ids first (decrypted — removeRole needs the RAW guild id),
-  // then the role ids come from each guild's config (also decrypted
-  // there). A join on the hash columns would miss legacy rows, so
-  // the guild list is read separately.
-  const { rows: grantRows } = await db.query<{ guild_id: string }>(
-    `SELECT guild_id FROM v2_discord_grants
-     WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)`,
-    [userHash, discordUserId],
-  ).catch(() => ({ rows: [] as { guild_id: string }[] }));
-  const guildIds = [...new Set(
-    grantRows.map((row) => decryptId(row.guild_id)).filter((id): id is string => id !== null),
-  )];
-  await db.query(
-    "DELETE FROM v2_discord_grants WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
-    [userHash, discordUserId],
-  );
-  await db.query(
-    "DELETE FROM v2_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
-    [userHash, discordUserId],
-  );
-  await db.query(
-    "DELETE FROM v2_social_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
-    [userHash, discordUserId],
-  );
-  await db.query(
-    "DELETE FROM v2_identity_discord_links WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
-    [userHash, discordUserId],
-  );
-  await db.query(
-    "DELETE FROM v2_discord_link_codes WHERE discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)",
-    [userHash, discordUserId],
-  );
-  const out: { guildId: string; roleId: string }[] = [];
-  for (const guildId of guildIds) {
-    const config = await getGuildConfig(guildId).catch(() => null);
-    if (!config) continue;
-    out.push({ guildId, roleId: config.roleId });
-    if (config.basicRoleId && config.basicRoleId !== config.roleId) {
-      out.push({ guildId, roleId: config.basicRoleId });
-    }
+  const key = [discordDbHash("user", discordUserId), discordUserId];
+  const mine = "discord_user_id_hash = $1 OR (discord_user_id = $2 AND discord_user_id_hash IS NULL)";
+  let links = 0;
+  for (const table of ["v2_discord_links", "v2_social_discord_links", "v2_identity_discord_links"]) {
+    links += (await db.query(`DELETE FROM ${table} WHERE ${mine}`, key)).rowCount ?? 0;
   }
-  return out;
+  await db.query(`DELETE FROM v2_discord_link_codes WHERE ${mine}`, key);
+
+  const { rows } = await db.query<{ guild_id: string }>(
+    `SELECT guild_id FROM v2_discord_grants WHERE ${mine}`,
+    key,
+  );
+  const guildIds = new Set(rows.map((row) => decryptId(row.guild_id)).filter((id): id is string => id !== null));
+  if (links > 0 && currentGuildId && (await getGuildConfig(currentGuildId).catch(() => null))) {
+    guildIds.add(currentGuildId);
+  }
+  const removed = await Promise.all(
+    [...guildIds].map((guildId) => revokeMemberRoles(guildId, discordUserId).catch(() => false)),
+  );
+  const serversCleared = removed.filter(Boolean).length;
+  return { hadLink: links > 0, serversCleared, serversFailed: removed.length - serversCleared };
+}
+
+/* ---------------- names shown before linking ---------------- */
+
+/** The Discord account and server behind a link code, so the person
+ *  confirming can see what they are about to connect. Null parts mean
+ *  Discord did not answer. */
+export async function describeDiscordAccount(
+  discordUserId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ username: string; displayName: string | null } | null> {
+  const res = await discordGet(`/users/${encodeURIComponent(discordUserId)}`, fetchFn);
+  const user = res?.ok
+    ? ((await res.json().catch(() => null)) as { username?: unknown; global_name?: unknown } | null)
+    : null;
+  if (typeof user?.username !== "string") return null;
+  return { username: user.username, displayName: typeof user.global_name === "string" ? user.global_name : null };
+}
+
+export async function getGuildName(guildId: string, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  const res = await discordGet(`/guilds/${encodeURIComponent(guildId)}`, fetchFn);
+  const guild = res?.ok ? ((await res.json().catch(() => null)) as { name?: unknown } | null) : null;
+  return typeof guild?.name === "string" ? guild.name : null;
 }
 
 /* ---------------- Discord REST (role grant/remove) ---------------- */

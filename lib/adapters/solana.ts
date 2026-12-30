@@ -110,7 +110,8 @@ export const solanaAdapter: ChainAdapter = {
  * than a constant) so the call site does not need to special-case it
  * when the adapter goes live.
  */
-export function solanaScoreContribution(_signal: RawSignal): number {
+export function solanaScoreContribution(signal: RawSignal): number {
+  void signal;
   return 0;
 }
 

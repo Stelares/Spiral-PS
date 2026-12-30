@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { LEGACY_SECRET_REMOVAL_DATE, hashesEqual, sha256Hex } from "./crypto";
+import { maskSensitiveInText } from "./mask";
 import { RATE_LIMIT_WINDOW_1M_MS, rateLimit, rateLimitInfo } from "./rate-limit";
 
 export function ok<T>(data: T, status = 200, headers?: Record<string, string>) {
@@ -25,9 +26,12 @@ export function handleError(error: unknown) {
   const code = (error as { code?: string })?.code;
   if (code === "23505") return fail("That handle is already taken", 409, "CONFLICT");
   // P2-4 — log only the message (+ code when present), never the
-  // raw error object: a DB/driver error can carry values.
+  // raw error object: a DB/driver error can carry values. The
+  // message itself is masked too: a unique-violation DETAIL or a
+  // path echo can carry a 64-hex commitment/nullifier hash, a
+  // wallet address or a Pass id.
   const message = error instanceof Error ? error.message : String(error);
-  console.error("[api]", code ? `${code}: ${message}` : message);
+  console.error("[api]", code ? `${code}: ${maskSensitiveInText(message)}` : maskSensitiveInText(message));
   return fail("Internal server error", 500, "INTERNAL_ERROR");
 }
 
@@ -203,10 +207,52 @@ export function rateLimited(info: RateLimitInfo) {
   return fail("Too many requests", 429, "RATE_LIMITED", rateLimitHeaders(info));
 }
 
+/**
+ * P2-3 — the client's public IP, from exactly one place. Every
+ * rate-limit key, abuse strike and admin-audit ipHash in the app
+ * goes through this helper (lib/abuse.ts and lib/admin.ts import
+ * it; they used to carry their own copies of the same logic).
+ *
+ * Trust boundary: `x-real-ip` / `x-forwarded-for` are trusted
+ * ONLY when the request provably came through the Vercel edge
+ * network. Vercel overwrites both headers with the connecting
+ * client's address and does not forward client-sent values, and
+ * every request through its edge carries the platform-set
+ * `x-vercel-id` (the per-request id). Both conditions must hold:
+ * `VERCEL=1` proves this code runs on the platform, `x-vercel-id`
+ * proves this request arrived through its edge. Any other setup
+ * — local dev, self-hosted, another proxy — is untrusted: a
+ * client can send a fresh `x-real-ip` per request and get a fresh
+ * rate-limit bucket, so the headers are ignored entirely and the
+ * caller gets "unknown" (all such clients share one bucket — a
+ * stricter limit, never a looser one).
+ *
+ * On Vercel the behaviour is unchanged: `x-real-ip` is
+ * platform-set and preferred. When it is absent, the FIRST
+ * `x-forwarded-for` entry is the client — the old code took the
+ * LAST entry, which on Vercel is the edge proxy's own IP, shared
+ * by all users, so every client collapsed into one bucket.
+ * (Vercel overwrites the header to a single client address, so
+ * first == only in practice; first is still the correct read
+ * for a chain written by a trusted proxy.)
+ */
+export function isTrustedProxyRequest(request: Request): boolean {
+  const requestId = request.headers.get("x-vercel-id")?.trim();
+  return process.env.VERCEL === "1" && Boolean(requestId);
+}
+
+export function clientIp(request: Request): string {
+  if (!isTrustedProxyRequest(request)) return "unknown";
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return forwarded?.[0] ?? "unknown";
+}
+
 export function clientKey(request: Request, scope: string): string {
-  // Prefer the platform-set x-real-ip; the first x-forwarded-for entry
-  // is client-controllable, the last one is appended by the proxy.
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",").map((part) => part.trim()).filter(Boolean);
-  const ip = request.headers.get("x-real-ip")?.trim() || forwarded?.[forwarded.length - 1] || "unknown";
-  return `${scope}:${ip}`;
+  return `${scope}:${clientIp(request)}`;
 }

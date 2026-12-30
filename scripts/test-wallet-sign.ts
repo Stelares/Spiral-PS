@@ -4,7 +4,8 @@
  */
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { recoverMessageAddress, verifyTypedData } from "viem";
-import { signInMessage, signInTypedData } from "../lib/auth-message";
+import { signInMessage, signInMessageTimes, signInTypedData } from "../lib/auth-message";
+import { verifyWalletSignature } from "../lib/wallet-verify";
 import {
   connectAccount,
   signWithFallbacks,
@@ -14,7 +15,8 @@ import {
 const account = privateKeyToAccount(generatePrivateKey());
 const address = account.address;
 const nonce = "test-nonce-123";
-const message = signInMessage(address.toLowerCase(), nonce);
+const issuedAt = new Date("2026-12-28T12:00:00.000Z");
+const message = signInMessage(address.toLowerCase(), nonce, signInMessageTimes(issuedAt));
 
 function rpcError(code: number, message: string) {
   return Object.assign(new Error(message), { code });
@@ -180,6 +182,91 @@ await check("Connect survives requestAccounts throwing when already connected", 
     eth_accounts: async () => [address],
   });
   assert((await connectAccount(wallet)) === address, "fallback account");
+});
+
+// --- P2-12 (2026-12-28): EIP-4361 message + EIP-712 chainId ---------
+await check("EIP-4361 message shape (domain, URI, chain id, nonce, issued-at, expiry)", async () => {
+  assert(message.includes("spiralid.com wants you to sign in with your Ethereum account:"), message);
+  assert(message.includes(address.toLowerCase()), "address line");
+  assert(message.includes("URI: https://spiralid.com"), "URI line");
+  assert(message.includes("Version: 1"), "Version line");
+  assert(message.includes("Chain ID: 1"), "Chain ID line");
+  assert(message.includes(`Nonce: ${nonce}`), "Nonce line");
+  assert(message.includes("Issued At: 2026-12-28T12:00:00.000Z"), "Issued At line");
+  assert(message.includes("Expiration Time: 2026-12-28T12:10:00.000Z"), "Expiration Time line (+10 min)");
+});
+
+await check("EIP-712 domain carries chainId 1", async () => {
+  const typed = signInTypedData(address.toLowerCase(), nonce);
+  assert(typed.domain.chainId === 1, JSON.stringify(typed.domain));
+  assert(typed.domain.name === "Spiral ID" && typed.domain.version === "1", JSON.stringify(typed.domain));
+});
+
+await check("verifyWalletSignature round-trips a personal_sign signature", async () => {
+  const signature = await account.signMessage({ message });
+  const valid = await verifyWalletSignature({
+    address: address.toLowerCase(),
+    signature,
+    method: "personal",
+    nonce,
+    issuedAt,
+  });
+  assert(valid, "personal signature did not verify");
+});
+
+await check("verifyWalletSignature round-trips an EIP-712 signature", async () => {
+  const typed = signInTypedData(address.toLowerCase(), nonce);
+  const signature = await account.signTypedData({
+    domain: typed.domain,
+    types: typed.types,
+    primaryType: typed.primaryType,
+    message: typed.message,
+  });
+  const valid = await verifyWalletSignature({
+    address: address.toLowerCase(),
+    signature,
+    method: "typed",
+    nonce,
+    issuedAt,
+  });
+  assert(valid, "typed signature did not verify");
+});
+
+await check("signature over the legacy (pre-EIP-4361) message is rejected", async () => {
+  const legacyMessage = [
+    "spiralid.com wants you to sign in with your wallet.",
+    "",
+    "Prove you're human with Spiral ID. This signature does not move funds.",
+    "",
+    `Address: ${address.toLowerCase()}`,
+    `Nonce: ${nonce}`,
+  ].join("\n");
+  const signature = await account.signMessage({ message: legacyMessage });
+  const valid = await verifyWalletSignature({
+    address: address.toLowerCase(),
+    signature,
+    method: "personal",
+    nonce,
+    issuedAt,
+  });
+  assert(!valid, "legacy message signature must not verify against the EIP-4361 text");
+});
+
+await check("signature over a different issued-at is rejected", async () => {
+  const otherMessage = signInMessage(
+    address.toLowerCase(),
+    nonce,
+    signInMessageTimes(new Date("2026-12-28T12:05:00.000Z")),
+  );
+  const signature = await account.signMessage({ message: otherMessage });
+  const valid = await verifyWalletSignature({
+    address: address.toLowerCase(),
+    signature,
+    method: "personal",
+    nonce,
+    issuedAt,
+  });
+  assert(!valid, "signature for another issued-at must not verify");
 });
 
 console.log(`\n${passed} mock-wallet tests passed`);

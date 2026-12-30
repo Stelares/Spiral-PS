@@ -1,7 +1,7 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { ensureSchema, getDb } from "./db";
-import { sha256Hex } from "./crypto";
+import { hashesEqual, sha256Hex } from "./crypto";
 import {
   createIdentity,
   findIdentityByLinkedAccount,
@@ -12,6 +12,7 @@ import {
   type IdentityProvider,
 } from "./auth-identity";
 import { SITE_URL } from "./pass";
+import { safeLocalPath } from "./safe-path";
 
 /**
  * Spiral ID — Google OIDC sign-in (functional auth, slice D).
@@ -192,7 +193,10 @@ export async function exchangeCode(
   });
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
   body.set("client_id", googleClientId());
-  body.set("client_secret", process.env.GOOGLE_CLIENT_SECRET ?? "");
+  // P2-6: the client secret is sent exactly once, via the Basic
+  // Authorization header (client_secret_basic). It used to also be
+  // in the POST body — same secret on the wire twice, once in a
+  // form field that logs more readily than a header.
   headers.Authorization = `Basic ${Buffer.from(
     `${googleClientId()}:${process.env.GOOGLE_CLIENT_SECRET ?? ""}`,
   ).toString("base64")}`;
@@ -254,7 +258,7 @@ export async function verifyIdToken(
     audience: oidcClientId(provider),
     algorithms: ["RS256"],
   });
-  if (payload.nonce !== input.nonce) {
+  if (typeof payload.nonce !== "string" || !hashesEqual(payload.nonce, input.nonce)) {
     throw new Error("OIDC id_token nonce mismatch");
   }
   if (typeof payload.sub !== "string" || !payload.sub) {
@@ -298,12 +302,23 @@ export interface OidcState {
   createdAt: number;
 }
 
+/**
+ * P2-6 (2026-12-28): the state HMAC key is HKDF-derived from
+ * SESSION_SECRET with its own info string ("oidc-state-v1"), never
+ * the raw secret — the raw secret also signs legacy JWTs and roots
+ * other keys, so a state forgery must not share a key with them.
+ * Changing the derivation invalidates in-flight OIDC states, but
+ * they live at most 10 minutes and the user just starts sign-in
+ * again (self-healing). P2-11: throws unconditionally when the
+ * secret is absent — no dev-fallback literal (same fix as
+ * lib/session.ts).
+ */
 function stateSecret(): Buffer {
   const secret = process.env.SESSION_SECRET;
-  if (!secret && process.env.NODE_ENV === "production") {
-    throw new Error("SESSION_SECRET environment variable is required in production");
+  if (!secret) {
+    throw new Error("SESSION_SECRET environment variable is required");
   }
-  return Buffer.from(secret || "dev-fallback-secret-not-for-production");
+  return Buffer.from(hkdfSync("sha256", secret, "spiral-id", "oidc-state-v1", 32));
 }
 
 export function newOidcState(provider: OidcProvider, next?: string): OidcState {
@@ -334,10 +349,7 @@ export function verifyOidcState(
     if (!payload || !sig) return null;
     const expected = createHmac("sha256", secret).update(payload).digest();
     const given = Buffer.from(sig, "base64url");
-    if (given.length !== expected.length) return null;
-    let equal = true;
-    for (let i = 0; i < expected.length; i++) equal &&= expected[i] === given[i];
-    if (!equal) return null;
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as OidcState;
     if (!isOidcProvider(parsed.provider)) return null;
     if (typeof parsed.state !== "string" || typeof parsed.nonce !== "string") return null;
@@ -350,18 +362,164 @@ export function verifyOidcState(
   }
 }
 
-/**
- * Allowlisted redirect target: a same-origin relative path only.
- * Rejects absolute URLs, protocol-relative URLs, backslashes and
- * /api/* paths (never bounce back into an auth endpoint).
- */
-export function sanitizeNext(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
-  if (value.includes("\\")) return undefined;
-  if (value.startsWith("/api/")) return undefined;
-  return value;
+// --- Single-use OIDC state store (P2-6a) -----------------------------------
+// verifyOidcState above is stateless: a signed state could be
+// presented with multiple authorization codes inside its 10-minute
+// TTL. The callback therefore also consumes the state server-side,
+// atomically, exactly once. The store is the existing shared store
+// from lib/rate-limit.ts (Upstash Redis REST, already provisioned),
+// with the same per-instance memory fallback the rate limiter uses
+// when Redis is absent — no new table, no schema change.
+//
+// Recorded at start (SET NX, 10-min TTL) and consumed at callback
+// (GETDEL): a replayed state finds nothing to consume and the
+// callback rejects it. Only the SHA-256 of the random `state` value
+// is stored, never the signed cookie. When Redis is not configured
+// the single-use guarantee is per-instance only (same limitation as
+// the in-memory rate-limit fallback); with Redis configured it holds
+// across instances.
+
+export interface OidcStateStore {
+  /** Stores the state hash if absent. False when already present. */
+  record(stateHash: string, ttlMs: number): Promise<boolean>;
+  /** Atomically takes the state hash. False when absent/expired (replay). */
+  consume(stateHash: string): Promise<boolean>;
 }
+
+function oidcStateKey(stateHash: string): string {
+  return `spiral:oidc-state:${stateHash}`;
+}
+
+function oidcRedisConfig(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (!url || !token) return null;
+  return { url: url.replace(/\/$/, ""), token };
+}
+
+function createMemoryOidcStateStore(): OidcStateStore {
+  const seen = new Map<string, number>(); // stateHash -> expiresAt
+  const sweep = () => {
+    const now = Date.now();
+    for (const [key, expiresAt] of seen) if (expiresAt <= now) seen.delete(key);
+  };
+  return {
+    async record(stateHash, ttlMs) {
+      sweep();
+      if (seen.has(stateHash)) return false;
+      seen.set(stateHash, Date.now() + ttlMs);
+      return true;
+    },
+    async consume(stateHash) {
+      sweep();
+      if (!seen.has(stateHash)) return false;
+      seen.delete(stateHash);
+      return true;
+    },
+  };
+}
+
+const memoryOidcStateStore = createMemoryOidcStateStore();
+let redisOidcDownUntil = 0;
+
+const defaultOidcStateStore: OidcStateStore = {
+  async record(stateHash, ttlMs) {
+    const config = oidcRedisConfig();
+    if (config && Date.now() >= redisOidcDownUntil) {
+      try {
+        const response = await fetch(`${config.url}/pipeline`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify([
+            ["SET", oidcStateKey(stateHash), "1", "NX", "EX", Math.max(1, Math.ceil(ttlMs / 1000))],
+          ]),
+          signal: AbortSignal.timeout(700),
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error(`redis ${response.status}`);
+        const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
+        if (results[0]?.error) throw new Error("redis bad reply");
+        // SET NX returns "OK" on first record, null when the key exists.
+        if (results[0]?.result === "OK") return true;
+        if (results[0]?.result === null) return false;
+        throw new Error("redis bad reply");
+      } catch {
+        redisOidcDownUntil = Date.now() + 60_000;
+      }
+    }
+    return memoryOidcStateStore.record(stateHash, ttlMs);
+  },
+  async consume(stateHash) {
+    const config = oidcRedisConfig();
+    if (config && Date.now() >= redisOidcDownUntil) {
+      try {
+        const response = await fetch(`${config.url}/pipeline`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify([["GETDEL", oidcStateKey(stateHash)]]),
+          signal: AbortSignal.timeout(700),
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error(`redis ${response.status}`);
+        const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
+        if (results[0]?.error) throw new Error("redis bad reply");
+        // GETDEL returns the value on first consume, null afterwards.
+        return results[0]?.result === "1";
+      } catch {
+        redisOidcDownUntil = Date.now() + 60_000;
+      }
+    }
+    return memoryOidcStateStore.consume(stateHash);
+  },
+};
+
+let oidcStateStoreOverride: OidcStateStore | null = null;
+
+/** Test seam: replaces the active single-use store (fresh in-memory store per test). */
+export function setOidcStateStore(store: OidcStateStore | null): void {
+  oidcStateStoreOverride = store;
+}
+
+/** Test seam: a fresh in-memory single-use store. */
+export function createMemoryOidcStateStoreForTests(): OidcStateStore {
+  return createMemoryOidcStateStore();
+}
+
+function activeOidcStateStore(): OidcStateStore {
+  return oidcStateStoreOverride ?? defaultOidcStateStore;
+}
+
+/** SHA-256 of the random `state` value — the only thing the store ever holds. */
+export function oidcStateHash(state: string): string {
+  return sha256Hex(`oidc-state:${state}`);
+}
+
+/**
+ * Records a fresh state as unused (start route). False when this
+ * state was already recorded — a collision/replay, fail closed.
+ */
+export async function recordOidcState(state: string): Promise<boolean> {
+  return activeOidcStateStore().record(oidcStateHash(state), OIDC_STATE_TTL_MS);
+}
+
+/**
+ * Atomically consumes a state (callback route, before the code
+ * exchange). True exactly once; a second presentation — same signed
+ * state, second authorization code — returns false and the callback
+ * rejects it.
+ */
+export async function consumeOidcState(state: string): Promise<boolean> {
+  return activeOidcStateStore().consume(oidcStateHash(state));
+}
+
+/** Where the sign-in may return to: a page on this site only. */
+export const sanitizeNext = safeLocalPath;
 
 /**
  * Spiral Connect authorize URLs (U6): the only query params a

@@ -16,6 +16,13 @@ import { connectSigningKey, credentialJwks, scoreBand } from "./credential";
 import { SITE_URL } from "./pass";
 import { secretCandidates, sha256Hex } from "./crypto";
 import { hashesEqual } from "./auth-identity";
+import {
+  openConnectOwner,
+  readConnectProfile,
+  sealConnectOwner,
+  type ConnectOwner,
+  type ReadConnectProfile,
+} from "./connect-profile";
 
 /**
  * Spiral Connect server (Roadmap §3, slice C) — DB-backed OAuth 2.0 /
@@ -36,6 +43,8 @@ import { hashesEqual } from "./auth-identity";
  *   signing key (same key as /.well-known/jwks.json publishes).
  * - Refresh tokens are opaque 32-byte values, stored hashed, 30-day
  *   TTL, rotated on every use (old token revoked, rotation linked).
+ *   A refresh reads the person's current state; it never re-issues
+ *   the claims stored at sign-in.
  * - The pairwise `sub` is per (pass, client): clients cannot link
  *   the same person. Wallet address and exact score are NEVER
  *   claims — they are not scopes at all.
@@ -104,6 +113,8 @@ export interface CodeGrant {
   scopes: ConnectScope[];
   nonce: string | null;
   profile: ConnectProfile;
+  /** Sealed ConnectOwner; null on grants stored before it existed. */
+  owner: string | null;
 }
 
 export interface IssuedTokens {
@@ -128,6 +139,7 @@ interface RefreshRow {
   clientId: string;
   scopes: ConnectScope[];
   profile: ConnectProfile;
+  owner: string | null;
   createdAtMs: number;
   expiresAtMs: number;
   revokedAtMs: number | null;
@@ -177,12 +189,20 @@ CREATE TABLE IF NOT EXISTS v2_revoked_tokens (
 );
 -- Stage 4: expiry-pruning DELETEs scan expires_at.
 CREATE INDEX IF NOT EXISTS v2_revoked_tokens_expires_idx ON v2_revoked_tokens (expires_at);
+CREATE TABLE IF NOT EXISTS v2_refresh_family_revokes (
+  subject TEXT PRIMARY KEY,
+  revoked_at TIMESTAMPTZ NOT NULL
+);
 `;
 
 // ---------------------------------------------------------------- store
 
 interface ConnectStore {
   getClient(clientId: string): Promise<OAuthClient | null>;
+  /** P2-2 (2026-12-28): every registered client id, so logout can
+   *  revoke a user's refresh tokens across all clients without a
+   *  client_id being named. */
+  listClientIds(): Promise<string[]>;
   upsertClient(client: OAuthClient): Promise<void>;
   /** Re-hash migration only: replaces the stored secret hash, nothing else. */
   updateClientSecretHash(clientId: string, hash: string): Promise<void>;
@@ -190,8 +210,10 @@ interface ConnectStore {
   takeCode(codeHash: string): Promise<AuthCodeRow | null>;
   putRefresh(row: RefreshRow): Promise<void>;
   getRefresh(tokenHash: string): Promise<RefreshRow | null>;
-  revokeRefresh(tokenHash: string, nowMs: number): Promise<void>;
+  /** True when this call revoked a still-live token. */
+  revokeRefresh(tokenHash: string, nowMs: number): Promise<boolean>;
   revokeRefreshForSubject(subject: string, nowMs: number): Promise<number>;
+  familyRevokedAt(subject: string): Promise<number | null>;
   isTokenRevoked(jtiHash: string): Promise<boolean>;
   revokeToken(jtiHash: string, expiresAtMs: number): Promise<void>;
   isAuthRevoked(subject: string, clientId: string): Promise<boolean>;
@@ -217,6 +239,16 @@ function parseProfileJson(value: unknown): ConnectProfile {
   };
 }
 
+/** The owner lives in the claims JSON, so no column had to be added. */
+function claimsJson(row: { profile: ConnectProfile; owner: string | null }): string {
+  return JSON.stringify(row.owner ? { ...row.profile, owner: row.owner } : row.profile);
+}
+
+function parseOwnerJson(value: unknown): string | null {
+  const owner = ((value ?? {}) as { owner?: unknown }).owner;
+  return typeof owner === "string" && owner ? owner : null;
+}
+
 /** Postgres-backed store (used whenever a database is configured). */
 function pgStore(pool: Pool): ConnectStore {
   return {
@@ -233,6 +265,12 @@ function pgStore(pool: Pool): ConnectStore {
         isPublic: row.is_public,
         clientSecretHash: row.client_secret_hash,
       };
+    },
+    async listClientIds() {
+      const { rows } = await pool.query<{ client_id: string }>(
+        "SELECT client_id FROM v2_oauth_clients",
+      );
+      return rows.map((row) => row.client_id);
     },
     async upsertClient(client) {
       await pool.query(
@@ -255,7 +293,7 @@ function pgStore(pool: Pool): ConnectStore {
         [
           row.codeHash, row.clientId, row.subject, row.redirectUri,
           JSON.stringify(row.scopes), row.codeChallenge, row.nonce,
-          JSON.stringify(row.profile), row.expiresAtMs,
+          claimsJson(row), row.expiresAtMs,
         ],
       );
     },
@@ -281,6 +319,7 @@ function pgStore(pool: Pool): ConnectStore {
         codeChallenge: row.code_challenge,
         nonce: row.nonce,
         profile: parseProfileJson(row.claims),
+        owner: parseOwnerJson(row.claims),
         createdAtMs: new Date(row.created_at).getTime(),
         expiresAtMs: new Date(row.expires_at).getTime(),
       };
@@ -291,7 +330,7 @@ function pgStore(pool: Pool): ConnectStore {
          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), $7)`,
         [
           row.tokenHash, row.subject, row.clientId, JSON.stringify(row.scopes),
-          JSON.stringify(row.profile), row.expiresAtMs, row.rotatedFromHash,
+          claimsJson(row), row.expiresAtMs, row.rotatedFromHash,
         ],
       );
     },
@@ -312,6 +351,7 @@ function pgStore(pool: Pool): ConnectStore {
         clientId: row.client_id,
         scopes: parseScopesJson(row.scopes),
         profile: parseProfileJson(row.claims),
+        owner: parseOwnerJson(row.claims),
         createdAtMs: new Date(row.created_at).getTime(),
         expiresAtMs: new Date(row.expires_at).getTime(),
         revokedAtMs: row.revoked_at ? new Date(row.revoked_at).getTime() : null,
@@ -319,17 +359,31 @@ function pgStore(pool: Pool): ConnectStore {
       };
     },
     async revokeRefresh(tokenHash, nowMs) {
-      await pool.query(
+      const { rowCount } = await pool.query(
         "UPDATE v2_refresh_tokens SET revoked_at = to_timestamp($2 / 1000.0) WHERE token_hash = $1 AND revoked_at IS NULL",
         [tokenHash, nowMs],
       );
+      return (rowCount ?? 0) > 0;
     },
     async revokeRefreshForSubject(subject, nowMs) {
       const { rowCount } = await pool.query(
         "UPDATE v2_refresh_tokens SET revoked_at = to_timestamp($2 / 1000.0) WHERE subject = $1 AND revoked_at IS NULL",
         [subject, nowMs],
       );
+      await pool.query(
+        `INSERT INTO v2_refresh_family_revokes (subject, revoked_at)
+         VALUES ($1, to_timestamp($2 / 1000.0))
+         ON CONFLICT (subject) DO UPDATE SET revoked_at = GREATEST(v2_refresh_family_revokes.revoked_at, EXCLUDED.revoked_at)`,
+        [subject, nowMs],
+      );
       return rowCount ?? 0;
+    },
+    async familyRevokedAt(subject) {
+      const { rows } = await pool.query<{ revoked_at: Date }>(
+        "SELECT revoked_at FROM v2_refresh_family_revokes WHERE subject = $1",
+        [subject],
+      );
+      return rows[0] ? new Date(rows[0].revoked_at).getTime() : null;
     },
     async isTokenRevoked(jtiHash) {
       const { rows } = await pool.query(
@@ -372,9 +426,13 @@ function memoryStore(): ConnectStore {
   const refreshTokens = new Map<string, RefreshRow>();
   const revokedTokens = new Map<string, number>();
   const revokedAuth = new Set<string>();
+  const familyRevokes = new Map<string, number>();
   return {
     async getClient(clientId) {
       return clients.get(clientId) ?? null;
+    },
+    async listClientIds() {
+      return [...clients.keys()];
     },
     async upsertClient(client) {
       clients.set(client.clientId, client);
@@ -399,7 +457,11 @@ function memoryStore(): ConnectStore {
     },
     async revokeRefresh(tokenHash, nowMs) {
       const row = refreshTokens.get(tokenHash);
-      if (row && row.revokedAtMs === null) row.revokedAtMs = nowMs;
+      if (row && row.revokedAtMs === null) {
+        row.revokedAtMs = nowMs;
+        return true;
+      }
+      return false;
     },
     async revokeRefreshForSubject(subject, nowMs) {
       let count = 0;
@@ -409,7 +471,12 @@ function memoryStore(): ConnectStore {
           count++;
         }
       }
+      const previous = familyRevokes.get(subject) ?? 0;
+      familyRevokes.set(subject, Math.max(previous, nowMs));
       return count;
+    },
+    async familyRevokedAt(subject) {
+      return familyRevokes.get(subject) ?? null;
     },
     async isTokenRevoked(jtiHash) {
       const expiresAtMs = revokedTokens.get(jtiHash);
@@ -688,6 +755,7 @@ export async function issueCodeDB(input: {
   codeChallenge: string;
   nonce?: string | null;
   profile: ConnectProfile;
+  owner?: ConnectOwner;
   nowMs?: number;
 }): Promise<{ code: string; expiresAtMs: number }> {
   await ensureConnectSchema();
@@ -710,6 +778,7 @@ export async function issueCodeDB(input: {
     codeChallenge: input.codeChallenge,
     nonce: input.nonce ?? null,
     profile: input.profile,
+    owner: input.owner ? sealConnectOwner(input.owner) : null,
     createdAtMs: nowMs,
     expiresAtMs: nowMs + CONNECT_CODE_TTL_MS,
   });
@@ -746,6 +815,7 @@ export async function redeemCodeDB(
     scopes: row.scopes,
     nonce: row.nonce,
     profile: row.profile,
+    owner: row.owner,
   };
 }
 
@@ -818,19 +888,26 @@ async function storeRefreshToken(input: {
   clientId: string;
   scopes: ConnectScope[];
   profile: ConnectProfile;
+  owner: string | null;
   rotatedFromHash?: string | null;
+  /** Upper bound on the expiry, for a token that must not be extended. */
+  maxExpiresAtMs?: number;
   nowMs?: number;
 }): Promise<{ token: string; hash: string; expiresAtMs: number }> {
   const nowMs = input.nowMs ?? Date.now();
   const token = randomBytes(32).toString("base64url");
   const hash = sha256Hex(token);
-  const expiresAtMs = nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000;
+  const expiresAtMs = Math.min(
+    nowMs + CONNECT_REFRESH_TOKEN_TTL_SECONDS * 1000,
+    input.maxExpiresAtMs ?? Infinity,
+  );
   await activeStore().putRefresh({
     tokenHash: hash,
     subject: input.subject,
     clientId: input.clientId,
     scopes: input.scopes,
     profile: input.profile,
+    owner: input.owner,
     createdAtMs: nowMs,
     expiresAtMs,
     revokedAtMs: null,
@@ -846,6 +923,8 @@ export async function issueTokens(input: {
   scopes: ConnectScope[];
   nonce?: string | null;
   profile: ConnectProfile;
+  /** Sealed owner from the redeemed code. */
+  owner?: string | null;
   nowMs?: number;
 }): Promise<IssuedTokens> {
   await ensureConnectSchema();
@@ -870,6 +949,7 @@ export async function issueTokens(input: {
     clientId: input.clientId,
     scopes: input.scopes,
     profile: input.profile,
+    owner: input.owner ?? null,
     nowMs: input.nowMs,
   });
   return {
@@ -944,12 +1024,20 @@ export async function verifyIdToken(
  * the user in again. That is the price of reuse detection; the
  * alternative (silent acceptance of replays) lets a stolen rotated
  * token mint fresh access tokens indefinitely.
+ *
+ * Claims are read again on every refresh, before the presented token
+ * is spent: if the state cannot be read the call fails with
+ * Error("temporarily_unavailable") and the same token still works. A
+ * pass or identity that no longer exists fails with invalid_grant.
+ * A token stored without an owner cannot be read again; it keeps the
+ * claims it was issued with, and rotating it never moves its expiry.
  */
 export async function refreshTokens(
   refreshToken: string,
   clientId: string,
   requestedScopes?: ConnectScope[],
   nowMs?: number,
+  readProfile: ReadConnectProfile = readConnectProfile,
 ): Promise<IssuedTokens> {
   await ensureConnectSchema();
   const now = nowMs ?? Date.now();
@@ -971,22 +1059,40 @@ export async function refreshTokens(
     }
   }
   const scopes = requestedScopes ?? row.scopes;
-  // Revoke the presented token BEFORE issuing the replacement, so a
-  // concurrent replay of the same token cannot mint twice.
-  await activeStore().revokeRefresh(row.tokenHash, now);
+  let profile = row.profile;
+  if (row.owner) {
+    let current: ConnectProfile | null;
+    try {
+      const owner = openConnectOwner(row.owner);
+      current = owner ? await readProfile(owner, row.profile.authTime) : null;
+    } catch (error) {
+      console.error("[connect] refresh could not read current state", (error as Error)?.message ?? error);
+      throw new Error("temporarily_unavailable");
+    }
+    if (!current) throw new Error("invalid_grant");
+    profile = current;
+  }
+  // Revoke the presented token BEFORE issuing the replacement.
+  // The UPDATE is conditional on revoked_at IS NULL, so only one
+  // concurrent refresh of the same token can win. A loser is reuse.
+  const revoked = await activeStore().revokeRefresh(row.tokenHash, now);
+  if (!revoked) {
+    await activeStore().revokeRefreshForSubject(row.subject, now);
+    throw new Error("invalid_grant");
+  }
   const nowSeconds = Math.floor(now / 1000);
   const access = await signAccessToken({
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
     nowSeconds,
   });
   const idToken = await signIdToken({
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
     nonce: null,
     nowSeconds,
   });
@@ -994,10 +1100,19 @@ export async function refreshTokens(
     subject: row.subject,
     clientId: row.clientId,
     scopes,
-    profile: row.profile,
+    profile,
+    owner: row.owner,
+    maxExpiresAtMs: row.owner ? undefined : row.expiresAtMs,
     rotatedFromHash: row.tokenHash,
     nowMs: now,
   });
+  // A concurrent loser may have revoked the family while we signed.
+  // If that happened, the replacement must not stay live.
+  const familyAt = await activeStore().familyRevokedAt(row.subject);
+  if (familyAt !== null && familyAt >= now) {
+    await activeStore().revokeRefresh(refresh.hash, Date.now());
+    throw new Error("invalid_grant");
+  }
   return {
     access_token: access.token,
     id_token: idToken,
@@ -1014,21 +1129,48 @@ export async function refreshTokens(
  * Revoke a token (RFC 7009): an opaque refresh token (hashed lookup)
  * or an access/ID token JWT (revoked by jti until its expiry).
  * Returns false for an unknown token — callers still answer 200.
+ *
+ * P2-7 (2026-12-28): the JWT path used to `decodeJwt` the token
+ * (no signature check) and revoke whatever jti it claimed, so a
+ * forged JWT could write a revocation row for an arbitrary jti and
+ * kill someone else's live access token. The signature is now
+ * verified first (same Ed25519 path as verifyAccessToken); a forged
+ * or expired JWT is refused. An already-revoked jti still answers
+ * true (idempotent). A token issued to a confidential client is
+ * only revocable by that client, authenticated — `opts.clientId`
+ * must match the token's audience/owner; without it the call is
+ * refused (fail-closed). Public-client tokens keep the old
+ * unauthenticated behaviour. The refusal is silent (false, route
+ * still answers 200) so the endpoint never becomes an oracle for
+ * whether a token exists or which client it belongs to.
  */
-export async function revokeToken(tokenOrJti: string): Promise<boolean> {
+export async function revokeToken(
+  tokenOrJti: string,
+  opts?: { clientId?: string | null },
+): Promise<boolean> {
   await ensureConnectSchema();
   const store = activeStore();
   if (tokenOrJti.includes(".")) {
-    let jti: string | undefined;
-    let expSeconds: number | undefined;
+    let payload: JWTPayload;
     try {
-      const decoded = decodeJwt(tokenOrJti);
-      if (typeof decoded.jti === "string") jti = decoded.jti;
-      if (typeof decoded.exp === "number") expSeconds = decoded.exp;
-    } catch {
+      payload = await verifyAccessToken(tokenOrJti);
+    } catch (error) {
+      // Already revoked: idempotent success — the jti is dead either way.
+      if ((error as Error).message === "token_revoked") return true;
       return false;
     }
+    const jti = typeof payload.jti === "string" ? payload.jti : undefined;
     if (!jti) return false;
+    const audiences = Array.isArray(payload.aud)
+      ? payload.aud
+      : typeof payload.aud === "string"
+        ? [payload.aud]
+        : [];
+    for (const aud of audiences) {
+      const owner = await store.getClient(aud);
+      if (owner && !owner.isPublic && opts?.clientId !== aud) return false;
+    }
+    const expSeconds = typeof payload.exp === "number" ? payload.exp : undefined;
     await store.revokeToken(
       sha256Hex(jti),
       (expSeconds ?? Math.floor(Date.now() / 1000) + CONNECT_ACCESS_TOKEN_TTL_SECONDS) * 1000,
@@ -1037,6 +1179,8 @@ export async function revokeToken(tokenOrJti: string): Promise<boolean> {
   }
   const row = await store.getRefresh(sha256Hex(tokenOrJti));
   if (!row) return false;
+  const owner = await store.getClient(row.clientId);
+  if (owner && !owner.isPublic && opts?.clientId !== row.clientId) return false;
   await store.revokeRefresh(row.tokenHash, Date.now());
   return true;
 }
@@ -1045,6 +1189,39 @@ export async function revokeToken(tokenOrJti: string): Promise<boolean> {
 export async function revokeAllRefreshTokens(subject: string): Promise<number> {
   await ensureConnectSchema();
   return activeStore().revokeRefreshForSubject(subject, Date.now());
+}
+
+/**
+ * P2-2 (2026-12-28) — revoke every live refresh token for a user,
+ * across ALL registered clients, without a client_id being named.
+ * Subjects are pairwise per (pass-or-identity, client), so the
+ * subject for each registered client is derived and revoked in
+ * turn (pass-based subjects and identity-based subjects alike).
+ * Returns the number of tokens revoked. No schema change: the
+ * client list comes from the existing v2_oauth_clients table
+ * (in-memory map in dev/test). Limitation, by design: tokens issued
+ * for a client that has since been de-registered cannot be reached
+ * this way — but a de-registered client can no longer exchange a
+ * refresh token either (getClient returns null at exchange time).
+ */
+export async function revokeAllRefreshTokensForUser(opts: {
+  passId?: string | null;
+  identityId?: string | null;
+}): Promise<number> {
+  await ensureConnectSchema();
+  const store = activeStore();
+  const clientIds = await store.listClientIds();
+  const now = Date.now();
+  let revoked = 0;
+  for (const clientId of clientIds) {
+    const subjects = new Set<string>();
+    if (opts.passId) subjects.add(connectSubjectForPass(opts.passId, clientId));
+    if (opts.identityId) subjects.add(connectSubjectForIdentity(opts.identityId, clientId));
+    for (const subject of subjects) {
+      revoked += await store.revokeRefreshForSubject(subject, now);
+    }
+  }
+  return revoked;
 }
 
 /** Revoke a subject's authorization for one client (consent withdrawn). */

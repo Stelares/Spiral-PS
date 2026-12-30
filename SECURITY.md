@@ -47,7 +47,9 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   on every route (the embeddable badge is an image, unaffected by framing
   rules).
 - **No passwords at all**: sign-in is a wallet signature over a one-time,
-  10-minute nonce with domain and statement in the message. Nothing to
+  10-minute nonce with domain and statement in the message. Each nonce
+  request stands on its own (`v2_sign_in_nonces`, limits per wallet and
+  network address, the latter kept only as a keyed hash). Nothing to
   hash, nothing to phish, seed phrases never requested, no transactions or
   token approvals — ever. Since 2026-12-18 there are also Google sign-in
   and passkeys/WebAuthn as login methods (see `AUTH-FUNCTIONAL.md`) —
@@ -156,7 +158,7 @@ Total 0–100 points, exposed as 0–1 for API compatibility; the Verified
 Human seal requires 50 points (0.5) **plus, since 2026-12-18 (bar A,
 `lib/verification.ts`), a fresh human check (Turnstile, valid 30 days)
 and a wallet whose first activity is 90+ days old** — legacy seals
-verified before 2026-12-19 keep the seal while the score is fresh
+verified before 2026-12-18 keep the seal while the score is fresh
 (grandfathering; the human check is required at the next 90-day
 revalidation). It is an activity signal, not a zero-knowledge proof by itself.
 
@@ -201,7 +203,8 @@ Resilience and integrity:
 
 Tests: `scripts/test-score.ts` (formula, farming caps, RPC-failure
 injection, live fresh wallet vs. long-lived public address) and
-`scripts/e2e-dashboard-check.ts` (dashboard flow in production).
+`scripts/e2e-dashboard-check.ts` (dashboard flow; writes rows, so it runs
+against a local server unless another host is allowed explicitly).
 
 ## Audit log
 
@@ -212,8 +215,8 @@ injection, live fresh wallet vs. long-lived public address) and
   wallet-picker + signature-format fallbacks in /verify. Negative tests in
   production: nonce replay, wrong signer, private pass 404 (page/API/
   badge), cross-origin POST, forged client score — all rejected. Mock
-  wallet tests: `scripts/test-wallet-sign.ts`; production e2e:
-  `scripts/e2e-prod-check.ts`.
+  wallet tests: `scripts/test-wallet-sign.ts`; e2e: `scripts/e2e-prod-check.ts`
+  (local by default, see `scripts/write-target.ts`).
 
 ## Threat model and next phase
 
@@ -268,6 +271,10 @@ Implemented and published in this phase:
   `proxy.ts`, `script-src 'self' 'nonce-…' 'strict-dynamic'`,
   `style-src 'self' 'nonce-…'`. Inline style *attributes* (React style
   props, cannot execute code) keep `style-src-attr 'unsafe-inline'`.
+  The dashboard alone also gets `'wasm-unsafe-eval'`, because ZK proofs
+  are computed there with WebAssembly. It lets scripts already allowed
+  on that page compile WebAssembly; it does not allow JavaScript eval or
+  any new script source.
   Nonce requires dynamic rendering, so the root layout is
   `force-dynamic`; verified locally and in production that every
   emitted script carries the header nonce. HSTS/nosniff/frame/referrer/
@@ -322,7 +329,12 @@ Implemented and published in this phase:
    keep working and migrate to the new pepper on next use.
 4. Rotation (every ~6 months or on suspicion): move current value to
    `…_PREVIOUS`, set a new primary, redeploy, wait one nonce TTL +
-   session lifetime, then remove `…_PREVIOUS`.
+   session lifetime, then remove `…_PREVIOUS`. The record of who
+   already used a ZK proof for an audience is keyed too
+   (`lib/zk-registry.ts`) and has no end date: once a key leaves both
+   variables, uses recorded under it are no longer recognised and each
+   person could verify once more for those audiences. ZK commitments
+   registered under it (30 days) also need registering again.
 5. Rotate the pre-rebuild `.env` secrets too (standing recommendation);
    they predate this system and were never read by us.
 

@@ -222,41 +222,25 @@ export interface StripeDbLike {
 
 /**
  * Webhook event dedup (Stage 6). Stripe retries a delivery for days
- * when we answer 500, and can also deliver the same event twice.
- * Recording the event id first makes reprocessing a no-op: the
- * INSERT is the check (event_id is the primary key). Returns true
- * when this is the first sighting (caller should process), false
- * when the event was already seen. A DB error returns true — the
- * handlers below are idempotent (order upsert, plan upsert), so
- * processing without dedup is safe; blocking on a DB hiccup would
- * turn a retryable 500 into a dropped event.
+ * when we answer 500, and can also deliver the same event twice. The
+ * INSERT is the check (event_id is the primary key): true means the
+ * caller should process the event, false that it already was.
+ *
+ * Call it inside the transaction that applies the event. The record
+ * then exists only if the changes do, so an event that was cut short
+ * is processed on the retry, and a second delivery waits for the first
+ * one to commit or roll back.
  */
 export async function recordStripeEvent(
   db: StripeDbLike,
   eventId: string,
   eventType: string,
 ): Promise<boolean> {
-  try {
-    const result = await db.query(
-      "INSERT INTO v2_stripe_events (event_id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1",
-      [eventId, eventType],
-    );
-    return (result.rowCount ?? 0) > 0;
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Undo a dedup record when fulfillment failed. The webhook answers
- * 500 so Stripe retries; without this the retry would be skipped as
- * a duplicate and the paid order never recorded. Best-effort: a
- * failed delete only risks a duplicate-safe reprocess, never a loss.
- */
-export async function releaseStripeEvent(db: StripeDbLike, eventId: string): Promise<void> {
-  await db
-    .query("DELETE FROM v2_stripe_events WHERE event_id = $1", [eventId])
-    .catch(() => undefined);
+  const result = await db.query(
+    "INSERT INTO v2_stripe_events (event_id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1",
+    [eventId, eventType],
+  );
+  return (result.rowCount ?? 0) > 0;
 }
 
 export type ClaimOutcome = "claimed" | "already-claimed" | "not-found";

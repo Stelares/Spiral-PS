@@ -43,6 +43,10 @@ const ALLOW_SAME = new Set([
   "Growth",
   "Campaign",
   "Platform",
+  // Passkey is the platform term, and "human check" is the established
+  // product term in pt-BR.
+  "Passkeys",
+  "Human check",
   // Code identifiers / type names in the docs tables stay as-is.
   "score",
   "isVerified",

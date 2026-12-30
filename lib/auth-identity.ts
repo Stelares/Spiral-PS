@@ -1,7 +1,8 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, getDb } from "./db";
-import { decryptField, encryptField, sha256Hex } from "./crypto";
+import { decryptField, encryptField, hashesEqual, secretCandidates, sha256Hex } from "./crypto";
 import { normalizeAddress } from "./address";
+import { ensurePasskeySchema } from "./passkey-schema";
 
 /**
  * Spiral ID — identity model (functional auth, slice A).
@@ -82,6 +83,8 @@ CREATE TABLE IF NOT EXISTS v2_recovery_codes (
 );
 CREATE INDEX IF NOT EXISTS v2_recovery_codes_identity_idx
   ON v2_recovery_codes (identity_id);
+CREATE INDEX IF NOT EXISTS v2_recovery_codes_hash_idx
+  ON v2_recovery_codes (code_hash);
 CREATE TABLE IF NOT EXISTS v2_identity_nonces (
   id TEXT PRIMARY KEY,
   identity_id TEXT NOT NULL REFERENCES v2_identities(id),
@@ -124,14 +127,77 @@ export function normalizeRecoveryCode(code: string): string {
   return code.replace(/[\s-]/g, "").toLowerCase();
 }
 
+/**
+ * P2-5 (2026-12-28) — recovery codes are stored as peppered
+ * HMAC-SHA256, the same pattern as hashClientSecret
+ * (lib/connect-server.ts): the HMAC key is HKDF-derived from the
+ * primary pepper with its own info string, so a database leak alone
+ * no longer enables offline brute-force of the code space.
+ *
+ * Pepper candidates (lib/crypto.ts secretCandidates
+ * "recovery-code-pepper"): SPIRALID_RECOVERY_CODE_PEPPER (set this
+ * in Vercel), SPIRALID_RECOVERY_CODE_PEPPER_PREVIOUS (rotation),
+ * SESSION_SECRET. In production with none set this throws; outside
+ * production it falls back to the same dev literal the other pepper
+ * lists use — never a stored code, only the hash key.
+ */
+function recoveryCodePeppers(): string[] {
+  const unique = secretCandidates("recovery-code-pepper");
+  if (unique.length === 0) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SPIRALID_RECOVERY_CODE_PEPPER or SESSION_SECRET is required in production");
+    }
+    return ["dev-fallback-not-for-production"];
+  }
+  return unique;
+}
+
+function hashRecoveryCodeWith(pepper: string, code: string): string {
+  const key = Buffer.from(hkdfSync("sha256", pepper, "spiral-id", "recovery-code-v1", 32));
+  return createHmac("sha256", key).update(normalizeRecoveryCode(code)).digest("hex");
+}
+
+/** Every hash a stored code may have: current and rotated peppers, then the legacy form. */
+function recoveryCodeHashes(code: string): string[] {
+  return [...recoveryCodePeppers().map((pepper) => hashRecoveryCodeWith(pepper, code)), hashRecoveryCodeLegacy(code)];
+}
+
+/** Peppered HMAC-SHA256 of a recovery code. Only this form is stored for new codes. */
 export function hashRecoveryCode(code: string): string {
+  return hashRecoveryCodeWith(recoveryCodePeppers()[0], code);
+}
+
+/**
+ * Legacy verify-only form: the plain SHA-256 hash stored for codes
+ * generated before the P2-5 fix. Existing codes are NOT silently
+ * invalidated — they keep verifying until used or regenerated, at
+ * which point the replacement is stored as peppered HMAC. No new
+ * code is ever stored this way.
+ */
+export function hashRecoveryCodeLegacy(code: string): string {
   return sha256Hex(normalizeRecoveryCode(code));
 }
 
-/** One printable recovery code: 4 groups of 4 hex chars (e.g. "a3f9-41bc-88d2-0e71"). */
+/** 1 year: a recovery code expires a year after generation (enforced via created_at — no schema change). */
+export const RECOVERY_CODE_TTL_MS = 365 * 24 * 60 * 60_000;
+
+/**
+ * One printable recovery code: 8 groups of 4 hex chars
+ * (e.g. "a3f9-41bc-88d2-0e71-9c2d-44aa-81f0-3b7e").
+ * 16 random bytes = 128-bit entropy (was 8 bytes / 64-bit, P2-5).
+ */
 export function newRecoveryCode(): string {
-  const hex = randomBytes(8).toString("hex");
-  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  const hex = randomBytes(16).toString("hex");
+  return [
+    hex.slice(0, 4),
+    hex.slice(4, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 24),
+    hex.slice(24, 28),
+    hex.slice(28, 32),
+  ].join("-");
 }
 
 /** Pure: 10 fresh, distinct recovery codes. */
@@ -308,72 +374,116 @@ export async function linkAccount(
 }
 
 /**
- * Unlinks a provider account. Refuses to remove the identity's last
- * login method — an identity with no way back in is a locked-out user.
+ * Removes one linked account (`subjectHash` given) or every account of
+ * a provider. Refuses when nothing usable would remain — an identity
+ * with no way back in is a locked-out user.
+ *
+ * Everything runs in one transaction holding the identity row, so two
+ * simultaneous unlinks cannot each see the other method as the one
+ * that remains, and a passkey link never goes without its credential.
  */
+async function removeLinks(
+  identityId: string,
+  provider: IdentityProvider,
+  subjectHash: string | null,
+): Promise<boolean> {
+  const db = dbRequired();
+  await ensureIdentitySchema();
+  await ensurePasskeySchema(db);
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM v2_identities WHERE id = $1 FOR UPDATE", [identityId]);
+    const { rows: links } = await client.query<{
+      id: string;
+      provider: string;
+      provider_subject_hash: string;
+      secret_encrypted: string | null;
+    }>(
+      "SELECT id, provider, provider_subject_hash, secret_encrypted FROM v2_linked_accounts WHERE identity_id = $1",
+      [identityId],
+    );
+    const removed = links.filter(
+      (link) => link.provider === provider && (subjectHash === null || link.provider_subject_hash === subjectHash),
+    );
+    // Existence first (F1): unlinking a link that is already gone is a
+    // no-op returning false — not a last-method error.
+    if (removed.length === 0) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    const { rows: passkeys } = await client.query<{ credential_id: string }>(
+      "SELECT credential_id FROM v2_passkeys WHERE identity_id = $1",
+      [identityId],
+    );
+    const credentialByHash = new Map(passkeys.map((row) => [hashSubject(row.credential_id), row.credential_id]));
+    // A passkey link whose credential is gone cannot sign anyone in.
+    const remaining = links.filter(
+      (link) =>
+        !removed.includes(link) &&
+        (link.provider !== "passkey" || credentialByHash.has(link.provider_subject_hash)),
+    );
+    if (isLastLoginMethod(remaining.length + 1)) {
+      throw new IdentityError("LAST_LOGIN_METHOD", "Cannot unlink the last login method", 400);
+    }
+
+    await client.query("DELETE FROM v2_linked_accounts WHERE id = ANY($1)", [removed.map((link) => link.id)]);
+    if (provider === "passkey") {
+      // Unlinking the whole provider also clears credentials left
+      // without a link by an earlier unlink, and those stored under
+      // the identity's own wallet before it had an identity.
+      const owners = [identityId];
+      if (subjectHash === null) {
+        for (const link of links) {
+          const address = link.provider === "wallet" ? decryptLinkSecret(link.secret_encrypted) : null;
+          if (address) owners.push(address.toLowerCase());
+        }
+        await client.query("DELETE FROM v2_passkeys WHERE identity_id = ANY($1)", [owners]);
+      } else {
+        const credentialId = credentialByHash.get(subjectHash);
+        if (credentialId) await client.query("DELETE FROM v2_passkeys WHERE credential_id = $1", [credentialId]);
+      }
+    }
+    await client.query("UPDATE v2_identities SET updated_at = now() WHERE id = $1", [identityId]);
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => null);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Unlinks one provider account. False when it was not linked. */
 export async function unlinkAccount(
   identityId: string,
   provider: IdentityProvider,
   subjectHash: string,
 ): Promise<boolean> {
-  const db = dbRequired();
-  await ensureIdentitySchema();
-  const linked = await listLinkedAccounts(identityId);
-  // Existence first (F1): unlinking a link that is already gone is a
-  // no-op returning false — not a last-method error. The guard below
-  // only protects links that actually exist.
-  const { rows } = await db.query<{ n: string }>(
-    "SELECT 1 AS n FROM v2_linked_accounts WHERE identity_id = $1 AND provider = $2 AND provider_subject_hash = $3 LIMIT 1",
-    [identityId, provider, subjectHash],
-  );
-  if (rows.length === 0) return false;
-  if (isLastLoginMethod(linked.length)) {
-    throw new IdentityError(
-      "LAST_LOGIN_METHOD",
-      "Cannot unlink the last login method",
-      400,
-    );
-  }
-  const { rowCount } = await db.query(
-    "DELETE FROM v2_linked_accounts WHERE identity_id = $1 AND provider = $2 AND provider_subject_hash = $3",
-    [identityId, provider, subjectHash],
-  );
-  if ((rowCount ?? 0) > 0) {
-    await db.query("UPDATE v2_identities SET updated_at = now() WHERE id = $1", [identityId]);
-    return true;
-  }
-  return false;
+  return removeLinks(identityId, provider, subjectHash);
 }
 
 /**
  * Slice D — unlinks every account of one provider from an identity.
- * Same last-method guard as unlinkAccount; the caller (account page)
- * names only the provider, never a subject hash.
+ * The caller (account page) names only the provider, never a subject
+ * hash.
  */
 export async function unlinkProvider(
   identityId: string,
   provider: IdentityProvider,
 ): Promise<boolean> {
-  const db = dbRequired();
-  await ensureIdentitySchema();
-  const linked = await listLinkedAccounts(identityId);
-  if (!linked.some((account) => account.provider === provider)) return false;
-  if (isLastLoginMethod(linked.length)) {
-    throw new IdentityError(
-      "LAST_LOGIN_METHOD",
-      "Cannot unlink the last login method",
-      400,
-    );
+  return removeLinks(identityId, provider, null);
+}
+
+function decryptLinkSecret(secret: string | null | undefined): string | null {
+  if (!secret) return null;
+  try {
+    return decryptField(secret);
+  } catch {
+    return null;
   }
-  const { rowCount } = await db.query(
-    "DELETE FROM v2_linked_accounts WHERE identity_id = $1 AND provider = $2",
-    [identityId, provider],
-  );
-  if ((rowCount ?? 0) > 0) {
-    await db.query("UPDATE v2_identities SET updated_at = now() WHERE id = $1", [identityId]);
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -391,13 +501,7 @@ export async function getLinkedWalletAddress(identityId: string): Promise<string
      WHERE identity_id = $1 AND provider = 'wallet' ORDER BY created_at ASC LIMIT 1`,
     [identityId],
   );
-  const enc = rows[0]?.secret_encrypted;
-  if (!enc) return null;
-  try {
-    return decryptField(enc);
-  } catch {
-    return null;
-  }
+  return decryptLinkSecret(rows[0]?.secret_encrypted);
 }
 
 export async function listLinkedAccounts(identityId: string): Promise<LinkedAccount[]> {
@@ -420,7 +524,8 @@ export async function listLinkedAccounts(identityId: string): Promise<LinkedAcco
 /**
  * Generates 10 fresh recovery codes, invalidating all old UNUSED ones.
  * Returns the plaintext codes ONCE — the caller must show them to the
- * user now; only SHA-256 hashes are stored, so they can never be read back.
+ * user now; only peppered HMAC hashes are stored, so they can never be read back.
+ * Codes expire 1 year after generation (RECOVERY_CODE_TTL_MS).
  */
 export async function generateRecoveryCodes(identityId: string): Promise<string[]> {
   const db = dbRequired();
@@ -440,22 +545,67 @@ export async function generateRecoveryCodes(identityId: string): Promise<string[
   return codes;
 }
 
-/** Single-use: verifies a code and marks it used. Wrong or reused codes fail. */
+/**
+ * Single-use: verifies a code and marks it used. Wrong, reused or
+ * expired codes fail. Dual verification (P2-5 grandfathering): new
+ * codes match their peppered HMAC hash; codes generated before the
+ * fix match their plain-SHA-256 hash and keep working until used or
+ * regenerated. The lookup fetches the identity's unused hashes
+ * (at most 10 rows) and compares timing-safely instead of matching
+ * on one hash in SQL, because a code now has two possible stored
+ * forms. The consume UPDATE is still atomic on the matched row id.
+ */
 export async function verifyRecoveryCode(identityId: string, code: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
   await ensureIdentitySchema();
-  const hash = hashRecoveryCode(code);
-  const { rows } = await db.query<{ code_hash: string }>(
-    "SELECT code_hash FROM v2_recovery_codes WHERE identity_id = $1 AND code_hash = $2 AND used_at IS NULL",
-    [identityId, hash],
+  const { rows } = await db.query<{ id: string; code_hash: string; created_at: Date }>(
+    "SELECT id, code_hash, created_at FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL",
+    [identityId],
   );
-  if (!rows[0]) return false;
+  const now = Date.now();
+  const hashes = recoveryCodeHashes(code);
+  for (const row of rows) {
+    // Expired (1 year after generation): never verifies.
+    if (now - new Date(row.created_at).getTime() > RECOVERY_CODE_TTL_MS) continue;
+    if (hashes.some((hash) => hashesEqual(row.code_hash, hash))) {
+      const { rowCount } = await db.query(
+        "UPDATE v2_recovery_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL",
+        [row.id],
+      );
+      return (rowCount ?? 0) > 0;
+    }
+  }
+  return false;
+}
+
+/** Shape of every code ever issued: 32 hex characters, or 16 before P2-5. */
+export function isRecoveryCodeFormat(code: string): boolean {
+  return /^(?:[0-9a-f]{16}|[0-9a-f]{32})$/.test(normalizeRecoveryCode(code));
+}
+
+/**
+ * Consumes a recovery code without knowing whose it is, and returns
+ * the identity it belongs to. The recovery page uses this: people keep
+ * their codes, never an internal identity id. Single-use and expiring,
+ * like verifyRecoveryCode. Null when the code is unknown, used,
+ * expired, or (never expected at this length) matches two identities.
+ */
+export async function consumeRecoveryCode(code: string): Promise<string | null> {
+  const db = getDb();
+  if (!db || !isRecoveryCodeFormat(code)) return null;
+  await ensureIdentitySchema();
+  const { rows } = await db.query<{ id: string; identity_id: string }>(
+    `SELECT id, identity_id FROM v2_recovery_codes
+     WHERE code_hash = ANY($1) AND used_at IS NULL AND created_at > $2 LIMIT 2`,
+    [recoveryCodeHashes(code), new Date(Date.now() - RECOVERY_CODE_TTL_MS)],
+  );
+  if (rows.length !== 1) return null;
   const { rowCount } = await db.query(
-    "UPDATE v2_recovery_codes SET used_at = now() WHERE identity_id = $1 AND code_hash = $2 AND used_at IS NULL",
-    [identityId, hash],
+    "UPDATE v2_recovery_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL",
+    [rows[0].id],
   );
-  return (rowCount ?? 0) > 0;
+  return (rowCount ?? 0) > 0 ? rows[0].identity_id : null;
 }
 
 export async function hasRecoveryCodes(identityId: string): Promise<boolean> {
@@ -463,8 +613,8 @@ export async function hasRecoveryCodes(identityId: string): Promise<boolean> {
   if (!db) return false;
   await ensureIdentitySchema();
   const { rows } = await db.query<{ n: string }>(
-    "SELECT COUNT(*) AS n FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL",
-    [identityId],
+    "SELECT COUNT(*) AS n FROM v2_recovery_codes WHERE identity_id = $1 AND used_at IS NULL AND created_at > $2",
+    [identityId, new Date(Date.now() - RECOVERY_CODE_TTL_MS)],
   );
   return Number(rows[0]?.n ?? 0) > 0;
 }

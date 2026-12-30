@@ -23,13 +23,34 @@ Status: published to production 2026-12-18 ~07:09 -03 (`dpl_3Rq3gtnJHiVuT2LLgthc
   verifies ES256/RS256 with `node:crypto` + a minimal vendored CBOR
   decoder. Registration + discoverable login, single-use 5-min challenges,
   counter replay protection, `none`/`packed` self-attestation only.
-  Tested with a fake authenticator (24 checks) — **not yet verified with
-  a real device passkey in a browser**.
-- **Recovery codes:** 10 one-time codes, shown once, SHA-256 hashed,
-  single-use; `POST /api/auth/recover` (5/min per identity).
+  ES256 signatures are ASN.1 DER, as WebAuthn requires. A passkey signs
+  in only while it is linked to its identity; unlinking the method
+  removes the stored credentials in the same transaction.
+  Tested with a fake authenticator, with requests recorded from Chrome
+  (`scripts/test-passkey.ts`, in CI) and in a real Chrome with a virtual
+  authenticator (`scripts/e2e-passkey-browser.ts`, local server and
+  database). A physical device has not been tested.
+  `scripts/e2e-account-changes-browser.ts` covers account changes the
+  same way; `scripts/test-account-changes.ts` covers the routes in CI.
+- **Recovery codes:** 10 one-time codes, shown once, stored as peppered
+  HMAC-SHA256, single-use, valid 1 year. `/auth/recover` (linked from
+  sign-in) asks only for the code; `POST /api/auth/recover` finds the
+  identity from it (10/min per IP).
 - **Session protection:** same http-only signed cookie as wallet sessions
   (`spiral-session`, HS256, 30d, 7d rotation, per-token + revoke-all).
   Identity sessions carry `identityId`, `methods`, `isHumanVerified`.
+- **Recent sign-in for account changes:** adding or removing a sign-in
+  method, and generating recovery codes, needs a sign-in from the last
+  15 minutes (`lib/recent-sign-in.ts`); otherwise the API answers 403
+  `RECENT_AUTH_REQUIRED` and the page offers `/auth/confirm`. That page
+  confirms with a method already linked to the account, without signing
+  out, and returns to where the user was. `SessionData.createdAt` is the
+  last real sign-in: linking a method and the 7-day rotation keep it
+  (Connect's `auth_time` uses it too); `issuedAt` is when the token was
+  minted. Someone with no method left to confirm with is let through.
+- **Unlinking ends other sessions:** removing any method signs the
+  identity out everywhere else and gives this browser a new session
+  without that method's data. The page says so before confirming.
 - **Seal restoration:** a linked wallet address is stored **encrypted**
   (AES-256-GCM) on the linked account, so a returning Google/
   passkey sign-in restores the wallet address and the Verified Human
@@ -123,7 +144,8 @@ configured in this environment → database "down" → degraded).
    code/token stores: implemented, unit-tested pure, but the 7 skipped
    DB tests need a real Postgres run (Preview with the Neon DB will
    exercise them; run the suites with `DATABASE_URL` set).
-3. **Real-browser passkey ceremony** — fake authenticator only so far.
+3. **Real-browser passkey ceremony** — DONE in Chrome with a virtual
+   authenticator (2026-12-29); a physical device is still untested.
 4. **Real-wallet browser flow** for Connect consent → callback — route/
    lib-level only; needs a browser-capable test or Dev's iPhone.
 5. **Production deploy — DONE 2026-12-18 ~07:09 -03**
