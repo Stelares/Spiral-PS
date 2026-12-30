@@ -339,12 +339,12 @@ export const esD = {
     metaDescription: "Cómo trata Spiral ID tus datos: prueba de humanidad sin documentos ni biometría.",
     eyebrow: "Privacidad",
     title: "Política de Privacidad",
-    updated: "Última actualización: 15 de diciembre de 2026",
+    updated: "Última actualización: 29 de diciembre de 2026",
     divergenceNote:
       "Esta página es una traducción del original en inglés. En caso de divergencia, prevalece la versión en inglés.",
     introA: "Spiral ID te permite demostrar que eres humano ",
     introB:
-      ". Esta política explica, en lenguaje sencillo, la pequeña cantidad de datos que sí tratamos, por qué, y las opciones que tienes. Para preguntas o solicitudes de privacidad, contacta con ",
+      ". Esta política explica, en lenguaje sencillo, los datos que sí tratamos, por qué, y las opciones que tienes. Para preguntas o solicitudes de privacidad, contacta con ",
     introC: ".",
     sections: [
       {
@@ -354,7 +354,7 @@ export const esD = {
           "Ningún documento oficial, pasaporte o número de identidad.",
           "Ninguna biometría: sin huellas dactilares, reconocimiento facial ni escaneos de iris.",
           "Ninguna contraseña, frase semilla ni clave privada: no las introduzcas nunca en ningún lugar que afirme ser Spiral ID.",
-          "No se necesita ningún nombre, correo electrónico ni número de teléfono para verificarse o tener un Spiral Pass.",
+          "No se necesita ningún nombre, correo electrónico ni número de teléfono para verificarse con una cartera y tener un Spiral Pass. Iniciar sesión con Google y comprar un plan sí implican una dirección de correo, como se describe abajo.",
           "Nunca asumimos la custodia de tus fondos. Firmar un mensaje de inicio de sesión es gratis y no mueve nada.",
         ],
         leaded: [],
@@ -381,6 +381,38 @@ export const esD = {
             text: "un nonce de un solo uso (un valor aleatorio que firmas para demostrar el control de la cartera), almacenado cifrado y válido unos 10 minutos, y una cookie de sesión descrita abajo.",
           },
           {
+            lead: "Inicio de sesión con Google, si lo usas:",
+            text: "pedimos a Google tu perfil básico y tu dirección de correo para iniciar tu sesión. Guardamos un hash del identificador de tu cuenta de Google, un hash de tu correo y una versión enmascarada de él (como d•••@•••.com). No guardamos la dirección en sí, tu nombre ni tu foto, y nunca vemos tu contraseña de Google.",
+          },
+          {
+            lead: "Passkeys, si las creas:",
+            text: "el identificador de la passkey, su clave pública, un contador de uso, el tipo de autenticador y cómo se conecta, y cuándo se creó y se usó por última vez. Tu huella, tu rostro o el PIN del dispositivo se quedan en tu dispositivo y nunca se nos envían.",
+          },
+          {
+            lead: "Códigos de recuperación, si los generas:",
+            text: "solo un hash de cada código.",
+          },
+          {
+            lead: "Discord, si lo vinculas:",
+            text: "tu ID de usuario de Discord, cifrado, y un hash de él que se usa en las búsquedas; el servidor en el que te verificaste; y el rol otorgado. También se guardan los ajustes de los administradores de servidores (IDs de servidor y de rol, puntuación mínima). Un registro de las decisiones de rol conserva el ID del servidor, la puntuación y el resultado, y te identifica solo por un hash.",
+          },
+          {
+            lead: "Verificación en Discord sin cartera, si la eliges:",
+            text: "la antigüedad de tu cuenta de Discord, cuándo te uniste al servidor, tus roles y si lo mejoras con un boost, además de la puntuación resultante.",
+          },
+          {
+            lead: "Identificación del navegador, solo en la verificación en Discord sin cartera:",
+            text: "tu navegador combina su versión, idioma, plataforma, tamaño de pantalla, zona horaria, número de procesadores, memoria y soporte táctil en un único hash y envía solo ese hash. Guardamos un nuevo hash de él, con un hash de tu dirección IP y la fecha, para limitar cuántas verificaciones vienen de un mismo navegador o red. No se usa para publicidad ni para seguirte en otros sitios.",
+          },
+          {
+            lead: "Compras, si compras un plan:",
+            text: "Stripe procesa el pago y nunca recibimos el número de tu tarjeta. Guardamos el correo usado en el pago, el plan, los identificadores del pago y de la suscripción en Stripe y el servidor de Discord al que corresponde el plan.",
+          },
+          {
+            lead: "Spiral Connect y pruebas de conocimiento cero, si las usas:",
+            text: "en Connect, la app que autorizaste, los permisos y la información que aprobaste y hashes de los códigos y tokens emitidos. En las pruebas, un compromiso criptográfico y un hash que impide usar dos veces la misma prueba; el secreto que hay detrás se queda en tu navegador.",
+          },
+          {
             lead: "Claves de API, si creas alguna:",
             text: "solo un hash con salt de cada clave, nunca la clave en sí, además de una etiqueta que eliges, un recuento de uso y la hora del último uso.",
           },
@@ -398,6 +430,7 @@ export const esD = {
         heading: "Cookies",
         paras: [
           "Usamos una cookie de sesión firmada, http-only y Secure para mantenerte conectado hasta 30 días. Cerrar sesión la borra y revoca esa sesión en nuestro servidor. No usamos esta cookie para publicidad.",
+          "También usamos otras dos cookies: una, durante unos 10 minutos, para completar de forma segura el inicio de sesión con Google, y otra, durante un máximo de un año, para recordar el idioma que elegiste. El almacenamiento local de tu navegador guarda qué notificaciones has leído y, si usas pruebas de conocimiento cero, el secreto que hay detrás de ellas.",
         ],
         items: [],
         leaded: [],
@@ -428,6 +461,14 @@ export const esD = {
             text: "para leer la actividad pública, enviamos la dirección de la cartera puntuada a endpoints RPC públicos de las redes relevantes. Esos operadores pueden ver la dirección consultada, como cualquiera puede en un explorador de bloques.",
           },
           {
+            lead: "Google, Discord y Stripe:",
+            text: "intervienen solo cuando usas el inicio de sesión con Google, las funciones de Discord o un plan de pago, y cada uno trata tus datos según su propia política de privacidad.",
+          },
+          {
+            lead: "Apps que conectas:",
+            text: "una app que autorizas mediante Spiral Connect recibe la información que se muestra en la pantalla de consentimiento y que apruebas.",
+          },
+          {
             lead: "Proveedores de infraestructura:",
             text: "los proveedores de alojamiento, base de datos, limitación de tasa y correo procesan datos en nuestro nombre para que el servicio funcione. Pueden operar en otros países, así que los datos pueden procesarse fuera de tu país.",
           },
@@ -452,7 +493,7 @@ export const esD = {
       {
         heading: "Durante cuánto tiempo guardamos los datos",
         paras: [
-          "Tu dirección de cartera, tu puntuación, los ajustes del pase y los hashes de claves de API se guardan mientras exista tu Spiral ID, hasta que los elimines o nos lo pidas. Los nonces caducan en minutos y las sesiones en 30 días; los registros de sesiones revocadas y los datos de limitación de tasa se guardan solo el tiempo necesario para la seguridad. Los registros del servidor y las copias de seguridad se guardan solo el tiempo razonablemente necesario para las operaciones y la seguridad, y luego se eliminan o se sobrescriben en el curso ordinario.",
+          "Tu dirección de cartera, tu puntuación, los ajustes del pase, los hashes de claves de API, los métodos de inicio de sesión vinculados, los vínculos con Discord y los registros de compra se guardan mientras exista tu Spiral ID, hasta que los quites donde el servicio lo permite o nos pidas eliminarlos. El registro de decisiones de rol en Discord y los hashes de navegador y de dirección IP usados contra abusos no tienen hoy una fecha automática de eliminación. Los nonces caducan en minutos y las sesiones en 30 días; los registros de sesiones revocadas y los datos de limitación de tasa se guardan solo el tiempo necesario para la seguridad. Los registros del servidor y las copias de seguridad se guardan solo el tiempo razonablemente necesario para las operaciones y la seguridad, y luego se eliminan o se sobrescriben en el curso ordinario.",
         ],
         items: [],
         leaded: [],
@@ -461,7 +502,7 @@ export const esD = {
         heading: "Tus opciones y derechos",
         paras: [
           {
-            pre: "Desde tu panel puedes hacer privado tu pase, cambiar o quitar tu handle, revocar claves de API y cerrar sesión. Para solicitar acceso, corrección o eliminación de tus datos de Spiral ID, o para oponerte a un uso, restringirlo o retirar el consentimiento cuando el consentimiento era la base, escribe a ",
+            pre: "Desde tu panel puedes hacer privado tu pase, cambiar o quitar tu handle, revocar claves de API y cerrar sesión. Puedes desvincular un método de inicio de sesión en la página de tu cuenta y desvincular Discord con el comando /unlink del bot. Todavía no hay un botón para eliminar toda la cuenta. Para solicitar acceso, corrección o eliminación de tus datos de Spiral ID, o para oponerte a un uso, restringirlo o retirar el consentimiento cuando el consentimiento era la base, escribe a ",
             link: "privacy@spiralid.com",
             post: ". Para no actuar sobre los datos de otra persona, es posible que te pidamos firmar un mensaje con tu cartera para demostrar que la controlas; no te pediremos documentos, tu frase semilla ni tu clave privada. Responderemos dentro del plazo exigido por la ley que te aplique.",
           },
