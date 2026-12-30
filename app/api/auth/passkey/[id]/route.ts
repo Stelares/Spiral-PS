@@ -1,6 +1,7 @@
 import { deletePasskey, ensurePasskeySchema, hasDatabase, PasskeyError } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN } from "@/lib/http";
+import { passkeyOwnerKeys } from "@/lib/passkey-routes";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -19,11 +20,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const maskedId = decodeURIComponent(id);
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
-    // OBS-C1: same identity-key reconciliation as register — the
-    // passkey was stored under `identity_…`, not the session
-    // address ("" for identity sessions).
-    const result = await deletePasskey(session.identityId ?? session.address, maskedId);
-    return ok(result);
+    // OBS-C1: same identity-key reconciliation as the list route.
+    const keys = passkeyOwnerKeys(session);
+    for (const [index, key] of keys.entries()) {
+      try {
+        return ok(await deletePasskey(key, maskedId));
+      } catch (error) {
+        const tryNext = error instanceof PasskeyError && error.code === "NOT_FOUND" && index < keys.length - 1;
+        if (!tryNext) throw error;
+      }
+    }
+    return fail("Passkey not found", 404, "NOT_FOUND");
   } catch (error) {
     if (error instanceof PasskeyError) {
       const status =

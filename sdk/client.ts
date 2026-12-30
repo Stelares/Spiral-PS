@@ -110,11 +110,11 @@ export class SpiralClient {
   }
 
   /** Verify a Spiral Pass by id, @handle or short code. Private
-   *  passes answer 404 (NOT_FOUND), exactly like a missing pass. */
+   *  passes answer 404 (NOT_FOUND), exactly like a missing pass. The
+   *  "@" is sent as given: it makes the API look up a name first. */
   async verifyPass(id: string): Promise<VerifyPassResponse> {
-    const clean = id.startsWith("@") ? id.slice(1) : id;
-    if (!clean) throw new SpiralApiError("VALIDATION_ERROR", "Pass id, handle or short code is required");
-    return this.get<VerifyPassResponse>(`/api/verify/${encodeURIComponent(clean)}`);
+    if (!id.replace(/^@/, "")) throw new SpiralApiError("VALIDATION_ERROR", "Pass id, handle or short code is required");
+    return this.get<VerifyPassResponse>(`/api/verify/${encodeURIComponent(id)}`);
   }
 
   /** Live humanity score for a wallet address (no pass needed). */

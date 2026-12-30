@@ -634,7 +634,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   );
   const humanCheckExpires = formatDate(verification?.humanCheckExpiresAt);
 
-  const apiExample = pass ? `curl ${SITE}/api/verify/${pass.handle ?? pass.id}` : "";
+  const apiExample = pass ? `curl ${SITE}/api/verify/${pass.handle ? `@${pass.handle}` : pass.id}` : "";
   const badgeSnippet = pass
     ? `<a href="${shareUrl}"><img src="${SITE}${pass.shortCode ? `/p/${pass.shortCode}` : `/pass/${pass.id}`}/badge" alt="Verified Human — Spiral Pass" height="28"></a>`
     : "";

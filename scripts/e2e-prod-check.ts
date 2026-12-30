@@ -1,11 +1,14 @@
 /**
- * End-to-end + negative tests against production with a throwaway wallet
- * (no funds). Run: bun scripts/e2e-prod-check.ts
+ * End-to-end + negative tests with a throwaway wallet (no funds). They
+ * write rows, so they run against a local server unless another host is
+ * allowed on purpose (scripts/write-target.ts).
+ * Run: bun scripts/e2e-prod-check.ts
  */
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { signInTypedData } from "../lib/auth-message";
+import { requireWriteTarget } from "./write-target";
 
-const BASE = "https://www.spiralid.com";
+const BASE = requireWriteTarget();
 const account = privateKeyToAccount(generatePrivateKey());
 const other = privateKeyToAccount(generatePrivateKey());
 const address = account.address.toLowerCase();
@@ -67,4 +70,4 @@ check(
   `score=${forged.json?.data?.score}`,
 );
 
-console.log(`\n${passed} production e2e/negative checks passed`);
+console.log(`\n${passed} e2e/negative checks passed`);
