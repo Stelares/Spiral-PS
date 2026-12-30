@@ -13,6 +13,8 @@
  *    `x-webhook-drain-secret: $SPIRALID_WEBHOOK_DRAIN_SECRET`,
  *    and rejects anything else — fail closed when the env var is
  *    unset;
+ *  - the route answers GET (Vercel Cron) and POST, both behind the
+ *    same secret check;
  *  - the fire-and-forget trigger delivers without being awaited;
  *  - the drain never throws: delivery disabled or DB down returns
  *    a zeroed result and makes no HTTP call.
@@ -37,7 +39,7 @@ import {
   drainWebhookQueueDb,
   triggerWebhookDrainFireAndForget,
 } from "../lib/webhooks-drain";
-import type { WebhookEndpoint } from "../lib/webhooks-delivery";
+import { loadEndpointsFromEnv, type WebhookEndpoint } from "../lib/webhooks-delivery";
 import { enqueueDeliveryDb } from "../lib/webhooks-queue-db";
 
 let passed = 0;
@@ -151,23 +153,28 @@ class FakeWebhookQueueDb {
       });
       return { rows: [], rowCount: 1 };
     }
+    if (sql.includes("created_at <")) {
+      const [now, cutoff] = params as [Date, Date];
+      const old = [...this.rows.values()].filter((r) => r.status === "pending" && r.created_at < cutoff);
+      for (const r of old) Object.assign(r, { status: "dead-lettered", last_error: "expired", next_attempt_at: null, updated_at: now });
+      return { rows: [], rowCount: old.length };
+    }
     if (sql.includes("COUNT(*)")) {
-      const now = params?.[0] as Date;
-      const n = [...this.rows.values()].filter(
-        (r) => r.status === "pending" && r.next_attempt_at !== null && r.next_attempt_at.getTime() > now.getTime(),
-      ).length;
+      const n = [...this.rows.values()].filter((r) => r.status === "pending").length;
       return { rows: [{ count: String(n) } as T], rowCount: 1 };
     }
     if (sql.includes("FOR UPDATE SKIP LOCKED")) {
-      const now = params?.[0] as Date;
-      const due = [...this.rows.values()]
+      const [now, leaseUntil] = params as [Date, Date];
+      const [next] = [...this.rows.values()]
         .filter(
           (r) =>
             r.status === "pending" &&
             (r.next_attempt_at === null || r.next_attempt_at.getTime() <= now.getTime()),
         )
         .sort((a, b) => (a.next_attempt_at?.getTime() ?? 0) - (b.next_attempt_at?.getTime() ?? 0));
-      return { rows: due as T[], rowCount: due.length };
+      if (!next) return { rows: [], rowCount: 0 };
+      next.next_attempt_at = leaseUntil;
+      return { rows: [{ ...next } as T], rowCount: 1 };
     }
     if (sql.includes("UPDATE v2_webhook_deliveries")) {
       const [id, attempts, status, lastStatus, lastError, nextAttemptAt, updatedAt] = params as [
@@ -188,6 +195,11 @@ class FakeWebhookQueueDb {
       row.next_attempt_at = nextAttemptAt;
       row.updated_at = updatedAt;
       return { rows: [], rowCount: 1 };
+    }
+    // Reached only through the route: schema setup and the rate limit.
+    if (sql.includes("INSERT INTO v2_rate_limits")) return { rows: [{ count: 1 } as T], rowCount: 1 };
+    if (/^\s*(CREATE|ALTER|--)/.test(sql) || sql.includes("v2_passes") || sql.includes("v2_rate_limits")) {
+      return { rows: [], rowCount: 0 };
     }
     throw new Error(`fake db: unhandled SQL: ${sql.slice(0, 80)}`);
   }
@@ -329,6 +341,41 @@ check(
 // --- 5. No secret ever reaches the receiver or the logs path ---
 const allBodies = JSON.stringify(received.map((c) => c.body));
 check("no raw secret in any delivered body", !allBodies.includes(SECRET));
+
+// --- 6. The route: Vercel Cron calls with GET ---
+const { GET, POST } = await import("../app/api/webhooks/drain/route");
+type RouteHandler = (request: Request) => Promise<Response>;
+const routeDb = new FakeWebhookQueueDb();
+process.env.DATABASE_URL = "postgres://test:test@localhost:5432/test";
+(globalThis as unknown as { spiralPool?: unknown }).spiralPool = routeDb;
+process.env.CRON_SECRET = "cron_test_secret_at_least_16_chars";
+process.env.SPIRALID_WEBHOOK_ENDPOINTS = JSON.stringify([{ url: "https://receiver.example/hooks", secret: SECRET }]);
+const [routeEndpoint] = loadEndpointsFromEnv();
+const posted: string[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: unknown) => {
+  posted.push(String(url));
+  return new Response("{}");
+}) as typeof fetch;
+const callRoute = (handler: RouteHandler, method: string, headers: Record<string, string>) =>
+  handler(new Request("https://app.test/api/webhooks/drain", { method, headers }));
+const cronHeaders = { authorization: "Bearer cron_test_secret_at_least_16_chars", "user-agent": "vercel-cron/1.0" };
+
+await enqueueDeliveryDb(routeDb, routeEndpoint, demoPayload());
+check("route: GET without the cron secret is 401", (await callRoute(GET, "GET", {})).status === 401 && posted.length === 0);
+const wrongCron = await callRoute(GET, "GET", { authorization: "Bearer wrong" });
+check("route: GET with a wrong secret is 401", wrongCron.status === 401 && posted.length === 0);
+const cronRun = await callRoute(GET, "GET", cronHeaders);
+const cronJson = (await cronRun.json()) as { success?: boolean; delivered?: number };
+check(
+  "route: GET with the cron secret delivers the queue",
+  cronRun.status === 200 && cronJson.delivered === 1 && posted.join() === "https://receiver.example/hooks",
+  JSON.stringify(cronJson),
+);
+await enqueueDeliveryDb(routeDb, routeEndpoint, demoPayload());
+const manualRun = (await (await callRoute(POST, "POST", cronHeaders)).json()) as { delivered?: number };
+check("route: POST still works", manualRun.delivered === 1);
+globalThis.fetch = realFetch;
 
 server.close();
 delete process.env.SPIRALID_WEBHOOKS_ENABLED;
