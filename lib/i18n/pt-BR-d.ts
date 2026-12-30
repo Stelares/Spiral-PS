@@ -1031,9 +1031,28 @@ export const ptBRD = {
       zkTitle: "Prova de conhecimento zero",
       zkText:
         "Prove a uma comunidade que você tem o selo Verified Human sem revelar sua carteira, handle ou pontuação exata. Cada comunidade recebe sua própria prova, então duas comunidades não conseguem associar você pelas provas.",
-      zkUnavailable: "Ainda não disponível",
-      zkUnavailableNote:
-        "Ainda não é possível criar esta prova pelo painel. Para mostrar seu selo a uma comunidade hoje, use a credencial assinada acima.",
+      zkNeedsSealNote:
+        "Precisa do selo Verified Human — 50+ pontos, um human check recente e uma carteira ativa há mais de 90 dias.",
+      zkHow:
+        "O segredo por trás da prova é criado no seu navegador e nunca sai dele. Você tem uma prova aceita por comunidade, válida por 30 dias até ser usada. Criar outra para a mesma comunidade substitui a anterior.",
+      zkCreate: "Criar prova",
+      zkProofTitle: "Sua prova para {audience}",
+      zkProofNote:
+        " — envie só para essa comunidade. Ela funciona uma vez: quem verificar primeiro a consome.",
+      zkCopyProof: "Copiar prova",
+      zkProofCopied: "Prova copiada.",
+      zkProofReady: "Prova pronta. Copie e envie para essa comunidade.",
+      zkAudienceInvalid:
+        "A audiência deve ter de 1 a 64 caracteres: letras, números, ponto, hífen ou sublinhado.",
+      zkProofFailed: "Não foi possível criar a prova. Tente novamente.",
+      zkArtifactFailed:
+        "Não foi possível carregar os arquivos de prova. Verifique sua conexão e tente novamente.",
+      zkTimeout:
+        "A prova demorou demais neste aparelho. Feche outras abas e tente novamente.",
+      zkReload:
+        "Esta aba ainda não consegue criar provas. Recarregue a página e tente novamente.",
+      zkAlreadyUsed:
+        "Essa comunidade já aceitou uma prova sua, então não é possível criar outra para ela.",
       checkTitle: "Conferir este passe",
     },
     securityPanel: {
