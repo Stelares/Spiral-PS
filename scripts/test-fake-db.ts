@@ -129,7 +129,7 @@ export class FakePool {
     string,
     { discordUserId: string; guildId: string; expiresAt: Date; usedAt: Date | null }
   >();
-  discordGrants = new Map<string, { passId: string; grantedAt: Date; roleIds?: string }>();
+  discordGrants = new Map<string, { passId: string; grantedAt: Date; roleIds?: string; expirySeenAt?: Date | null }>();
   shieldDecisions: {
     guildId: string;
     applicantHash: string;
@@ -864,6 +864,48 @@ export class FakePool {
       const roleIds = this.discordGrants.get(`${guildId}:${userId}`)?.roleIds;
       this.discordGrants.set(`${guildId}:${userId}`, { passId, grantedAt: new Date(), ...(roleIds ? { roleIds } : {}) });
       return { rows: [], rowCount: 1 };
+    }
+    if (s === "SELECT count(*)::int AS n FROM v2_discord_grants") {
+      return { rows: [{ n: this.discordGrants.size } as T], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT guild_id, discord_user_id, pass_id, granted_at, expiry_seen_at FROM v2_discord_grants")) {
+      const rows = [...this.discordGrants].map(([key, grant]) => {
+        const [guildId, userId] = key.split(":");
+        return {
+          guild_id: guildId,
+          discord_user_id: userId,
+          pass_id: grant.passId,
+          granted_at: grant.grantedAt,
+          expiry_seen_at: grant.expirySeenAt ?? null,
+        } as T;
+      });
+      return { rows, rowCount: rows.length };
+    }
+    if (s.startsWith("UPDATE v2_discord_grants SET expiry_seen_at")) {
+      const grant = this.discordGrants.get(`${p[0]}:${p[1]}`);
+      if (grant) grant.expirySeenAt = p[2] as Date | null;
+      return { rows: [], rowCount: grant ? 1 : 0 };
+    }
+    if (s.startsWith("SELECT is_sealed, updated_at FROM v2_social_passes WHERE id")) {
+      const pass = [...this.socialPasses.values()].find((row) => row.id === p[0]);
+      if (!pass) return empty;
+      return { rows: [{ is_sealed: pass.sealed, updated_at: pass.updatedAt } as T], rowCount: 1 };
+    }
+    if (s.startsWith("SELECT u.address, u.score, u.is_verified, u.created_at, u.updated_at FROM v2_passes p")) {
+      const pass = this.passes.get(String(p[0]));
+      if (!pass) return empty;
+      return {
+        rows: [
+          {
+            address: pass.address,
+            score: pass.score,
+            is_verified: pass.isVerified,
+            created_at: pass.createdAt,
+            updated_at: pass.updatedAt,
+          } as T,
+        ],
+        rowCount: 1,
+      };
     }
     if (s.startsWith("SELECT role_ids FROM v2_discord_grants") || s.startsWith("UPDATE v2_discord_grants SET role_ids")) {
       const [guildHash, userHash] = p as [string, string];
