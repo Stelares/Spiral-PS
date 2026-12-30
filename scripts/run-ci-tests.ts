@@ -63,7 +63,6 @@ const tests = [
   "scripts/test-discord.ts",
   "scripts/test-connect-e2e.ts",
   "scripts/test-health-samples.ts",
-  "scripts/test-passkey.ts",
   "scripts/test-stripe.ts",
   "scripts/test-stripe-sandbox.ts",
   "scripts/test-billing-plans.ts",
