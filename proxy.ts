@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isLocale } from "@/lib/i18n";
+import { explicitLocaleChoice, isFilePath, LOCALE_COOKIE, localeCookieOptions } from "@/lib/locale-preference";
 
 /**
  * Content-Security-Policy with a per-request nonce (no 'unsafe-inline'
@@ -22,12 +24,15 @@ const ES_COUNTRIES = new Set([
 ]);
 
 /**
- * Guess the visitor's language from the IP country (Vercel's
+ * The visitor's saved choice wins (lib/locale-preference.ts). Without
+ * one, guess the language from the IP country (Vercel's
  * x-vercel-ip-country header), falling back to the browser's
  * Accept-Language when that header is absent. Returns null for
  * English / unknown — English is the default, no redirect.
  */
 function detectLocale(request: NextRequest): "pt-BR" | "es" | null {
+  const chosen = request.cookies.get(LOCALE_COOKIE)?.value;
+  if (isLocale(chosen)) return chosen === "en" ? null : chosen;
   const country = request.headers.get("x-vercel-ip-country")?.toUpperCase();
   if (country) {
     if (PT_COUNTRIES.has(country)) return "pt-BR";
@@ -94,13 +99,26 @@ export function proxy(request: NextRequest) {
   const isSinglePageHost = Boolean(rootPath);
   const localeSeg = pathname.split("/")[1];
   const isLocalePrefix = localeSeg === "pt-BR" || localeSeg === "es" || localeSeg === "en";
+  // An explicit language choice is remembered, then lands on the
+  // clean URL. 307 + no-store, never 308: a permanently cached
+  // redirect would skip this code and lose the choice.
+  if (request.method === "GET" && (isLocaleHost || isSinglePageHost) && !isFilePath(pathname)) {
+    const choice = explicitLocaleChoice(new URL(request.url));
+    if (choice) {
+      const response = NextResponse.redirect(choice.target, 307);
+      response.headers.set("Cache-Control", "no-store");
+      response.cookies.set(LOCALE_COOKIE, choice.locale, localeCookieOptions(hostname, !isDev));
+      return response;
+    }
+  }
   let localeRewrite: string | null = null;
   let locale: string | null = null;
   if (isLocalePrefix && (isLocaleHost || isSinglePageHost)) {
     const stripped = pathname.slice(localeSeg.length + 1) || "/";
     if (localeSeg === "en") {
       const target = new URL(request.url);
-      target.pathname = stripped;
+      // One leading slash only: "//host" would read as another site.
+      target.pathname = stripped.replace(/^\/+/, "/");
       return NextResponse.redirect(target, 308);
     }
     if (isSinglePageHost) {
@@ -121,7 +139,7 @@ export function proxy(request: NextRequest) {
       locale = localeSeg;
     }
   }
-  // i18n: detect by IP so the visitor never has to pick a language
+  // i18n: detect by IP so the visitor does not have to pick a language
   // (Dev, 2026-12-27). Vercel sets x-vercel-ip-country from the
   // connecting IP on every request; Accept-Language is only the
   // fallback when that header is absent (local dev, non-Vercel).
@@ -134,21 +152,15 @@ export function proxy(request: NextRequest) {
   // exclusion above does not apply there and the redirect must
   // fire, or a pt-BR visitor would always land on the English
   // dashboard).
-  // NOTE (2026-12-27 ~16:10): there used to be a `spiral-locale`
-  // cookie branch here that let a saved choice override geo. It
-  // was removed on purpose: the language selector that set the
-  // cookie is gone, so the cookie could never be changed or cleared
-  // from the site — and it was host-only (www), which is exactly
-  // why Dev saw the dashboard in PT (app has no cookie, geo fired)
-  // while www stayed in EN (his old "en" cookie pinned it). IP
-  // decides everywhere now, uniformly.
+  // Files (robots.txt, sw.js, /.well-known/*, …) have no language and
+  // are always served as requested.
   const isLocaleRedirectTarget =
     (isLocaleHost &&
       request.method === "GET" &&
       pathname !== "/dashboard" &&
       !pathname.startsWith("/dashboard/")) ||
     (isSinglePageHost && request.method === "GET" && pathname === "/");
-  if (!isLocalePrefix && isLocaleRedirectTarget) {
+  if (!isLocalePrefix && isLocaleRedirectTarget && !isFilePath(pathname)) {
     const detected = detectLocale(request);
     if (detected) {
       const target = new URL(request.url);
@@ -206,8 +218,17 @@ export function proxy(request: NextRequest) {
   // same-origin (F6, 2026-12-28): they used to 308 to www, which
   // works but silently inherits www rules — serving them on the
   // subdomain host itself is the same content with no redirect.
+  // The two ZK proving files are fetched by the dashboard on app.*:
+  // a redirect to www makes that fetch cross-origin, and it fails.
   // Everything else that is not the subdomain's root is out of scope.
-  const SAME_ORIGIN_ONLY = ["/manifest.webmanifest", "/sw.js", "/robots.txt", "/sitemap.xml"];
+  const SAME_ORIGIN_ONLY = [
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/zk/spiral-human.wasm",
+    "/zk/spiral-human.zkey",
+  ];
   if (subdomain === "api") {
     const target = new URL(request.url);
     target.protocol = "https:";
@@ -238,10 +259,15 @@ export function proxy(request: NextRequest) {
   // blob: object URLs only — no arbitrary remote images.
   // Cloudflare Turnstile (the human check) runs inside an iframe of
   // its own origin; without this entry default-src blocks it.
+  // Zero-knowledge proofs are computed in the browser with WebAssembly,
+  // so the dashboard may compile it. No other page may, and JavaScript
+  // eval stays blocked everywhere in production.
+  const page = localeRewrite ?? (isSubdomainRoot ? rootPath : pathname);
+  const wasm = page === "/dashboard" ? " 'wasm-unsafe-eval'" : "";
   const csp = [
     "default-src 'self'",
     "frame-src 'self' https://challenges.cloudflare.com",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${wasm}${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",

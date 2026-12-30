@@ -37,6 +37,7 @@ export const ptBRA = {
     homeAria: "Spiral ID — página inicial",
   },
   footer: {
+    language: "Idioma",
     tagline:
       "Prova de humanidade para a era da IA. Prove que você é humano — sem documentos, sem biometria, sem dados pessoais.",
     product: "Produto",
@@ -322,6 +323,8 @@ export const ptBRA = {
     create: "Criar uma passkey",
     register: "Registrar uma passkey",
     registered: "Passkey registrada. Da próxima vez, entre com seu dispositivo em vez da carteira.",
+    signupSaveCodes:
+      "Sua conta foi criada. Guarde estes códigos de recuperação em um lugar seguro: cada um permite entrar uma vez se você perder este dispositivo.",
     continueToVerify: "Continuar para a verificação",
     continueToDashboard: "Continuar para o painel",
     unavailableCreate:
@@ -365,7 +368,7 @@ export const ptBRA = {
     legalPrefix: "Ao entrar, você concorda com nossos ",
     legalAnd: " e ",
     legalSuffix:
-      ". Nunca vemos sua senha do Google e armazenamos apenas um hash da sua conta de provedor — nunca seu endereço de e-mail.",
+      ". Nunca vemos sua senha do Google. Armazenamos um hash da sua conta do Google, um hash do seu e-mail e uma versão mascarada dele (como d•••@•••.com) — nunca o endereço em si.",
     altCreatePrefix: "Já tem uma conta? ",
     altCreateSignIn: "Entrar",
     altCreateMid: " — ou ",
@@ -376,7 +379,54 @@ export const ptBRA = {
     altSignInMid: " com uma passkey — sem carteira. Ou ",
     altSignInVerify: "verifique-se",
     altSignInSuffix: " — uma assinatura, sem documentos, sem biometria.",
+    confirm: {
+      metaTitle: "Confirme que é você",
+      metaDescription: "Entre novamente antes de mudar como você entra na Spiral ID.",
+      eyebrow: "Verificação de segurança",
+      titleA: "Confirme que é ",
+      titleB: "você.",
+      lead: "Mudar a forma de entrar exige um login feito nos últimos 15 minutos. Use qualquer método já vinculado à sua conta e levamos você de volta para onde estava.",
+      prompt: "Para proteger sua conta, entre novamente antes de fazer esta mudança. É rápido, e você volta direto para cá.",
+      promptAction: "Entrar novamente",
+      walletWith: "Confirmar com ",
+      noWallet: "Nenhuma carteira encontrada neste navegador. Abra esta página no navegador ou aplicativo onde está sua carteira.",
+      walletCancelled: "Você cancelou o pedido na sua carteira. Nada mudou.",
+      otherAccount: "Esse método não está vinculado a esta conta. Use um que já esteja.",
+      failed: "Não foi possível confirmar que é você. Tente novamente.",
+      recovery: "Usar um código de recuperação",
+      noMethods: "Esta conta não tem nenhum método de login funcionando agora. Volte e adicione um: não vamos pedir confirmação.",
+      back: "Voltar sem confirmar",
+    },
+    recover: {
+      link: "Perdeu seu dispositivo ou carteira? Use um código de recuperação",
+      metaTitle: "Recuperar sua conta",
+      metaDescription: "Entre na Spiral ID com um dos seus códigos de recuperação de uso único.",
+      eyebrow: "Recuperação de conta",
+      titleA: "Recupere seu ",
+      titleB: "acesso.",
+      lead:
+        "Perdeu seu dispositivo ou não consegue usar os outros métodos de login? Digite um dos códigos de recuperação que você guardou.",
+      label: "Código de recuperação",
+      help: "Cada código funciona uma vez, por até um ano. Maiúsculas, espaços e hífens não fazem diferença.",
+      submit: "Entrar com este código",
+      confirm: "Confirmar com este código",
+      submitting: "Verificando seu código…",
+      back: "Voltar para o login",
+      doneTitle: "Você entrou na sua conta.",
+      doneText:
+        "Esse código já foi usado. Crie uma nova passkey antes de sair, para não precisar de outro código da próxima vez.",
+      account: "Ir para sua conta",
+      errors: {
+        required: "Digite um código de recuperação.",
+        format:
+          "Isso não parece um código de recuperação. Os códigos são grupos de quatro caracteres separados por hífens.",
+        invalid: "Este código está errado, já foi usado ou expirou. Tente outro código da sua lista.",
+        rateLimited: "Muitas tentativas. Aguarde um minuto e tente novamente.",
+        default: "Não foi possível verificar o código agora. Tente novamente.",
+      },
+    },
     errors: {
+      recent_auth: "Esse método de login ainda não está vinculado à sua conta. Para adicioná-lo, entre novamente com um que já esteja.",
       state_mismatch: "Essa tentativa de login expirou ou não começou aqui. Tente novamente.",
       provider_error: "O provedor não concluiu o login. Tente novamente.",
       provider_taken:

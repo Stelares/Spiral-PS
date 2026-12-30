@@ -1,6 +1,7 @@
 import { ensurePasskeySchema, hasDatabase, listPasskeys, PasskeyError } from "@/lib/passkey";
 import { getDb } from "@/lib/db";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_120_PER_MIN, clientKey, fail, handleError, ok, rateLimitInfo, rateLimited } from "@/lib/http";
+import { passkeyOwnerKeys } from "@/lib/passkey-routes";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +18,9 @@ export async function GET(request: Request) {
     if (db) await ensurePasskeySchema(db).catch(() => null);
     // OBS-C1: passkeys are stored under the identity key
     // (`identity_…` when the session carries one — see register),
-    // never under the bare session address, which is "" for
-    // identity sessions. Wallet-only sessions keep the legacy
-    // wallet-address key.
-    const passkeys = await listPasskeys(session.identityId ?? session.address);
+    // or under the wallet address when a wallet-only session
+    // registered them.
+    const passkeys = (await Promise.all(passkeyOwnerKeys(session).map((key) => listPasskeys(key)))).flat();
     return ok({ passkeys });
   } catch (error) {
     if (error instanceof PasskeyError) return fail(error.message, 400, error.code);

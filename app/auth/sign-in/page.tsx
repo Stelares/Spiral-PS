@@ -136,6 +136,12 @@ export default async function SignInPage({
           <p className="auth-method-note">{dict.common.notProofOfHuman}</p>
         </div>
 
+        {isCreate ? null : (
+          <p className="auth-recover-link">
+            <Link href={loc("/auth/recover")}>{d.recover.link}</Link>
+          </p>
+        )}
+
         <p className="legal-note">
           {d.legalPrefix}<Link href={loc("/terms")}>{dict.common.terms}</Link>{d.legalAnd}
           <Link href={loc("/privacy")}>{dict.common.privacy}</Link>{d.legalSuffix}

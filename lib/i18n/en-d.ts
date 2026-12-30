@@ -273,7 +273,7 @@ export const enD = {
     spiralBtn: "Continue with Spiral ID",
     starting: "Starting sign-in…",
     googleNote:
-      "Google sign-in is an integrator option: Spiral ID does not provide a Google provider. The app integrating Spiral Connect configures its own Google OAuth client and redirect URI; Spiral ID never sees Google credentials.",
+      "This button stands for the integrator's own Google option, so it does nothing in this demo. An app that wants it configures its own Google OAuth client and redirect URI, and Spiral ID takes no part in that sign-in. To use Google with Spiral ID, choose “Continue with Spiral ID”.",
     demoNoteA: "Continue with Spiral ID runs the real flow for the public demo client ",
     demoNoteB:
       ": your browser generates the PKCE verifier and challenge, you sign in with your wallet and approve the requested scopes, and the callback page shows the verified ID-token claims (your private ID for this app, Verified Human, score band). Scopes here: openid + verified_human + score_band — no wallet address, no exact score.",
@@ -305,7 +305,7 @@ export const enD = {
       },
     ],
     googlePara:
-      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider. Spiral ID builds no Google provider and calls no Google API. Passkeys/WebAuthn are a future step, pending a browser/platform support decision.",
+      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider for that. Separately, Spiral ID accounts themselves can sign in with a wallet, Google or a passkey.",
   },
   account: {
     metaTitle: "Account",
@@ -341,6 +341,10 @@ export const enD = {
     signOutEverywhere: "Sign out everywhere",
     signOutHere: "Sign out here",
     unlinkBtn: "Unlink",
+    unlinkWarning: "Unlinking signs you out on every other device and browser. You stay signed in here.",
+    unlinkConfirmBtn: "Unlink",
+    unlinkKeepBtn: "Keep it",
+    unlinkSessionsRemain: "Unlinked, but we could not sign you out on your other devices. Use “Sign out everywhere” below.",
     unlinkedSuffixM: " unlinked.",
     unlinkedSuffixF: " unlinked.",
     unlinkError: "Could not unlink that sign-in method.",
@@ -356,12 +360,12 @@ export const enD = {
     metaDescription: "How Spiral ID handles your data: proof of humanity without documents or biometrics.",
     eyebrow: "Privacy",
     title: "Privacy Policy",
-    updated: "Last updated: December 15, 2026",
+    updated: "Last updated: December 29, 2026",
     divergenceNote:
       "This page is a translation of the English original. In case of divergence, the English version prevails.",
     introA: "Spiral ID lets you prove you're human ",
     introB:
-      ". This policy explains, in plain language, the small amount of data we do handle, why, and the choices you have. For privacy questions or requests, contact ",
+      ". This policy explains, in plain language, the data we do handle, why, and the choices you have. For privacy questions or requests, contact ",
     introC: ".",
     sections: [
       {
@@ -371,7 +375,7 @@ export const enD = {
           "No government documents, passports or ID numbers.",
           "No biometrics: no fingerprints, facial recognition or iris scans.",
           "No password, seed phrase or private key — never enter them anywhere that claims to be Spiral ID.",
-          "No name, e-mail address or phone number is required to verify or hold a Spiral Pass.",
+          "No name, e-mail address or phone number is required to verify with a wallet and hold a Spiral Pass. Signing in with Google and buying a plan do involve an e-mail address, as described below.",
           "We never take custody of your funds. Signing a sign-in message is free and moves nothing.",
         ],
         leaded: [],
@@ -398,6 +402,38 @@ export const enD = {
             text: "a one-time nonce (a random value you sign to prove control of the wallet), stored encrypted and valid for about 10 minutes, and a session cookie described below.",
           },
           {
+            lead: "Google sign-in, if you use it:",
+            text: "we ask Google for your basic profile and e-mail address to sign you in. We store a hash of your Google account identifier, a hash of your e-mail address and a masked version of it (like d•••@•••.com). We do not store the address itself, your name or your photo, and we never see your Google password.",
+          },
+          {
+            lead: "Passkeys, if you create them:",
+            text: "the passkey's identifier, its public key, a usage counter, the type of authenticator and how it connects, and when it was created and last used. Your fingerprint, face or device PIN stays on your device and is never sent to us.",
+          },
+          {
+            lead: "Recovery codes, if you generate them:",
+            text: "only a hash of each code.",
+          },
+          {
+            lead: "Discord, if you link it:",
+            text: "your Discord user ID, encrypted, plus a hash of it used for lookups; the server where you verified; and the role granted. Server administrators' settings (server and role IDs, minimum score) are stored too. A log of role decisions keeps the server ID, the score and the result, and identifies you only by a hash.",
+          },
+          {
+            lead: "Discord verification without a wallet, if you choose it:",
+            text: "your Discord account's age, when you joined the server, your roles and whether you boost it, and the score they produce.",
+          },
+          {
+            lead: "Browser identification, only in Discord verification without a wallet:",
+            text: "your browser combines its version, language, platform, screen size, time zone, processor count, memory and touch support into one hash and sends only that hash. We store a further hash of it, with a hash of your IP address and the date, to limit how many verifications come from one browser or network. It is not used for advertising or to follow you on other sites.",
+          },
+          {
+            lead: "Purchases, if you buy a plan:",
+            text: "Stripe handles the payment and we never receive your card number. We store the e-mail address used at checkout, the plan, the Stripe checkout and subscription identifiers, and the Discord server the plan is for.",
+          },
+          {
+            lead: "Spiral Connect and zero-knowledge proofs, if you use them:",
+            text: "for Connect, the app you authorized, the permissions and information you approved, and hashes of the codes and tokens issued. For proofs, a cryptographic commitment and a hash that stops the same proof from being used twice; the secret behind them stays in your browser.",
+          },
+          {
             lead: "API keys, if you create them:",
             text: "only a salted hash of each key — never the key itself — plus a label you choose, a usage count and last-used time.",
           },
@@ -415,6 +451,7 @@ export const enD = {
         heading: "Cookies",
         paras: [
           "We use a signed, http-only, Secure session cookie to keep you signed in for up to 30 days. Signing out clears it and revokes that session on our server. We do not use this cookie for advertising.",
+          "We also use two other cookies: one, for about 10 minutes, to complete a Google sign-in safely, and one, for up to a year, to remember the language you chose. Your browser's local storage keeps which notifications you have read and, if you use zero-knowledge proofs, the secret behind them.",
         ],
         items: [],
         leaded: [],
@@ -445,6 +482,14 @@ export const enD = {
             text: "to read public activity, we send the wallet address being scored to public RPC endpoints for the relevant networks. Those operators can see the address queried, as anyone can on a block explorer.",
           },
           {
+            lead: "Google, Discord and Stripe:",
+            text: "they take part only when you use Google sign-in, the Discord features or a paid plan, and each handles your data under its own privacy policy.",
+          },
+          {
+            lead: "Apps you connect:",
+            text: "an app you authorize through Spiral Connect receives the information shown on the consent screen that you approve.",
+          },
+          {
             lead: "Infrastructure providers:",
             text: "hosting, database, rate-limiting and e-mail providers process data on our behalf so the service can run. They may operate in other countries, so data may be processed outside your country.",
           },
@@ -469,7 +514,7 @@ export const enD = {
       {
         heading: "How long we keep data",
         paras: [
-          "Your wallet address, score, pass settings and API key hashes are kept while your Spiral ID exists, until you delete them or ask us to. Nonces expire within minutes and sessions within 30 days; revoked session records and rate-limit data are kept only as long as needed for security. Server logs and any backups are kept only as long as reasonably needed for operations and security, then deleted or overwritten in the ordinary course.",
+          "Your wallet address, score, pass settings, API key hashes, linked sign-in methods, Discord links and purchase records are kept while your Spiral ID exists, until you remove them where the service allows it or ask us to delete them. The log of Discord role decisions and the browser and IP address hashes used against abuse have no automatic deletion date today. Nonces expire within minutes and sessions within 30 days; revoked session records and rate-limit data are kept only as long as needed for security. Server logs and any backups are kept only as long as reasonably needed for operations and security, then deleted or overwritten in the ordinary course.",
         ],
         items: [],
         leaded: [],
@@ -478,7 +523,7 @@ export const enD = {
         heading: "Your choices and rights",
         paras: [
           {
-            pre: "From your dashboard you can make your pass private, change or remove your handle, revoke API keys and sign out. To request access to, correction of, or deletion of your Spiral ID data — or to object to or restrict a use, or withdraw consent where consent was the basis — e-mail ",
+            pre: "From your dashboard you can make your pass private, change or remove your handle, revoke API keys and sign out. You can unlink a sign-in method on your account page, and unlink Discord with the bot's /unlink command. There is no button to delete your whole account yet. To request access to, correction of, or deletion of your Spiral ID data — or to object to or restrict a use, or withdraw consent where consent was the basis — e-mail ",
             link: "privacy@spiralid.com",
             post: ". So we do not act on someone else's data, we may ask you to sign a message with your wallet to prove you control it; we will not ask for documents, your seed phrase or your private key. We will respond within the timeframe required by the law that applies to you.",
           },
@@ -721,29 +766,6 @@ export const enD = {
       "Basic Verified credential issued. It proves only that your account passed the human check — never the Verified Human seal.",
     basicCredentialCopied: "Basic Verified credential copied.",
     basicCredentialFailed: "Could not issue the Basic Verified credential.",
-    zkNeedsSeal:
-      "Zero-knowledge proofs need the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.",
-    zkCommitmentRegistered:
-      "ZK commitment registered for 30 days. Save your secret — losing it means this commitment can't be used.",
-    zkCommitmentFailed: "Could not register the ZK commitment.",
-    zkAudienceInvalid:
-      "Audience must be 1–64 characters: letters, numbers, dot, dash or underscore.",
-    zkProofVerified:
-      "Zero-knowledge proof verified — no wallet or exact score was revealed.",
-    zkProofFailed: "Could not create the ZK proof.",
-    zkProofArtifactFailed:
-      "Could not load the proving files. Check your connection and try again.",
-    zkProofTimeout:
-      "Proving took too long on this device. Close other tabs and try again.",
-    zkScopedInvalid:
-      "App and action must be 1–32 characters: letters, numbers, dash or underscore — no dots.",
-    zkAppLabel: "App ID",
-    zkAppPlaceholder: "App — e.g. my-discord-app",
-    zkActionLabel: "Action ID",
-    zkActionPlaceholder: "Action — e.g. vote",
-    zkScopedNote:
-      "Scope the proof to one app + action: the same secret proves separately per app and action, so a proof can't be replayed elsewhere. Leave both blank to prove for the audience above instead.",
-    zkScopedAudienceLabel: "Scoped audience",
     loadErrorTitle: "Couldn't load your dashboard",
     loadErrorText: "Check your connection and try again.",
     tryAgain: "Try Again",
@@ -1023,23 +1045,31 @@ export const enD = {
       credentialCopied: "Credential copied.",
       zkTitle: "Zero-knowledge proof",
       zkText:
-        "Real Groth16 proof: prove you hold the Verified Human seal to one community without revealing your wallet, handle or exact score. The secret is generated in your browser and never leaves it; only the commitment is registered with us for 30 days. Verifying a proof uses it once for that community. Setup: single-operator local ceremony — see Trust for the honest caveat.",
+        "Prove to one community that you hold the Verified Human seal, without revealing your wallet, handle or exact score. Each community gets its own proof, so two communities can't match you from the proofs.",
       zkNeedsSealNote:
         "Needs the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.",
-      zkSecretTitle: "Your ZK secret",
-      zkSecretNote:
-        " — save it. Anyone holding it can prove with your commitment until it expires.",
-      copySecret: "Copy Secret",
-      zkSecretCopied: "ZK secret copied.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Create ZK Commitment",
-      rotateCommitment: "Rotate ZK Commitment",
-      proveVerify: "Prove & Verify",
-      zkVerifiedNote:
-        "✓ Proof verified for this audience — nullifier recorded, so this proof can't be reused there.",
+      zkHow:
+        "The secret behind the proof is made in your browser and never leaves it. You get one accepted proof per community, valid for 30 days until it's used. Making another one for the same community replaces the last.",
+      zkCreate: "Create Proof",
+      zkProofTitle: "Your proof for {audience}",
+      zkProofNote:
+        " — send it to that community only. It works once: whoever verifies it first uses it up.",
+      zkCopyProof: "Copy Proof",
+      zkProofCopied: "Proof copied.",
+      zkProofReady:
+        "Proof ready. Copy it and send it to that community.",
+      zkAudienceInvalid:
+        "Audience must be 1–64 characters: letters, numbers, dot, dash or underscore.",
+      zkProofFailed: "Could not create the proof. Try again.",
+      zkArtifactFailed:
+        "Could not load the proving files. Check your connection and try again.",
+      zkTimeout:
+        "Proving took too long on this device. Close other tabs and try again.",
+      zkReload:
+        "This tab can't create proofs yet. Reload the page and try again.",
+      zkAlreadyUsed:
+        "That community already accepted a proof from you, so you can't make another one for it.",
       checkTitle: "Check this pass",
-      zkActive:
-        "You have an active commitment until {date}. To prove with it you need the secret from the device where you created it.",
     },
     securityPanel: {
       passCreated: "Pass created",

@@ -32,6 +32,10 @@ mock.module("next/server", () => ({
 }));
 import { installFakeDb } from "./test-fake-db";
 
+// Discord IDs are encrypted at rest, so the fake database needs a key
+// to hand back a readable server configuration.
+process.env.SESSION_SECRET = "test_shield_integration_secret_only";
+
 const fakeDb = installFakeDb();
 
 const {

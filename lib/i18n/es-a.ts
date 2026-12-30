@@ -37,6 +37,7 @@ export const esA = {
     homeAria: "Spiral ID — página principal",
   },
   footer: {
+    language: "Idioma",
     tagline:
       "Prueba de humanidad para la era de la IA. Demuestra que eres humano — sin documentos, sin biometría, sin datos personales.",
     product: "Producto",
@@ -322,6 +323,8 @@ export const esA = {
     create: "Crear una passkey",
     register: "Registrar una passkey",
     registered: "Passkey registrada. La próxima vez, entra con tu dispositivo en lugar de tu billetera.",
+    signupSaveCodes:
+      "Tu cuenta está creada. Guarda estos códigos de recuperación en un lugar seguro: cada uno te permite entrar una vez si pierdes este dispositivo.",
     continueToVerify: "Continuar a la verificación",
     continueToDashboard: "Continuar al panel",
     unavailableCreate:
@@ -365,7 +368,7 @@ export const esA = {
     legalPrefix: "Al iniciar sesión, aceptas nuestros ",
     legalAnd: " y ",
     legalSuffix:
-      ". Nunca vemos tu contraseña de Google y solo guardamos un hash de tu cuenta de proveedor, nunca tu correo electrónico.",
+      ". Nunca vemos tu contraseña de Google. Guardamos un hash de tu cuenta de Google, un hash de tu correo y una versión enmascarada de él (como d•••@•••.com), nunca la dirección en sí.",
     altCreatePrefix: "¿Ya tienes cuenta? ",
     altCreateSignIn: "Iniciar sesión",
     altCreateMid: " — o ",
@@ -376,7 +379,54 @@ export const esA = {
     altSignInMid: " con una passkey, sin billetera. O ",
     altSignInVerify: "verifícate",
     altSignInSuffix: " — una firma, sin documentos, sin biometría.",
+    confirm: {
+      metaTitle: "Confirma que eres tú",
+      metaDescription: "Inicia sesión de nuevo antes de cambiar cómo entras en Spiral ID.",
+      eyebrow: "Comprobación de seguridad",
+      titleA: "Confirma que eres ",
+      titleB: "tú.",
+      lead: "Cambiar la forma de entrar requiere un inicio de sesión de los últimos 15 minutos. Usa cualquier método ya vinculado a tu cuenta y te llevamos de vuelta a donde estabas.",
+      prompt: "Para proteger tu cuenta, inicia sesión de nuevo antes de hacer este cambio. Es un momento y vuelves directo aquí.",
+      promptAction: "Iniciar sesión de nuevo",
+      walletWith: "Confirmar con ",
+      noWallet: "No encontramos ninguna billetera en este navegador. Abre esta página en el navegador o la aplicación donde está tu billetera.",
+      walletCancelled: "Cancelaste la solicitud en tu billetera. No cambió nada.",
+      otherAccount: "Ese método no está vinculado a esta cuenta. Usa uno que ya lo esté.",
+      failed: "No pudimos confirmar que eres tú. Inténtalo de nuevo.",
+      recovery: "Usar un código de recuperación",
+      noMethods: "Esta cuenta no tiene ningún método de acceso que funcione ahora. Vuelve y añade uno: no te pediremos confirmación.",
+      back: "Volver sin confirmar",
+    },
+    recover: {
+      link: "¿Perdiste tu dispositivo o billetera? Usa un código de recuperación",
+      metaTitle: "Recuperar tu cuenta",
+      metaDescription: "Inicia sesión en Spiral ID con uno de tus códigos de recuperación de un solo uso.",
+      eyebrow: "Recuperación de cuenta",
+      titleA: "Recupera tu ",
+      titleB: "acceso.",
+      lead:
+        "¿Perdiste tu dispositivo o no puedes usar tus otros métodos de inicio de sesión? Escribe uno de los códigos de recuperación que guardaste.",
+      label: "Código de recuperación",
+      help: "Cada código funciona una vez, durante un año como máximo. Las mayúsculas, los espacios y los guiones no importan.",
+      submit: "Entrar con este código",
+      confirm: "Confirmar con este código",
+      submitting: "Comprobando tu código…",
+      back: "Volver al inicio de sesión",
+      doneTitle: "Has iniciado sesión.",
+      doneText:
+        "Ese código ya está usado. Crea una passkey nueva antes de salir, para no necesitar otro código la próxima vez.",
+      account: "Ir a tu cuenta",
+      errors: {
+        required: "Escribe un código de recuperación.",
+        format:
+          "Eso no parece un código de recuperación. Los códigos son grupos de cuatro caracteres separados por guiones.",
+        invalid: "Este código es incorrecto, ya se usó o caducó. Prueba con otro código de tu lista.",
+        rateLimited: "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
+        default: "No pudimos comprobar el código ahora. Inténtalo de nuevo.",
+      },
+    },
     errors: {
+      recent_auth: "Ese método de acceso aún no está vinculado a tu cuenta. Para añadirlo, inicia sesión de nuevo con uno que ya lo esté.",
       state_mismatch: "Ese intento de inicio de sesión caducó o no empezó aquí. Inténtalo de nuevo.",
       provider_error: "El proveedor no completó el inicio de sesión. Inténtalo de nuevo.",
       provider_taken:

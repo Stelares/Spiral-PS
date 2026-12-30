@@ -7,6 +7,7 @@ import {
   getIdentityById,
   hashSubject,
   linkAccount,
+  listLinkedAccounts,
 } from "@/lib/auth-identity";
 import { createIdentitySession, isSessionConfigured } from "@/lib/session";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
@@ -46,6 +47,10 @@ export async function POST(request: Request) {
     if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const identity = await getIdentityById(identityId);
     if (!identity) return fail("Account creation did not start here", 400, "IDENTITY_NOT_FOUND");
+    // This route opens an account; it never changes an existing one.
+    if ((await listLinkedAccounts(identityId)).length > 0) {
+      return fail("This account already exists. Sign in instead.", 409, "ACCOUNT_EXISTS");
+    }
     const { credentialId } = await verifyRegistration(
       identityId,
       challenge,
@@ -56,7 +61,7 @@ export async function POST(request: Request) {
     const recoveryCodes = await generateRecoveryCodes(identityId);
     await createIdentitySession(
       identityId,
-      { address: null, methods: ["passkey"] },
+      { address: null, methods: ["passkey"], signedInAt: Date.now() },
       request.headers.get("host"),
     );
     return ok({ recoveryCodes });

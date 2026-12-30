@@ -80,7 +80,7 @@ export const enB = {
       " is the pass's long identifier (spiral_ + 32 hex characters). It is a stable public identifier: the API always returns it for a public pass, and you can look a pass up by it, by @handle, or by short code. It is public by design, not a secret — but for links, prefer the @handle or short code. It may be deprecated in a future API version, with notice; there is no plan to remove it.",
     discordPrivacyTitle: "How Discord IDs are stored",
     discordPrivacyText:
-      "Discord guild, user and role IDs — and social provider IDs — are never stored in plain text. Lookups run against a SHA-256 hash of the ID (scope spiral-db:discord:<scope>:<id>), and the ID column itself holds AES-256-GCM ciphertext (envelope encryption: a fresh data key per value, wrapped by a master key held outside the database). The raw ID is decrypted in memory only when the bot must send it to Discord — to grant or remove a role, or to check membership — and to derive account age from the Discord snowflake. The migration completed on 28 December 2026 and was verified across all 15 ID columns with zero plaintext IDs remaining. Honest limits: the lookup hash is deterministic and Discord IDs are enumerable, so the hash alone does not make an ID unrecoverable to an attacker holding a database copy — the encryption is the protection. Wallet addresses remain stored in plain text (they are public on-chain data); that is a separate, documented decision, not part of this migration.",
+      "Discord user and role IDs — and social provider IDs — are stored encrypted, not in plain text. Server (guild) IDs are encrypted too, with three exceptions that keep the server ID in plain text: the anti-abuse decision log, the per-server counters of no-wallet verifications, and the internal log of plan changes made by an administrator. None of the three holds a Discord user ID or a wallet address; the decision log identifies the member only by a hash. For the encrypted columns, lookups run against a SHA-256 hash of the ID (scope spiral-db:discord:<scope>:<id>), and the ID column itself holds AES-256-GCM ciphertext (envelope encryption: a fresh data key per value, wrapped by a master key held outside the database). The raw ID is decrypted in memory only when the bot must send it to Discord — to grant or remove a role, or to check membership — and to derive account age from the Discord snowflake. The migration completed on 28 December 2026 and was verified across the 15 ID columns it covers, with zero plaintext IDs remaining in them. Honest limits: the lookup hash is deterministic and Discord IDs are enumerable, so the hash alone does not make an ID unrecoverable to an attacker holding a database copy — the encryption is the protection. Wallet addresses remain stored in plain text (they are public on-chain data); that is a separate, documented decision, not part of this migration.",
     scoreTitle: "How the Score Works",
     scoreText:
       "The humanity score (0–100 points) is computed on our server from a wallet's real on-chain activity, read from public blockchain endpoints — no documents, no biometrics, and the client never supplies a score.",
@@ -154,9 +154,9 @@ export const enB = {
       " in a credential means the owner currently holds the Verified Human seal (score 50+, fresh human check, wallet active 90+ days — or the grandfathered legacy seal). For a real zero-knowledge proof instead, see the Zero-Knowledge Proofs section below — the user proves they hold the seal with a Groth16 proof and a per-audience nullifier, revealing even less.",
     zkTitle: "Zero-Knowledge Proofs",
     zkText:
-      "A Spiral ID ZK proof is a real Groth16 proof (bn128, circuit circuits/spiral-human.circom in our repo). The user registers a commitment Poseidon(secret, band) after holding the Verified Human seal, then proves in the browser that the band meets your threshold — without revealing the wallet, the exact score, or the secret. The proof carries a nullifier Poseidon(secret, audience), so it cannot be reused for your community.",
+      "A Spiral ID ZK proof is a real Groth16 proof (bn128, circuit circuits/spiral-human.circom in our repo). A person who holds the Verified Human seal registers a commitment Poseidon(secret, band) for your audience, then proves they know the secret behind it — without revealing the wallet, the exact score, or the secret. Each audience gets its own commitment, so two communities cannot match a person from the proofs. When you verify through the API, we check that the commitment was made for your audience, that the seal still stands, that the current score meets your threshold, and that this person was not already verified for this audience.",
     zkScope:
-      "Honest scope: the server is still the score oracle that registers commitments, and the Groth16 trusted setup was a single-operator local ceremony — a multi-party ceremony is the production-grade next step. A ceremony runbook exists, but no ceremony has been held yet: it still needs a decision on contributors and a date. ZK hides which wallet and score; it does not prove uniqueness of the human behind several wallets.",
+      "Honest scope: the server is still the score oracle that registers commitments, and the Groth16 trusted setup was a single-operator local ceremony — a multi-party ceremony is the production-grade next step. A ceremony runbook exists, but no ceremony has been held yet: it still needs a decision on contributors and a date. ZK hides which wallet and score from you, not from us: our server knows which pass registered each commitment. It does not prove uniqueness of a person who uses separate accounts. Checking a proof offline shows only that the math is right — registration, threshold and single use are confirmed by the API.",
     discordTitle: "Discord Bot",
     discordTextA:
       "The Spiral ID bot grants a Verified Human role to members whose Spiral Pass meets the server's bar — no documents, no biometrics. A revoked verification never grants. Add it from the ",
@@ -198,8 +198,8 @@ export const enB = {
     teamTitle: "Who builds it",
     teamCard: "Team",
     teamText: "To be confirmed — no team roster is published yet. The project is built and operated under the Spiral ID name.",
-    openSource: "Open source",
-    openSourceText: "To be confirmed — the code and the zero-knowledge design are not published in a public repository yet.",
+    openSource: "Source code",
+    openSourceText: "The code and the zero-knowledge design are published in a public repository. The application is source-available under the Business Source License 1.1, which is not an open-source license; the SDK and the circuits are under the Apache License 2.0. See ",
     securityEyebrow: "Security",
     securityTitle: "Report a vulnerability",
     securityContact: "Security contact",
@@ -233,7 +233,7 @@ export const enB = {
       "One exception exists: wallets first verified before 2026-12-18 keep the seal while their score stays fresh, under the bar that applied then. It ends at the first 90-day revalidation that crosses the 90-day boundary, and a revoked wallet loses the seal either way.",
     sealNoteA: "The full rule lives in the ",
     sealNoteB: " and on ",
-    sealNoteC: ". Note: the Discord role named “Verified Human” is granted on score alone today — it is not the same bar as the seal.",
+    sealNoteC: ". The Discord role a server sets for “Verified Human” follows the same bar as the seal, plus the server's own minimum score. Servers that turn on verification without a wallet also give that role to Community Verified members, who do not hold the seal.",
     ctaEyebrow: "Questions",
     ctaTitle: "Anything missing here?",
     ctaTextA: "Legal matters go to ",
@@ -320,15 +320,15 @@ export const enB = {
       },
       {
         title: "Encrypted at rest",
-        text: "Sensitive fields — sign-in nonces and all Discord and social IDs — are encrypted in our database with AES-256-GCM envelope encryption: a fresh data key per value, wrapped by a master key held outside the database. Discord and social IDs are additionally looked up only by their SHA-256 hash, never by the raw ID. Traffic is TLS with HSTS, the same baseline the big platforms use.",
+        text: "Sensitive fields — sign-in nonces, Discord user IDs and social provider IDs — are encrypted in our database with AES-256-GCM envelope encryption: a fresh data key per value, wrapped by a master key held outside the database. Those IDs are looked up by their SHA-256 hash. Traffic is TLS with HSTS, the same baseline the big platforms use.",
       },
       {
         title: "Minimal data, masked by default",
         text: "A public Spiral Pass shows only your seal, score, masked wallet, and member-since date. Visibility is opt-in and reversible from your dashboard at any time.",
       },
       {
-        title: "Discord IDs: hashed and encrypted",
-        text: "Discord and social IDs are never stored in plain text in our database. Every Discord guild, user and role ID — and every social provider ID — is stored only as a SHA-256 hash for lookups, with the ID itself encrypted with AES-256-GCM. A database leak exposes neither your Discord account nor the link between your Discord account and your wallet. The raw ID is decrypted only in memory, only when the bot needs it — to grant a role or check a server membership. Completed 28 December 2026; verified across all 15 ID columns, with zero plaintext IDs remaining. The hash alone is deterministic, so the encryption — not the hash — is what keeps the IDs unreadable.",
+        title: "How we store Discord IDs",
+        text: "Your Discord user ID and any social provider ID are stored encrypted with AES-256-GCM, next to a SHA-256 hash used for lookups — not in plain text. The raw ID is decrypted only in memory, only when the bot needs it — to grant a role or check a server membership. Server (guild) IDs are encrypted the same way, except in three internal records that keep the server ID in plain text: the anti-abuse decision log, the counters of no-wallet verifications per server, and the log of plan changes made by an administrator. None of the three holds your Discord user ID or your wallet address. One limit: the lookup hash is deterministic, so on its own it does not make an ID unrecoverable.",
       },
     ],
     ctaEyebrow: "Talk to Us",

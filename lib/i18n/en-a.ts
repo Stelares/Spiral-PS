@@ -37,6 +37,7 @@ export const enA = {
     homeAria: "Spiral ID — home",
   },
   footer: {
+    language: "Language",
     tagline:
       "Proof of humanity for the age of AI. Prove you're human — no documents, no biometrics, no personal data.",
     product: "Product",
@@ -322,6 +323,8 @@ export const enA = {
     create: "Create a passkey",
     register: "Register a passkey",
     registered: "Passkey registered. Next time, sign in with your device instead of your wallet.",
+    signupSaveCodes:
+      "Your account is created. Save these recovery codes somewhere safe: each one signs you in once if you lose this device.",
     continueToVerify: "Continue to Verify",
     continueToDashboard: "Continue to Dashboard",
     unavailableCreate:
@@ -365,7 +368,7 @@ export const enA = {
     legalPrefix: "By signing in, you agree to our ",
     legalAnd: " and ",
     legalSuffix:
-      ". We never see your Google password, and we store only a hash of your provider account — never your email address.",
+      ". We never see your Google password. We store a hash of your Google account, a hash of your email address and a masked version of it (like d•••@•••.com) — never the address itself.",
     altCreatePrefix: "Already have an account? ",
     altCreateSignIn: "Sign in",
     altCreateMid: " — or ",
@@ -376,7 +379,54 @@ export const enA = {
     altSignInMid: " with a passkey — no wallet needed. Or ",
     altSignInVerify: "get verified",
     altSignInSuffix: " — one signature, no documents, no biometrics.",
+    confirm: {
+      metaTitle: "Confirm it is you",
+      metaDescription: "Sign in again before changing how you sign in to Spiral ID.",
+      eyebrow: "Security check",
+      titleA: "Confirm it's ",
+      titleB: "you.",
+      lead: "Changing how you sign in needs a sign-in from the last 15 minutes. Use any method already linked to your account and we take you back to where you were.",
+      prompt: "To protect your account, sign in again before making this change. It takes a moment, and you come right back here.",
+      promptAction: "Sign in again",
+      walletWith: "Confirm with ",
+      noWallet: "No wallet found in this browser. Open this page in the browser or app where your wallet is.",
+      walletCancelled: "You cancelled the request in your wallet. Nothing changed.",
+      otherAccount: "That is not linked to this account. Use a method that already is.",
+      failed: "We could not confirm it was you. Please try again.",
+      recovery: "Use a recovery code instead",
+      noMethods: "This account has no sign-in method that works right now. Go back and add one: you will not be asked to confirm.",
+      back: "Go back without confirming",
+    },
+    recover: {
+      link: "Lost your device or wallet? Use a recovery code",
+      metaTitle: "Recover your account",
+      metaDescription: "Sign in to Spiral ID with one of your single-use recovery codes.",
+      eyebrow: "Account recovery",
+      titleA: "Get back ",
+      titleB: "in.",
+      lead:
+        "Lost your device, or cannot use your other sign-in methods? Enter one of the recovery codes you saved.",
+      label: "Recovery code",
+      help: "Each code works once, for up to a year. Capital letters, spaces and dashes do not matter.",
+      submit: "Sign in with this code",
+      confirm: "Confirm with this code",
+      submitting: "Checking your code…",
+      back: "Back to sign in",
+      doneTitle: "You are signed in.",
+      doneText:
+        "That code is now used up. Add a new passkey before you leave, so you do not need another code next time.",
+      account: "Go to your account",
+      errors: {
+        required: "Enter a recovery code.",
+        format:
+          "That does not look like a recovery code. Codes are groups of four characters separated by dashes.",
+        invalid: "This code is wrong, already used or expired. Try another code from your list.",
+        rateLimited: "Too many attempts. Wait a minute and try again.",
+        default: "We could not check the code right now. Please try again.",
+      },
+    },
     errors: {
+      recent_auth: "That sign-in method is not linked to your account yet. To add it, sign in again with one that is.",
       state_mismatch: "That sign-in attempt expired or did not start here. Please try again.",
       provider_error: "The provider did not complete the sign-in. Please try again.",
       provider_taken:

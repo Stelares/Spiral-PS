@@ -70,8 +70,8 @@ export default function ExplorerLookup({
   const [pass, setPass] = useState<PublicPassResult | null>(null);
 
   async function lookup() {
-    const id = query.trim().replace(/^@/, "");
-    if (!id) return;
+    const id = query.trim();
+    if (!id.replace(/^@/, "")) return;
     setState("loading");
     setPass(null);
     try {

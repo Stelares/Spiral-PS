@@ -14,7 +14,11 @@ import { normalizeAddress } from "./address";
 
 export interface SessionData {
   address: string;
+  /** When the user last really signed in. Linking a method and
+   *  rotating the token keep it; see sessionIsRecentlyAuthenticated. */
   createdAt: number;
+  /** When this token was issued: expiry and rotation count from here. */
+  issuedAt: number;
   /** The token's jti, when present (all sessions minted after the
    *  rotation change carry one). */
   jti?: string;
@@ -111,9 +115,9 @@ function sessionEncryptionKey(secret: Uint8Array): Uint8Array {
 export const SESSION_LEGACY_JWT_CUTOFF_MS = Date.UTC(2026, 11, 31);
 export const SESSION_LEGACY_JWT_REMOVAL_DATE = "2027-01-31";
 
-/** Pure: does a session created at `createdAtMs` need rotation now? */
-export function sessionNeedsRotation(createdAtMs: number, nowMs = Date.now()): boolean {
-  return nowMs - createdAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
+/** Pure: does a token issued at `issuedAtMs` need rotation now? */
+export function sessionNeedsRotation(issuedAtMs: number, nowMs = Date.now()): boolean {
+  return nowMs - issuedAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
 }
 
 /** Pure: must a token minted at `createdAtMs` carry a jti? */
@@ -170,19 +174,13 @@ export function isSessionConfigured(): boolean {
 }
 
 /**
- * P2-5 — step-up window for minting fresh recovery codes. A session
- * only counts as "recently authenticated" within 15 minutes of being
- * minted, so a stolen session cannot mint persistent recovery codes
- * long after the victim signed in. Caveat: rotation re-issues a
- * token with a fresh createdAt, so a session that rotated within the
- * window also passes — the window bounds the attack to 15 minutes
- * after the victim's (or the attacker's) last rotation, it does not
- * prove a fresh human step-up. A true step-up (fresh passkey/Google)
- * is the follow-up; this is the no-schema-change enforcement.
+ * P2-5 — step-up window for recovery codes and for adding or removing
+ * sign-in methods (lib/recent-sign-in.ts). It counts from the last real
+ * sign-in: rotation and linking carry the original time over.
  */
 export const SESSION_RECENT_AUTH_MS = 15 * 60_000;
 
-/** Pure: was this session minted within the recent-auth window? */
+/** Pure: was this sign-in (`createdAt`) within the recent-auth window? */
 export function sessionIsRecentlyAuthenticated(createdAtMs: number, nowMs = Date.now()): boolean {
   return createdAtMs <= nowMs && nowMs - createdAtMs < SESSION_RECENT_AUTH_MS;
 }
@@ -217,11 +215,12 @@ export interface ParsedSessionToken {
 export async function signSessionToken(
   claims: SessionClaims,
   secret: Uint8Array = secretKey(),
+  issuedAtSeconds: number = Math.floor(Date.now() / 1000),
 ): Promise<string> {
   return new EncryptJWT({ ...claims })
     .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setJti(randomUUID())
-    .setIssuedAt()
+    .setIssuedAt(issuedAtSeconds)
     .setExpirationTime(`${MAX_AGE_SECONDS}s`)
     .encrypt(sessionEncryptionKey(secret));
 }
@@ -315,15 +314,20 @@ export async function createSession(address: string, host?: string | null): Prom
  * ['wallet'], ['google'], ['recovery']). The session carries NO
  * verification claim: verification is read fresh from the DB by
  * lib/verification.ts, never snapshotted into the token.
+ *
+ * `signedInAt` is the time of the sign-in behind this session. When the
+ * caller does not say, re-issuing the session of the identity already
+ * signed in here keeps its time: only a proven sign-in may refresh it.
  */
 export async function createIdentitySession(
   identityId: string,
-  opts: { address?: string | null; methods: string[] },
+  opts: { address?: string | null; methods: string[]; signedInAt?: number },
   host?: string | null,
 ): Promise<void> {
+  const current = opts.signedInAt === undefined ? await getSession().catch(() => null) : null;
   const token = await signSessionToken({
     address: opts.address ? normalizeAddress(opts.address) : "",
-    createdAt: Date.now(),
+    createdAt: opts.signedInAt ?? (current?.identityId === identityId ? current.createdAt : Date.now()),
     identityId,
     methods: opts.methods.length > 0 ? opts.methods : ["wallet"],
   });
@@ -435,6 +439,56 @@ export async function revokeAllIdentitySessions(identityId: string): Promise<boo
   }
 }
 
+/**
+ * Ends every session of this person and replaces the one in this
+ * browser with a fresh token carrying only `next`. `addresses` are
+ * wallets whose sessions end too, such as the one just unlinked.
+ * Returns false when that could not be recorded; nothing is replaced
+ * then, and callers must say so.
+ */
+export async function endOtherSessions(
+  session: SessionData,
+  next: { address: string | null; methods: string[] },
+  addresses: (string | null)[],
+  host?: string | null,
+): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  const keys = new Set(
+    [session.address, ...addresses].filter((address): address is string => Boolean(address)).map(normalizeAddress),
+  );
+  if (session.identityId) keys.add(identityRevocationKey(session.identityId));
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query<{ revoked_before: Date }>(
+      `INSERT INTO v2_session_revocations (address, revoked_before)
+       SELECT unnest($1::text[]), now()
+       ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()
+       RETURNING revoked_before`,
+      [[...keys]],
+    );
+    if (session.jti) await revokeJti(session.jti, Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS);
+    // Tokens carry whole seconds, so the new one is dated to the second
+    // after the watermark. Dated to the same second it would be refused.
+    const watermark = Math.max(...rows.map((row) => new Date(row.revoked_before).getTime()));
+    const token = await signSessionToken(
+      {
+        address: next.address ? normalizeAddress(next.address) : "",
+        createdAt: session.createdAt,
+        ...(session.identityId ? { identityId: session.identityId } : {}),
+        methods: next.methods,
+      },
+      secretKey(),
+      Math.floor(watermark / 1000) + 1,
+    );
+    await setSessionCookie(token, host);
+    return true;
+  } catch (error) {
+    console.error("[session] endOtherSessions failed (fail closed)", (error as Error)?.message ?? error);
+    return false;
+  }
+}
+
 async function isIdentityRevoked(identityId: string, issuedAtSeconds: number): Promise<boolean> {
   const db = getDb();
   // P1-4 (fail closed): see isAddressRevoked — an uncheckable
@@ -453,6 +507,10 @@ async function isIdentityRevoked(identityId: string, issuedAtSeconds: number): P
     console.error("[session] isIdentityRevoked check failed (fail closed)", (error as Error)?.message ?? error);
     return true;
   }
+}
+
+function issuedAtMs({ iat, claims }: ParsedSessionToken): number {
+  return typeof iat === "number" ? iat * 1000 : claims.createdAt;
 }
 
 export async function getSession(): Promise<SessionData | null> {
@@ -477,11 +535,13 @@ export async function getSession(): Promise<SessionData | null> {
   } catch {
     return null;
   }
+  const issuedAt = issuedAtMs(parsed);
   return {
     address: claims.address,
     createdAt: claims.createdAt,
+    issuedAt,
     jti,
-    needsRotation: sessionNeedsRotation(claims.createdAt),
+    needsRotation: sessionNeedsRotation(issuedAt),
     ...(claims.identityId ? { identityId: claims.identityId } : {}),
     methods: claims.methods,
   };
@@ -505,7 +565,7 @@ export async function rotateSessionIfDue(host?: string | null): Promise<"rotated
   const parsed = await parseSessionToken(token);
   if (!parsed) return "none";
   const { claims, jti, exp } = parsed;
-  if (claims.createdAt === 0 || !sessionNeedsRotation(claims.createdAt)) return "current";
+  if (claims.createdAt === 0 || !sessionNeedsRotation(issuedAtMs(parsed))) return "current";
   if (jti && typeof exp === "number") {
     // P1-4: never mint a fresh token while the old one cannot be
     // revoked — otherwise the old token stays valid alongside the
@@ -544,10 +604,9 @@ export async function rotateSessionIfDue(host?: string | null): Promise<"rotated
       // No database / link failure: re-issue the wallet-only claims.
     }
   }
-  // Re-issue with the SAME claims (address, identityId, methods)
-  // and a fresh createdAt — rotation must never silently drop an
-  // identity session back to wallet-only.
-  const fresh = await signSessionToken({ ...nextClaims, createdAt: Date.now() });
+  // Re-issue with the SAME claims — rotation must never silently drop
+  // an identity session back to wallet-only, nor count as a sign-in.
+  const fresh = await signSessionToken(nextClaims);
   await setSessionCookie(fresh, host);
   return "rotated";
 }

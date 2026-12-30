@@ -74,7 +74,10 @@ export async function judgeGrant(db: Pool, passId: string, nowMs: number): Promi
     const rows = await listVerifications(passId.slice("identity:".length));
     // No row at all is missing data, not an expiry.
     if (!rows.some((row) => row.method === "antibot")) return "unknown";
-    const state = verificationStateFromRows({ rows, walletAddress: null, user: null, communityVerified: false }, nowMs);
+    const state = await verificationStateFromRows(
+      { rows, walletAddress: null, user: null, communityVerified: false, identityId: passId.slice("identity:".length) },
+      nowMs,
+    );
     return state.basicVerified ? "valid" : "human-check";
   }
 
@@ -96,8 +99,14 @@ export async function judgeGrant(db: Pool, passId: string, nowMs: number): Promi
   if (!user) return "unknown";
   const identity = await findIdentityByLinkedAccount("wallet", hashSubject(user.address));
   const rows = identity ? await listVerifications(identity.id) : [];
-  const state = verificationStateFromRows(
-    { rows, walletAddress: identity ? user.address : null, user, communityVerified: false },
+  const state = await verificationStateFromRows(
+    {
+      rows,
+      walletAddress: identity ? user.address : null,
+      user,
+      communityVerified: false,
+      identityId: identity?.id ?? null,
+    },
     nowMs,
   );
   return verdictFor(state);

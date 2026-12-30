@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     maskedWallet: maskAddress(session.address),
     // A rotated session starts over: reporting the old token's date
     // told returning users their brand-new session was about to expire.
-    createdAt: rotation === "rotated" ? Date.now() : session.createdAt,
+    createdAt: rotation === "rotated" ? Date.now() : session.issuedAt,
     ...(session.identityId ? { identityId: session.identityId } : {}),
     methods: session.methods ?? [],
     ...(verification ? { verification: sessionVerificationFields(verification) } : {}),

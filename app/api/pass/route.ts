@@ -3,6 +3,7 @@ import { ensureSchema, getDb } from "@/lib/db";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_30_PER_MIN, readJson } from "@/lib/http";
 import { passPath } from "@/lib/pass";
 import { getSession } from "@/lib/session";
+import { isShortCodeOfAnotherPass } from "@/lib/short-code";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,12 @@ export async function POST(request: Request) {
     const db = getDb();
     if (!db) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     await ensureSchema(db);
+    // A name must not equal another pass's short code. An owner who
+    // already has such a name keeps it.
+    if (body.handle && (await isShortCodeOfAnotherPass(db, body.handle, session.address))) {
+      const { rows: current } = await db.query("SELECT 1 FROM v2_passes WHERE address = $1 AND handle = $2", [session.address, body.handle]);
+      if (!current.length) return fail("That handle is already taken", 409, "CONFLICT");
+    }
     const { rows } = await db.query<{ id: string; handle: string | null; short_code: string | null; is_public: boolean }>(
       `UPDATE v2_passes
        SET is_public = COALESCE($2, is_public),

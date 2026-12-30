@@ -1,5 +1,6 @@
 /** POSTs JSON. The thrown message is safe to show, or empty when the
- *  request never got an answer and the caller's own message fits better. */
+ *  request never got an answer and the caller's own message fits better.
+ *  `code` on it is the API's error code, when there was one. */
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
@@ -10,7 +11,9 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     throw new Error("");
   });
   const json = await response.json().catch(() => null);
-  if (!response.ok || !json?.success) throw new Error(json?.error?.message ?? "");
+  if (!response.ok || !json?.success) {
+    throw Object.assign(new Error(json?.error?.message ?? ""), { code: json?.error?.code });
+  }
   return json.data as T;
 }
 

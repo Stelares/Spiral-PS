@@ -25,6 +25,7 @@ import {
 import { hasAdminPermissions } from "../lib/discord";
 import { decryptField, discordDbHash } from "../lib/crypto";
 
+// Server IDs are encrypted at rest, so claiming an order needs a key.
 process.env.SESSION_SECRET = "test_guild_checkout_secret_only";
 
 let passed = 0;
