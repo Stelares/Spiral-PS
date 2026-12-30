@@ -119,7 +119,13 @@ export class FakePool {
   stripeObjectStates = new Map<string, { state: string; eventAt: Date }>();
   guildPlans = new Map<
     string,
-    { plan: string; endsAt: string | null; source?: string | null; updatedAt?: Date }
+    {
+      plan: string;
+      endsAt: string | null;
+      source?: string | null;
+      manual?: { plan: string; endsAt: string | null } | null;
+      updatedAt?: Date;
+    }
   >();
   rateLimits = new Map<string, { count: number; windowStart: number; expiresAt: number }>();
   discordGuilds = new Map<string, { roleId: string; minScore: number; allowSocial: boolean; basicRoleId: string | null }>();
@@ -149,7 +155,7 @@ export class FakePool {
   nullifiers = new Set<string>();
   /** Admin audit rows (v2_admin_audit), for the logAdminAction
    *  ipHash check (P2-3 test): only the ip hash is captured. */
-  adminAudit: { ipHash: string }[] = [];
+  adminAudit: { ipHash: string; action?: string; target?: string; plan?: string; createdAt?: Date }[] = [];
 
   /** Marks a nullifier hash as spent, so the lookup answers used: true. */
   seedNullifier(hash: string): void {
@@ -279,13 +285,17 @@ export class FakePool {
   private lockQueues = new Map<string, Promise<void>>();
 
   /** Same interpreter, for code that takes a client. Advisory locks
-   *  are real here: they queue by key and end with the transaction. */
+   *  are real here: they queue by key and end with the transaction.
+   *  A billing transaction that does not commit leaves no trace. */
   async connect(): Promise<{
     query<T>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
     release(): void;
   }> {
     const held: (() => void)[] = [];
+    let undo: (() => void) | null = null;
     const unlock = () => {
+      undo?.();
+      undo = null;
       for (const done of held.splice(0)) done();
     };
     return {
@@ -296,13 +306,44 @@ export class FakePool {
           const previous = this.lockQueues.get(key) ?? Promise.resolve();
           this.lockQueues.set(key, new Promise<void>((resolve) => held.push(resolve)));
           await previous;
+          if (params?.[0] === "stripe-billing") undo = this.billingSnapshot();
         }
         const result = await this.query<T>(sql, params);
+        if (s === "COMMIT") undo = null;
         if (s === "COMMIT" || s === "ROLLBACK") unlock();
         return result;
       },
       release: unlock,
     };
+  }
+
+  private billingSnapshot(): () => void {
+    const { stripeEvents, stripeOrders, stripeObjectStates, guildPlans } = this;
+    const before = structuredClone({ stripeEvents, stripeOrders, stripeObjectStates, guildPlans });
+    return () => Object.assign(this, before);
+  }
+
+  /** What the end of the DDL in lib/db.ts does: note the orders from
+   *  before object states existed that provably had not ended. */
+  private noteOldPaidOrders(): void {
+    const events = [...this.stripeEvents.values()];
+    const logStart = Math.min(...events.map((e) => e.receivedAt.getTime()));
+    for (const [sessionId, o] of this.stripeOrders) {
+      const plan = o.guildId ? this.guildPlans.get(o.guildId) : undefined;
+      const key = o.subscriptionId ?? sessionId;
+      if ((o.paymentStatus ?? null) !== null || !o.claimedAt || !plan || this.stripeObjectStates.has(key)) continue;
+      const source = plan.source ?? null;
+      const wrotePlan =
+        plan.plan === o.plan &&
+        (source === null || source === sessionId) &&
+        Math.abs((plan.updatedAt ?? new Date()).getTime() - o.claimedAt.getTime()) <= 60_000;
+      const created = o.createdAt.getTime();
+      const neverEnded =
+        !(plan.plan === "free" && (source === null || source === "manual" || source === sessionId)) &&
+        created >= logStart &&
+        !events.some((e) => e.eventType === "customer.subscription.deleted" && e.receivedAt.getTime() >= created);
+      if (wrotePlan || neverEnded) this.stripeObjectStates.set(key, { state: "active", eventAt: o.claimedAt });
+    }
   }
 
   on(): this {
@@ -311,6 +352,7 @@ export class FakePool {
 
   private run<T>(s: string, p: unknown[]): QueryResult<T> {
     const empty = { rows: [] as T[], rowCount: 0 };
+    if (s.includes("'paid-before-tracking'")) this.noteOldPaidOrders();
     // --- DDL / schema setup: no-op -------------------------------------
     if (
       s.startsWith("CREATE TABLE") ||
@@ -322,7 +364,7 @@ export class FakePool {
     }
     if (s === "SELECT 1") return { rows: [{ "?column?": 1 } as T], rowCount: 1 };
     if (s.startsWith("SELECT id FROM v2_passes WHERE short_code IS NULL")) return empty;
-    if (s === "BEGIN" || s === "COMMIT" || s === "ROLLBACK") return empty;
+    if (s.startsWith("BEGIN") || s === "COMMIT" || s === "ROLLBACK") return empty;
     if (s.startsWith("SELECT pg_advisory_xact_lock")) return empty;
     if (s.startsWith("DELETE FROM v2_rate_limits")) return empty;
 
@@ -341,10 +383,6 @@ export class FakePool {
       if (this.stripeEvents.has(id)) return empty;
       this.stripeEvents.set(id, { eventType: type, receivedAt: new Date() });
       return { rows: [{ "?column?": 1 } as T], rowCount: 1 };
-    }
-    if (s.startsWith("DELETE FROM v2_stripe_events WHERE event_id")) {
-      const deleted = this.stripeEvents.delete(String(p[0]));
-      return { rows: [], rowCount: deleted ? 1 : 0 };
     }
     if (s.startsWith("DELETE FROM v2_stripe_events WHERE received_at")) {
       const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
@@ -421,7 +459,7 @@ export class FakePool {
         if (s.includes("OR subscription_id = $1 OR payment_intent_id = $1")) {
           return sessionId === key || o.subscriptionId === key || o.paymentIntentId === key;
         }
-        return o.guildId !== null && discordDbHash("guild", o.guildId) === key && (o.paymentStatus ?? null) !== null;
+        return o.guildId !== null && discordDbHash("guild", o.guildId) === key;
       };
       const rows = [...this.stripeOrders.entries()].filter(matches).map(([sessionId, o]) => ({
         session_id: sessionId,
@@ -443,28 +481,35 @@ export class FakePool {
       this.stripeObjectStates.set(id, { state, eventAt });
       return { rows: [], rowCount: 1 };
     }
-    if (s.startsWith("SELECT state FROM v2_stripe_object_states")) {
+    if (s.startsWith("SELECT object_id, state FROM v2_stripe_object_states")) {
       const rows = (p[0] as string[]).flatMap((id) => {
         const row = this.stripeObjectStates.get(id);
-        return row ? [{ state: row.state }] : [];
+        return row ? [{ object_id: id, state: row.state }] : [];
       });
       return { rows: rows as T[], rowCount: rows.length };
     }
 
     // --- Guild plans (lib/plans.ts) --------------------------------------
     // Adopt-then-insert: the adopt UPDATE (legacy plaintext row) comes
-    // first; params are [guildCipher, guildHash, plan, endsAt, plainGuildId, source].
+    // first; params are [guildCipher, guildHash, plan, endsAt, plainGuildId, source,
+    // manualPlan, manualEndsAt].
     if (s.startsWith("UPDATE v2_guild_plans SET guild_id")) {
-      const [, , plan, endsAt, plainGuildId, source] = p as [string, string, string, string | null, string, string];
+      const [, , plan, endsAt, plainGuildId, source, manualPlan, manualEndsAt] = p as (string | null)[] as [
+        string, string, string, string | null, string, string, string | null, string | null,
+      ];
+      const manual = manualPlan ? { plan: manualPlan, endsAt: manualEndsAt } : null;
       const row = this.guildPlans.get(plainGuildId);
       if (!row) return { rows: [], rowCount: 0 };
-      this.guildPlans.set(plainGuildId, { plan, endsAt, source, updatedAt: new Date() });
+      this.guildPlans.set(plainGuildId, { plan, endsAt, source, manual, updatedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("INSERT INTO v2_guild_plans")) {
-      const [guildCipher, , plan, endsAt, source] = p as [string, string, string, string | null, string];
+      const [guildCipher, , plan, endsAt, source, manualPlan, manualEndsAt] = p as (string | null)[] as [
+        string, string, string, string | null, string, string | null, string | null,
+      ];
+      const manual = manualPlan ? { plan: manualPlan, endsAt: manualEndsAt } : null;
       const guildId = decryptField(guildCipher);
-      this.guildPlans.set(guildId, { plan, endsAt, source, updatedAt: new Date() });
+      this.guildPlans.set(guildId, { plan, endsAt, source, manual, updatedAt: new Date() });
       return { rows: [], rowCount: 1 };
     }
     if (s.startsWith("SELECT guild_id, plan, ends_at, updated_at FROM v2_guild_plans")) {
@@ -476,17 +521,28 @@ export class FakePool {
       }));
       return { rows: rows as T[], rowCount: rows.length };
     }
-    if (s.startsWith("SELECT plan, ends_at, order_session_id, updated_at FROM v2_guild_plans")) {
+    if (s.startsWith("SELECT p.plan, p.ends_at, p.order_session_id")) {
       const key = keyByHash(this.guildPlans.keys(), "guild", String(p[0]), String(p[1]));
       const row = key ? this.guildPlans.get(key) : undefined;
       if (!row) return empty;
+      const updatedAt = row.updatedAt ?? new Date();
+      const source = row.source ?? null;
+      const inAdminLog = this.adminAudit.some(
+        (a) => a.action === "guild_plan.set" && a.target === key && a.plan === row.plan && a.createdAt! >= updatedAt,
+      );
+      const hadOrder = [...this.stripeOrders.values()].some(
+        (o) => o.guildId === key && o.plan === row.plan && o.createdAt <= updatedAt,
+      );
       return {
         rows: [
           {
             plan: row.plan,
             ends_at: row.endsAt ? new Date(row.endsAt) : null,
-            order_session_id: row.source ?? null,
-            updated_at: row.updatedAt ?? new Date(),
+            order_session_id: source,
+            manual_plan: row.manual?.plan ?? null,
+            manual_ends_at: row.manual?.endsAt ? new Date(row.manual.endsAt) : null,
+            set_by_hand: source === "manual" || (source === null && (inAdminLog || !hadOrder)),
+            updated_at: updatedAt,
           } as T,
         ],
         rowCount: 1,
@@ -1232,7 +1288,14 @@ export class FakePool {
 
     // --- Admin audit log (lib/admin.ts logAdminAction) ---------------
     if (s.startsWith("INSERT INTO v2_admin_audit")) {
-      this.adminAudit.push({ ipHash: String(p[5]) });
+      const after = p[4] ? (JSON.parse(String(p[4])) as { plan?: string }) : {};
+      this.adminAudit.push({
+        ipHash: String(p[5]),
+        action: String(p[1]),
+        target: String(p[2]),
+        plan: after.plan,
+        createdAt: new Date(),
+      });
       return { rows: [] as T[], rowCount: 1 };
     }
 
