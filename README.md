@@ -56,6 +56,7 @@ embeddable SVG badge for the Spiral Pass.
   Verified), pass a human check, get your humanity score
 - `/sign-in` — sign in / create an account (wallet, Google, passkey;
   recovery codes); `/auth/sign-in` is the real route
+- `/auth/recover` — sign in with a recovery code
 - `/dashboard` — panels app: Overview (seal requirements, what needs
   attention, inline human check), Spiral Pass, Score (per-network
   breakdown + recheck), Developers (API keys, credentials), Security

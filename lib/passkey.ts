@@ -8,8 +8,11 @@ import {
 import { ensureSchema, getDb } from "./db";
 import type { Pool } from "pg";
 import { sha256Hex } from "./crypto";
-import { hashesEqual, listLinkedAccounts } from "./auth-identity";
+import { ensureIdentitySchema, hashSubject, hashesEqual, listLinkedAccounts } from "./auth-identity";
 import { maskMiddle } from "./pass";
+import { ensurePasskeySchema } from "./passkey-schema";
+
+export { ensurePasskeySchema };
 
 /**
  * Passkeys / WebAuthn (slice B).
@@ -44,41 +47,6 @@ export const PASSKEY_TIMEOUT_MS = 60_000;
  *  idempotent, so this never changes behaviour. */
 export function normalizeIdentityId(identityId: string): string {
   return identityId.toLowerCase();
-}
-
-const PASSKEY_DDL = `
-CREATE TABLE IF NOT EXISTS v2_passkeys (
-  credential_id TEXT PRIMARY KEY,
-  identity_id TEXT NOT NULL,
-  public_key_jwk JSONB NOT NULL,
-  sign_count BIGINT NOT NULL DEFAULT 0,
-  transports TEXT,
-  aaguid TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  last_used_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS v2_passkeys_identity_idx ON v2_passkeys (identity_id);
-CREATE TABLE IF NOT EXISTS v2_webauthn_challenges (
-  challenge_hash TEXT PRIMARY KEY,
-  identity_id TEXT,
-  purpose TEXT NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  used_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS v2_webauthn_challenges_expires_idx ON v2_webauthn_challenges (expires_at);
-`;
-
-const globalForPasskey = globalThis as unknown as { spiralPasskeySchemaReady?: Promise<void> };
-
-export async function ensurePasskeySchema(pool: Pool): Promise<void> {
-  globalForPasskey.spiralPasskeySchemaReady ??= pool.query(PASSKEY_DDL).then(() => undefined);
-  try {
-    await globalForPasskey.spiralPasskeySchemaReady;
-  } catch (error) {
-    globalForPasskey.spiralPasskeySchemaReady = undefined;
-    throw error;
-  }
 }
 
 export class PasskeyError extends Error {
@@ -367,23 +335,47 @@ export interface StoredPasskey {
   lastUsedAt: string | null;
 }
 
+/**
+ * Is this key an identity id? Passkeys registered from a wallet-only
+ * session are stored under the wallet address instead; they never had
+ * a v2_linked_accounts row, so the link rule does not apply to them.
+ */
+function isIdentityKey(identityId: string): boolean {
+  return identityId.startsWith("identity_");
+}
+
 export interface PasskeyStore {
+  /** The stored row, linked or not. Check isLinked before trusting it. */
   get(credentialId: string): Promise<StoredPasskey | null>;
+  /**
+   * Is the credential still a login method of its identity? Rows can
+   * outlive their link (unlinking used to remove only the link), and
+   * such a row must never sign anyone in.
+   */
+  isLinked(passkey: Pick<StoredPasskey, "credentialId" | "identityId">): Promise<boolean>;
+  /** Linked passkeys only. */
   list(identityId: string): Promise<StoredPasskey[]>;
   save(passkey: Omit<StoredPasskey, "createdAt" | "lastUsedAt">): Promise<void>;
   updateCounter(credentialId: string, signCount: number): Promise<void>;
+  /** Removes the credential and its link together. */
   delete(credentialId: string): Promise<boolean>;
   count(identityId: string): Promise<number>;
 }
 
 class MemoryPasskeyStore implements PasskeyStore {
   private readonly rows = new Map<string, StoredPasskey>();
+  constructor(private readonly unlinked: ReadonlySet<string>) {}
 
   async get(credentialId: string) {
     return this.rows.get(credentialId) ?? null;
   }
+  async isLinked(passkey: Pick<StoredPasskey, "credentialId" | "identityId">) {
+    return !isIdentityKey(passkey.identityId) || !this.unlinked.has(passkey.credentialId);
+  }
   async list(identityId: string) {
-    return [...this.rows.values()].filter((row) => row.identityId === identityId);
+    return [...this.rows.values()].filter(
+      (row) => row.identityId === identityId && (!isIdentityKey(identityId) || !this.unlinked.has(row.credentialId)),
+    );
   }
   async save(passkey: Omit<StoredPasskey, "createdAt" | "lastUsedAt">) {
     const now = new Date().toISOString();
@@ -434,13 +426,28 @@ class DbPasskeyStore implements PasskeyStore {
     const { rows } = await this.pool.query("SELECT * FROM v2_passkeys WHERE credential_id = $1", [credentialId]);
     return rows[0] ? this.rowToStored(rows[0]) : null;
   }
+  private async linkedHashes(identityId: string): Promise<Set<string>> {
+    await ensureIdentitySchema();
+    const { rows } = await this.pool.query<{ provider_subject_hash: string }>(
+      "SELECT provider_subject_hash FROM v2_linked_accounts WHERE identity_id = $1 AND provider = 'passkey'",
+      [identityId],
+    );
+    return new Set(rows.map((row) => row.provider_subject_hash));
+  }
+  async isLinked(passkey: Pick<StoredPasskey, "credentialId" | "identityId">) {
+    if (!isIdentityKey(passkey.identityId)) return true;
+    return (await this.linkedHashes(passkey.identityId)).has(hashSubject(passkey.credentialId));
+  }
   async list(identityId: string) {
     await ensurePasskeySchema(this.pool);
     const { rows } = await this.pool.query(
       "SELECT * FROM v2_passkeys WHERE identity_id = $1 ORDER BY created_at ASC",
       [identityId],
     );
-    return rows.map((row) => this.rowToStored(row));
+    const stored = rows.map((row) => this.rowToStored(row));
+    if (stored.length === 0 || !isIdentityKey(identityId)) return stored;
+    const linked = await this.linkedHashes(identityId);
+    return stored.filter((row) => linked.has(hashSubject(row.credentialId)));
   }
   async save(passkey: Omit<StoredPasskey, "createdAt" | "lastUsedAt">) {
     await ensurePasskeySchema(this.pool);
@@ -466,16 +473,22 @@ class DbPasskeyStore implements PasskeyStore {
   }
   async delete(credentialId: string) {
     await ensurePasskeySchema(this.pool);
-    const { rowCount } = await this.pool.query("DELETE FROM v2_passkeys WHERE credential_id = $1", [credentialId]);
-    return (rowCount ?? 0) > 0;
+    await ensureIdentitySchema();
+    // One statement, so the credential and its link go together.
+    const { rows } = await this.pool.query<{ credential_id: string }>(
+      `WITH gone AS (
+         DELETE FROM v2_passkeys WHERE credential_id = $1 RETURNING credential_id, identity_id
+       ), link AS (
+         DELETE FROM v2_linked_accounts l USING gone
+         WHERE l.identity_id = gone.identity_id AND l.provider = 'passkey' AND l.provider_subject_hash = $2
+       )
+       SELECT credential_id FROM gone`,
+      [credentialId, hashSubject(credentialId)],
+    );
+    return rows.length > 0;
   }
   async count(identityId: string) {
-    await ensurePasskeySchema(this.pool);
-    const { rows } = await this.pool.query<{ n: string }>(
-      "SELECT COUNT(*)::text AS n FROM v2_passkeys WHERE identity_id = $1",
-      [identityId],
-    );
-    return Number(rows[0]?.n ?? 0);
+    return (await this.list(identityId)).length;
   }
 }
 
@@ -485,9 +498,10 @@ export interface PasskeyStores {
 }
 
 /** Memory stores for tests / no-DB dev; shared so a test can register
- *  then authenticate against the same store. */
-export function createMemoryStores(): PasskeyStores {
-  return { challenges: new MemoryChallengeStore(), passkeys: new MemoryPasskeyStore() };
+ *  then authenticate against the same store. `unlinked` holds the
+ *  credential ids to treat as no longer linked to their identity. */
+export function createMemoryStores(unlinked: ReadonlySet<string> = new Set()): PasskeyStores {
+  return { challenges: new MemoryChallengeStore(), passkeys: new MemoryPasskeyStore(unlinked) };
 }
 
 const memoryStores = createMemoryStores();
@@ -636,12 +650,9 @@ function jwkToKeyObject(jwk: Record<string, unknown>): KeyObject {
 function verifySignature(jwk: Record<string, unknown>, data: Buffer, signature: Buffer): boolean {
   const key = jwkToKeyObject(jwk);
   try {
-    if (jwk.kty === "EC") {
-      // WebAuthn ES256 signatures are raw R||S (64 bytes); node wants
-      // ieee-p1363 encoding for that form.
-      return createVerify("SHA256").update(data).verify({ key, dsaEncoding: "ieee-p1363" }, signature);
-    }
-    if (jwk.kty === "RSA") {
+    // WebAuthn §6.5.5: ES256 signatures are ASN.1 DER (not the raw
+    // R||S form JOSE uses), which is node's default for EC keys.
+    if (jwk.kty === "EC" || jwk.kty === "RSA") {
       return createVerify("SHA256").update(data).verify(key, signature);
     }
   } catch {
@@ -795,9 +806,15 @@ export async function verifyRegistration(
     throw new PasskeyError("BAD_ATTESTATION", 'Attestation format "none" must carry an empty attStmt');
   }
 
-  const existing = await stores.passkeys.get(credentialId);
+  let existing = await stores.passkeys.get(credentialId);
   if (existing && existing.identityId !== identity) {
     throw new PasskeyError("CREDENTIAL_TAKEN", "This passkey is already registered to another identity");
+  }
+  if (existing && !(await stores.passkeys.isLinked(existing))) {
+    // A leftover of an earlier unlink: start over with the key that
+    // was just presented instead of reviving the old one.
+    await stores.passkeys.delete(credentialId);
+    existing = null;
   }
   if (!existing) {
     const transports = Array.isArray(response.response.transports)
@@ -877,7 +894,9 @@ export async function verifyAuthentication(
     throw new PasskeyError("CREDENTIAL_ID_MISMATCH", "Credential ID does not match the response");
   }
   const stored = await stores.passkeys.get(credentialId);
-  if (!stored) throw new PasskeyError("UNKNOWN_CREDENTIAL", "This passkey is not registered");
+  if (!stored || !(await stores.passkeys.isLinked(stored))) {
+    throw new PasskeyError("UNKNOWN_CREDENTIAL", "This passkey is not registered");
+  }
   if (expectedIdentity && stored.identityId !== expectedIdentity) {
     throw new PasskeyError("WRONG_IDENTITY", "This passkey belongs to a different identity");
   }

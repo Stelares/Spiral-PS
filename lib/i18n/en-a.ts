@@ -323,6 +323,8 @@ export const enA = {
     create: "Create a passkey",
     register: "Register a passkey",
     registered: "Passkey registered. Next time, sign in with your device instead of your wallet.",
+    signupSaveCodes:
+      "Your account is created. Save these recovery codes somewhere safe: each one signs you in once if you lose this device.",
     continueToVerify: "Continue to Verify",
     continueToDashboard: "Continue to Dashboard",
     unavailableCreate:
@@ -377,6 +379,33 @@ export const enA = {
     altSignInMid: " with a passkey — no wallet needed. Or ",
     altSignInVerify: "get verified",
     altSignInSuffix: " — one signature, no documents, no biometrics.",
+    recover: {
+      link: "Lost your device or wallet? Use a recovery code",
+      metaTitle: "Recover your account",
+      metaDescription: "Sign in to Spiral ID with one of your single-use recovery codes.",
+      eyebrow: "Account recovery",
+      titleA: "Get back ",
+      titleB: "in.",
+      lead:
+        "Lost your device, or cannot use your other sign-in methods? Enter one of the recovery codes you saved.",
+      label: "Recovery code",
+      help: "Each code works once, for up to a year. Capital letters, spaces and dashes do not matter.",
+      submit: "Sign in with this code",
+      submitting: "Checking your code…",
+      back: "Back to sign in",
+      doneTitle: "You are signed in.",
+      doneText:
+        "That code is now used up. Add a new passkey before you leave, so you do not need another code next time.",
+      account: "Go to your account",
+      errors: {
+        required: "Enter a recovery code.",
+        format:
+          "That does not look like a recovery code. Codes are groups of four characters separated by dashes.",
+        invalid: "This code is wrong, already used or expired. Try another code from your list.",
+        rateLimited: "Too many attempts. Wait a minute and try again.",
+        default: "We could not check the code right now. Please try again.",
+      },
+    },
     errors: {
       state_mismatch: "That sign-in attempt expired or did not start here. Please try again.",
       provider_error: "The provider did not complete the sign-in. Please try again.",

@@ -1,0 +1,34 @@
+{
+  "about": "Requests sent by Google Chrome 157 with a software (virtual) authenticator on http://localhost:3100. Not a real account.",
+  "origin": "http://localhost:3100",
+  "registration": {
+    "identityId": "identity_7b1fcda0457bc9247d446a57b620ff48",
+    "challenge": "ajtYR0uD-SJBZv2U1urnq9gtOkVvh1Zewn9FD7NTeis",
+    "response": {
+      "id": "Ru4QvvKwsxVy2-otrjRcqwaR0MYRzrcGl6qq5jWFiEo",
+      "rawId": "Ru4QvvKwsxVy2-otrjRcqwaR0MYRzrcGl6qq5jWFiEo",
+      "type": "public-key",
+      "response": {
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiYWp0WVIwdUQtU0pCWnYyVTF1cm5xOWd0T2tWdmgxWmV3bjlGRDdOVGVpcyIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6MzEwMCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+        "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVikSZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAIEbuEL7ysLMVctvqLa40XKsGkdDGEc63BpeqquY1hYhKpQECAyYgASFYIIp1ahYOoCGg5_s8uNNRaGwhBZmdSYfv0x0uRUT8mMSLIlggddIiilJP2Ygh6kOtnOO-c9Vfz4nYaJ0rJp2YQ6gtvSg",
+        "transports": [
+          "internal"
+        ]
+      }
+    }
+  },
+  "authentication": {
+    "challenge": "62L91VjOQL7k0rwX6Xy9XDBFohDeMDMjXM3cCloYxT4",
+    "response": {
+      "id": "Ru4QvvKwsxVy2-otrjRcqwaR0MYRzrcGl6qq5jWFiEo",
+      "rawId": "Ru4QvvKwsxVy2-otrjRcqwaR0MYRzrcGl6qq5jWFiEo",
+      "type": "public-key",
+      "response": {
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiNjJMOTFWak9RTDdrMHJ3WDZYeTlYREJGb2hEZU1ETWpYTTNjQ2xvWXhUNCIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6MzEwMCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+        "authenticatorData": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAg",
+        "signature": "MEYCIQCRoz8wsHGoPuHcAOF-Zye8oKLV7HCbLMKUQDwZxMhlBwIhAPdOXNbPIAHlOijF__4NCpslGyAlICyJM-EJbTdudvug",
+        "userHandle": "aWRlbnRpdHlfN2IxZmNkYTA0NTdiYzkyNDdkNDQ2YTU3YjYyMGZmNDg"
+      }
+    }
+  }
+}

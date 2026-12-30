@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 import {
+  consumeRecoveryCode,
   createIdentity,
   consumeIdentityNonce,
   findIdentityByLinkedAccount,
@@ -28,9 +29,11 @@ import {
   normalizeRecoveryCode,
   RECOVERY_CODE_TTL_MS,
   unlinkAccount,
+  unlinkProvider,
   verifyRecoveryCode,
 } from "../lib/auth-identity";
 import { getDb } from "../lib/db";
+import { deletePasskey, ensurePasskeySchema, maskCredentialId } from "../lib/passkey";
 import {
   identityRevocationKey,
   parseSessionToken,
@@ -294,11 +297,23 @@ if (!db) {
     for (const id of createdIdentityIds) {
       await db.query("DELETE FROM v2_identity_nonces WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_recovery_codes WHERE identity_id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_passkeys WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_linked_accounts WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_identities WHERE id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_session_revocations WHERE address = $1", [identityRevocationKey(id)]).catch(() => null);
     }
   };
+
+  const addPasskey = async (identityId: string, credentialId: string) => {
+    await ensurePasskeySchema(db);
+    await db.query(
+      "INSERT INTO v2_passkeys (credential_id, identity_id, public_key_jwk) VALUES ($1, $2, '{}')",
+      [credentialId, identityId],
+    );
+    await linkAccount(identityId, "passkey", hashSubject(credentialId), "Passkey");
+  };
+  const credentials = async (owner: string) =>
+    (await db.query("SELECT 1 FROM v2_passkeys WHERE identity_id = $1", [owner])).rows.length;
 
   await check("DB: create + get identity round-trip", async () => {
     const identity = await createIdentity();
@@ -345,10 +360,70 @@ if (!db) {
       "LAST_LOGIN_METHOD",
     );
     assert((await listLinkedAccounts(identity.id)).length === 1, "last method still linked");
-    await linkAccount(identity.id, "passkey", hashSubject("passkey-sub"), "passkey");
+    await addPasskey(identity.id, "passkey-sub");
     assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === true, "unlink one of two succeeds");
     assert((await listLinkedAccounts(identity.id)).length === 1, "one method remains");
     assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === false, "unlinking a missing link returns false");
+  });
+
+  await check("DB: unlinking passkeys removes every credential with its link", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const address = `0x${randomUUID().replaceAll("-", "").padEnd(40, "0")}`;
+    await linkAccount(identity.id, "wallet", hashSubject(address), "0x…", { secret: address });
+    await addPasskey(identity.id, `one-${identity.id}`);
+    await addPasskey(identity.id, `two-${identity.id}`);
+    // Left by an earlier unlink, and one from before the identity existed.
+    await db.query("INSERT INTO v2_passkeys (credential_id, identity_id, public_key_jwk) VALUES ($1, $2, '{}'), ($3, $4, '{}')", [
+      `orphan-${identity.id}`, identity.id, `wallet-${identity.id}`, address,
+    ]);
+    assert((await unlinkProvider(identity.id, "passkey")) === true, "unlinked");
+    assert((await credentials(identity.id)) === 0, "no credential left under the identity");
+    assert((await credentials(address)) === 0, "no credential left under its wallet");
+    assert((await listLinkedAccounts(identity.id)).map((a) => a.provider).join() === "wallet", "only the wallet remains");
+  });
+
+  await check("DB: deleting one passkey removes its link and keeps the others", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const [first, second] = [`first-credential-${identity.id}`, `second-credential-${identity.id}`];
+    await addPasskey(identity.id, first);
+    await addPasskey(identity.id, second);
+    assert((await deletePasskey(identity.id, maskCredentialId(first))).deleted, "deleted");
+    assert((await credentials(identity.id)) === 1, "one credential left");
+    assert((await listLinkedAccounts(identity.id)).length === 1, "one link left");
+  });
+
+  await check("DB: several passkeys and nothing else cannot all be unlinked", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    await addPasskey(identity.id, `a-${identity.id}`);
+    await addPasskey(identity.id, `b-${identity.id}`);
+    await assertThrowsCode(() => unlinkProvider(identity.id, "passkey"), "LAST_LOGIN_METHOD");
+    assert((await credentials(identity.id)) === 2, "nothing was removed");
+  });
+
+  await check("DB: two unlinks at the same time leave one method", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    await linkAccount(identity.id, "google", hashSubject(`g-${identity.id}`), "g•••");
+    await addPasskey(identity.id, `p-${identity.id}`);
+    const results = await Promise.allSettled([
+      unlinkProvider(identity.id, "google"),
+      unlinkProvider(identity.id, "passkey"),
+    ]);
+    assert(results.filter((r) => r.status === "fulfilled").length === 1, "exactly one succeeds");
+    assert((await listLinkedAccounts(identity.id)).length === 1, "one method remains");
+  });
+
+  await check("DB: a recovery code finds its identity once, even when used twice at once", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const [code, other] = await generateRecoveryCodes(identity.id);
+    const both = await Promise.all([consumeRecoveryCode(code), consumeRecoveryCode(code)]);
+    assert(both.filter((id) => id === identity.id).length === 1, "one of two wins");
+    assert(both.filter((id) => id === null).length === 1, "the other gets nothing");
+    assert((await consumeRecoveryCode(other.toUpperCase().replaceAll("-", " "))) === identity.id, "formatting is ignored");
   });
 
   await check("DB: recovery codes single-use, wrong code rejected, regenerate invalidates old", async () => {
