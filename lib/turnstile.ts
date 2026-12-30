@@ -18,9 +18,11 @@
 export const TURNSTILE_SITEVERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-/** Hostnames a Turnstile token may come from. Localhost is allowed
- *  only outside production (dev/preview), never in production. */
-export const HUMAN_CHECK_HOSTS = ["spiralid.com", "app.spiralid.com"] as const;
+/** Hostnames a Turnstile token may come from: every host that serves
+ *  the widget, listed one by one. The Turnstile widget settings must
+ *  allow the same hosts. Localhost is allowed only outside production
+ *  (dev/preview), never in production. */
+export const HUMAN_CHECK_HOSTS = ["spiralid.com", "www.spiralid.com", "app.spiralid.com"] as const;
 
 /** The action the widget is rendered with; siteverify echoes it back. */
 export const HUMAN_CHECK_ACTION = "human-check";

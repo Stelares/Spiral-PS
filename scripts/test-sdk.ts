@@ -43,7 +43,15 @@ const client = new SpiralClient({ fetch: okFetch });
 const pass = await client.verifyPass("demo");
 check("verifyPass returns the pass", pass.verifiedHuman === true && pass.score === 92);
 const handlePass = await client.verifyPass("@demo");
-check("verifyPass strips a leading @", handlePass.handle === "demo");
+check("verifyPass accepts @handle", handlePass.handle === "demo");
+let handleUrl = "";
+await new SpiralClient({
+  fetch: (async (url: string | URL | Request) => {
+    handleUrl = String(url);
+    return jsonResponse({ success: true, data: demoPass });
+  }) as typeof fetch,
+}).verifyPass("@demo");
+check("verifyPass keeps the @ of a name", handleUrl.endsWith("/api/verify/%40demo"));
 
 // 2. 404 => NOT_FOUND.
 const notFoundFetch = (async () => jsonResponse({ success: false, error: { message: "Spiral Pass not found", code: "NOT_FOUND" } }, 404)) as typeof fetch;
@@ -144,7 +152,8 @@ try {
 }
 
 // Tampered payload => rejected.
-const tampered = `${token.split(".")[0]}.${token.split(".")[1].slice(0, -2)}AA.${token.split(".")[2]}`;
+const payload = token.split(".")[1] ?? "";
+const tampered = `${token.split(".")[0]}.${payload[0] === "A" ? "B" : "A"}${payload.slice(1)}.${token.split(".")[2]}`;
 try {
   await verifyCredentialOffline(tampered, "my-community", { fetch: jwksFetch });
   check("tampered credential is rejected", false);

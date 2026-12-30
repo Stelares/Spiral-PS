@@ -1144,8 +1144,8 @@ export function applyRevocation(
  * decision — P1's `computeVerificationState` already owns bar A in
  * production), so a flag flip can never issue or upgrade a badge
  * and can never auto-elevate confidence above "medium". The pure
- * `evaluateVerificationV2` stays directly callable for tests,
- * shadow, and the opt-in experimental field.
+ * `evaluateVerificationV2` stays directly callable for tests
+ * and the shadow.
  */
 export function trustV2DecisionsEnabled(): boolean {
   return process.env.SPIRALID_TRUST_V2_DECISIONS === "1";
@@ -1266,7 +1266,7 @@ export function decideVerificationV2Validated(
  * flag is off (caller keeps the V1 state) AND when the decision
  * would grant Verified Human (the grant stays a V1/P1 decision).
  * The pure `evaluateVerificationV2` stays directly callable for
- * tests, shadow, and the opt-in experimental field.
+ * tests and the shadow.
  */
 export function decideVerificationV2(evidence: VerificationEvidenceV2): VerificationDecisionV2 | null {
   return decideVerificationV2Validated(evidence).decision;

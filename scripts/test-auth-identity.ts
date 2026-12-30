@@ -6,8 +6,10 @@
  * configured (DATABASE_URL / POSTGRES_URL) and clean up after
  * themselves; without a DB they are reported as skipped, not failed.
  */
+import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 import {
+  consumeRecoveryCode,
   createIdentity,
   consumeIdentityNonce,
   findIdentityByLinkedAccount,
@@ -15,6 +17,7 @@ import {
   generateRecoveryCodes,
   getIdentityById,
   hashRecoveryCode,
+  hashRecoveryCodeLegacy,
   hashSubject,
   hasRecoveryCodes,
   IdentityError,
@@ -24,10 +27,13 @@ import {
   listLinkedAccounts,
   newRecoveryCode,
   normalizeRecoveryCode,
+  RECOVERY_CODE_TTL_MS,
   unlinkAccount,
+  unlinkProvider,
   verifyRecoveryCode,
 } from "../lib/auth-identity";
 import { getDb } from "../lib/db";
+import { deletePasskey, ensurePasskeySchema, maskCredentialId } from "../lib/passkey";
 import {
   identityRevocationKey,
   parseSessionToken,
@@ -93,6 +99,11 @@ await check("recovery code normalization + hashing", () => {
     "same code, different formatting must hash equal",
   );
   assert(hashRecoveryCode("aaaa-0000-0000-0000") !== hashRecoveryCode("bbbb-0000-0000-0000"), "different codes differ");
+  // P2-5: the stored hash is a peppered HMAC, not the plain SHA-256
+  // of the code — a DB leak alone must not enable offline brute-force.
+  assert(hashRecoveryCode("a3f9-41bc-88d2-0e71") !== hashRecoveryCodeLegacy("a3f9-41bc-88d2-0e71"), "HMAC hash differs from legacy plain hash");
+  assert(hashRecoveryCodeLegacy("a3f9-41bc-88d2-0e71") === hashRecoveryCodeLegacy("A3F941BC88D20E71"), "legacy hash is still deterministic + case-insensitive");
+  assert(RECOVERY_CODE_TTL_MS === 365 * 24 * 60 * 60_000, "recovery codes expire after 1 year");
 });
 
 await check("generateRecoveryCodePlaintexts returns 10 unique formatted codes", () => {
@@ -100,7 +111,9 @@ await check("generateRecoveryCodePlaintexts returns 10 unique formatted codes", 
   assert(codes.length === 10, `expected 10, got ${codes.length}`);
   assert(new Set(codes).size === 10, "codes must be unique");
   for (const code of codes) {
-    assert(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/.test(code), `bad format: ${code}`);
+    // P2-5: 8 groups of 4 hex chars = 16 random bytes = 128-bit entropy (was 4 groups / 64-bit).
+    assert(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/.test(code), `bad format: ${code}`);
+    assert(normalizeRecoveryCode(code).length === 32, "code is 32 hex chars (128-bit entropy)");
   }
   assert(newRecoveryCode() !== newRecoveryCode(), "fresh codes differ");
 });
@@ -221,7 +234,14 @@ await check("tampered token and wrong-secret token are rejected", async () => {
   );
   const wrongSecret = new TextEncoder().encode("a-different-secret");
   assert((await parseSessionToken(token, wrongSecret)) === null, "wrong secret must fail");
-  const tampered = `${token.slice(0, -2)}aa`;
+  // Flip the first character of the JWE tag. The last base64url
+  // character of a 16-byte GCM tag carries only 2 data bits, so
+  // rewriting the suffix to "aa" can decode to the original tag.
+  const parts = token.split(".");
+  const tag = parts[parts.length - 1] ?? "";
+  parts[parts.length - 1] = `${tag[0] === "A" ? "B" : "A"}${tag.slice(1)}`;
+  const tampered = parts.join(".");
+  assert(tampered !== token, "tamper must change the token");
   assert((await parseSessionToken(tampered, TEST_SECRET)) === null, "tampered token must fail");
   assert((await parseSessionToken("not-a-token", TEST_SECRET)) === null, "garbage must fail");
 });
@@ -284,11 +304,23 @@ if (!db) {
     for (const id of createdIdentityIds) {
       await db.query("DELETE FROM v2_identity_nonces WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_recovery_codes WHERE identity_id = $1", [id]).catch(() => null);
+      await db.query("DELETE FROM v2_passkeys WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_linked_accounts WHERE identity_id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_identities WHERE id = $1", [id]).catch(() => null);
       await db.query("DELETE FROM v2_session_revocations WHERE address = $1", [identityRevocationKey(id)]).catch(() => null);
     }
   };
+
+  const addPasskey = async (identityId: string, credentialId: string) => {
+    await ensurePasskeySchema(db);
+    await db.query(
+      "INSERT INTO v2_passkeys (credential_id, identity_id, public_key_jwk) VALUES ($1, $2, '{}')",
+      [credentialId, identityId],
+    );
+    await linkAccount(identityId, "passkey", hashSubject(credentialId), "Passkey");
+  };
+  const credentials = async (owner: string) =>
+    (await db.query("SELECT 1 FROM v2_passkeys WHERE identity_id = $1", [owner])).rows.length;
 
   await check("DB: create + get identity round-trip", async () => {
     const identity = await createIdentity();
@@ -335,23 +367,83 @@ if (!db) {
       "LAST_LOGIN_METHOD",
     );
     assert((await listLinkedAccounts(identity.id)).length === 1, "last method still linked");
-    await linkAccount(identity.id, "passkey", hashSubject("passkey-sub"), "passkey");
+    await addPasskey(identity.id, "passkey-sub");
     assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === true, "unlink one of two succeeds");
     assert((await listLinkedAccounts(identity.id)).length === 1, "one method remains");
     assert((await unlinkAccount(identity.id, "google", hashSubject("solo-google-sub"))) === false, "unlinking a missing link returns false");
+  });
+
+  await check("DB: unlinking passkeys removes every credential with its link", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const address = `0x${randomUUID().replaceAll("-", "").padEnd(40, "0")}`;
+    await linkAccount(identity.id, "wallet", hashSubject(address), "0x…", { secret: address });
+    await addPasskey(identity.id, `one-${identity.id}`);
+    await addPasskey(identity.id, `two-${identity.id}`);
+    // Left by an earlier unlink, and one from before the identity existed.
+    await db.query("INSERT INTO v2_passkeys (credential_id, identity_id, public_key_jwk) VALUES ($1, $2, '{}'), ($3, $4, '{}')", [
+      `orphan-${identity.id}`, identity.id, `wallet-${identity.id}`, address,
+    ]);
+    assert((await unlinkProvider(identity.id, "passkey")) === true, "unlinked");
+    assert((await credentials(identity.id)) === 0, "no credential left under the identity");
+    assert((await credentials(address)) === 0, "no credential left under its wallet");
+    assert((await listLinkedAccounts(identity.id)).map((a) => a.provider).join() === "wallet", "only the wallet remains");
+  });
+
+  await check("DB: deleting one passkey removes its link and keeps the others", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const [first, second] = [`first-credential-${identity.id}`, `second-credential-${identity.id}`];
+    await addPasskey(identity.id, first);
+    await addPasskey(identity.id, second);
+    assert((await deletePasskey(identity.id, maskCredentialId(first))).deleted, "deleted");
+    assert((await credentials(identity.id)) === 1, "one credential left");
+    assert((await listLinkedAccounts(identity.id)).length === 1, "one link left");
+  });
+
+  await check("DB: several passkeys and nothing else cannot all be unlinked", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    await addPasskey(identity.id, `a-${identity.id}`);
+    await addPasskey(identity.id, `b-${identity.id}`);
+    await assertThrowsCode(() => unlinkProvider(identity.id, "passkey"), "LAST_LOGIN_METHOD");
+    assert((await credentials(identity.id)) === 2, "nothing was removed");
+  });
+
+  await check("DB: two unlinks at the same time leave one method", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    await linkAccount(identity.id, "google", hashSubject(`g-${identity.id}`), "g•••");
+    await addPasskey(identity.id, `p-${identity.id}`);
+    const results = await Promise.allSettled([
+      unlinkProvider(identity.id, "google"),
+      unlinkProvider(identity.id, "passkey"),
+    ]);
+    assert(results.filter((r) => r.status === "fulfilled").length === 1, "exactly one succeeds");
+    assert((await listLinkedAccounts(identity.id)).length === 1, "one method remains");
+  });
+
+  await check("DB: a recovery code finds its identity once, even when used twice at once", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const [code, other] = await generateRecoveryCodes(identity.id);
+    const both = await Promise.all([consumeRecoveryCode(code), consumeRecoveryCode(code)]);
+    assert(both.filter((id) => id === identity.id).length === 1, "one of two wins");
+    assert(both.filter((id) => id === null).length === 1, "the other gets nothing");
+    assert((await consumeRecoveryCode(other.toUpperCase().replaceAll("-", " "))) === identity.id, "formatting is ignored");
   });
 
   await check("DB: recovery codes single-use, wrong code rejected, regenerate invalidates old", async () => {
     const identity = await createIdentity();
     createdIdentityIds.push(identity.id);
     assert((await hasRecoveryCodes(identity.id)) === false, "no codes initially");
-    assert((await verifyRecoveryCode(identity.id, "0000-0000-0000-0000")) === false, "wrong code rejected");
+    assert((await verifyRecoveryCode(identity.id, "0000-0000-0000-0000-0000-0000-0000-0000")) === false, "wrong code rejected");
     const codes = await generateRecoveryCodes(identity.id);
     assert(codes.length === 10, "10 codes generated");
     assert((await hasRecoveryCodes(identity.id)) === true, "codes present after generate");
     assert((await verifyRecoveryCode(identity.id, codes[0])) === true, "first code verifies");
     assert((await verifyRecoveryCode(identity.id, codes[0])) === false, "same code cannot be reused");
-    assert((await verifyRecoveryCode(identity.id, "zzzz-zzzz-zzzz-zzzz")) === false, "wrong code rejected after use");
+    assert((await verifyRecoveryCode(identity.id, "zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz-zzzz")) === false, "wrong code rejected after use");
     // Regenerate: old unused codes die, new ones work.
     const fresh = await generateRecoveryCodes(identity.id);
     assert((await verifyRecoveryCode(identity.id, codes[1])) === false, "old unused code invalidated by regenerate");
@@ -359,6 +451,34 @@ if (!db) {
     // Use the rest: no codes left.
     for (const code of fresh.slice(1)) assert((await verifyRecoveryCode(identity.id, code)) === true, "remaining codes verify");
     assert((await hasRecoveryCodes(identity.id)) === false, "no unused codes left");
+  });
+
+  await check("DB: P2-5 grandfathering — a pre-fix plain-SHA-256 code still verifies once", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    // Simulate a row stored before the fix: plain SHA-256, no pepper.
+    const legacyCode = "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111";
+    await db.query(
+      "INSERT INTO v2_recovery_codes (id, identity_id, code_hash) VALUES ($1, $2, $3)",
+      [randomUUID(), identity.id, hashRecoveryCodeLegacy(legacyCode)],
+    );
+    assert((await hasRecoveryCodes(identity.id)) === true, "legacy code counts as present");
+    assert((await verifyRecoveryCode(identity.id, legacyCode)) === true, "legacy code verifies (grandfathered)");
+    assert((await verifyRecoveryCode(identity.id, legacyCode)) === false, "legacy code is single-use too");
+  });
+
+  await check("DB: P2-5 expiry — a code older than 1 year never verifies", async () => {
+    const identity = await createIdentity();
+    createdIdentityIds.push(identity.id);
+    const codes = await generateRecoveryCodes(identity.id);
+    // Age all of this identity's codes past the TTL via created_at.
+    await db.query(
+      "UPDATE v2_recovery_codes SET created_at = now() - interval '366 days' WHERE identity_id = $1",
+      [identity.id],
+    );
+    assert((await hasRecoveryCodes(identity.id)) === false, "expired codes do not count as present");
+    assert((await verifyRecoveryCode(identity.id, codes[0])) === false, "expired code rejected");
+    assert((await verifyRecoveryCode(identity.id, codes[1])) === false, "second expired code rejected");
   });
 
   await check("DB: identity nonce issue + consume-once", async () => {

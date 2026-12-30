@@ -59,19 +59,29 @@ Social passes add `"method": "social"` and
 `"verifiedHuman": true` — and never `"verification.basicVerified":
 true` either (Community Verified is its own, weaker seal).
 
-Wallet and pass responses carry
-`"verification": { "accountVerified", "walletLinked",
+Pass responses, and wallet responses for a wallet whose pass is
+public, carry `"verification": { "accountVerified", "walletLinked",
 "humanCheckPassed", "humanCheckExpiresAt", "basicVerified",
 "communityVerified" }` — except when no verification state exists
 (the `demo` pass has no owner wallet; in degraded mode without a
-database the wallet branch omits `verification` and
-`verifiedHuman` falls back to the legacy score seal — see the route
-header in `app/api/verify/[id]/route.ts`). `"basicVerified"` is the wallet-free level:
+database `verification` is omitted and `verifiedHuman` is `false`,
+never the legacy score seal — see the route header in
+`app/api/verify/[id]/route.ts`). A wallet lookup for a private pass
+answers exactly like one for a wallet without a pass: `address`,
+`score`, `isVerified` and `verifiedHuman`, with no `verification`.
+Treat the block as optional. `"basicVerified"` is the wallet-free level:
 true when the identity holds an authenticated account (Google or
 passkey sign-in) plus a fresh human check (valid 30 days). It means
 exactly that — never the Verified Human seal, never a unique
 identity. Use it for low-friction gating; gate anything with real
 value on `"verifiedHuman": true`.
+
+### Names and short codes
+
+`@value` looks up a name first; a plain `value` looks up a pass id
+or an exact short code first (short codes are case-sensitive, names
+are not), then a name. Send the `@` when you mean a name. New names
+and new short codes are never equal to each other.
 
 ### The long Pass id (`id`) is a stable public identifier
 
@@ -163,6 +173,25 @@ the composed scope. The response echoes `appId` / `actionId` when
 the request was scoped. Provers derive the same audience offline
 with `computeScopedNullifier` (`lib/zk.ts`).
 
+What a success means: the proof is valid, its commitment was
+registered for this audience, the owner still holds the Verified Human
+seal, their current score band meets `thresholdBand`, and this person
+had not been verified for this audience before. Each person gets one
+verified proof per audience, permanently; for something recurring, use
+a new `actionId` each time. Checking a proof offline confirms the math
+only, none of the rest.
+
+| Code (400) | Meaning |
+|---|---|
+| `COMMITMENT_NOT_REGISTERED` | Unknown, expired, or registered for another audience |
+| `NOT_VERIFIED_HUMAN` | The owner no longer holds the seal |
+| `THRESHOLD_NOT_MET` | The owner's current score is below `thresholdBand` |
+| `NULLIFIER_REUSED` | This proof, or this person, was already verified for this audience |
+
+`GET /api/zk/commitment/<commitment>` needs the same `audience` (or
+`appId` + `actionId`) as query parameters. It confirms registration
+only, so do not use it in place of the verify call.
+
 ```
 POST /api/zk/verify
 { "proof": { … }, "publicSignals": [ … ], "appId": "my-app", "actionId": "claim-role" }
@@ -194,8 +223,10 @@ Verified credential** instead: an Ed25519-signed JWT stating only
 the human-check expiry (`humanCheckExpiresAt`), and a pairwise
 pseudonym (`sub`) for one audience. It reveals no wallet, no handle,
 no pass id, and no score. It expires with the human check (at most
-30 days from minting) and is revocable by `jti` the same way as the
-credential above.
+30 days from minting), rounded down to the start of that UTC day — or
+of the hour or minute on the last day — so the exact moment cannot be
+used to match one person across communities. It is revocable by `jti`
+the same way as the credential above.
 
 Verify it the same way (JWKS, `iss`, `aud`, `exp`, `EdDSA`), and
 additionally check `level === "basic"` and `basicVerified === true`
@@ -288,15 +319,21 @@ event.
   breaks that request. In serverless the runtime may freeze
   before the background attempt finishes, so this is a fast path,
   not a guarantee.
-- **Scheduled (reliable):** `POST /api/webhooks/drain` runs
+- **Scheduled (reliable):** `/api/webhooks/drain` runs
   `processDueDeliveriesDb` over the persistent queue. A Vercel
-  Cron Job calls it once a day (`vercel.json`, `0 2 * * *` UTC).
+  Cron Job calls it with `GET` once a day (`vercel.json`, `0 2 * * *` UTC).
   On the Hobby plan Vercel Cron Jobs run at most once a day, at
   any point inside the scheduled hour (02:00–02:59 UTC) — a retry
   can therefore wait up to a day for the next cron run; the inline
   drain covers the usual case, and the dead-letter rule (5
   attempts, then manual inspection) still applies. Vercel calls
   Cron Jobs a legacy feature it plans to migrate to Schedules.
+- **Limits per run:** oldest first, at most 100 deliveries and 40
+  seconds (10 and 10 for the inline drain). The rest stays pending
+  for the next run. Two runs at once never send the same delivery.
+- **Old events:** an event still undelivered after 7 days is
+  dead-lettered with `last_error = 'expired'` instead of sent, so a
+  queue that was paused does not replay old seal changes.
 - **Auth:** the route accepts either `Authorization: Bearer
   $CRON_SECRET` (the standard Vercel cron mechanism — set
   `CRON_SECRET` to a random string of at least 16 characters in
@@ -311,7 +348,9 @@ event.
   plus at least one endpoint); `503` when no database is
   configured or the drain itself fails (the route never throws);
   `200` with `{ success: true, attempted, delivered,
-  deadLettered, stillPending }` when the drain ran.
+  deadLettered, stillPending }` when the drain ran
+  (`stillPending` is everything left in the queue). `GET` and
+  `POST` behave the same.
 - **External trigger:** any scheduler (or a manual call) can hit
   the same route more often than the daily cron, e.g. every 5
   minutes:
@@ -368,7 +407,7 @@ code: `SPIRALID_WEBHOOKS_ENABLED=1` plus
 `{"url": "https://…", "secret": "whsec_…"}` (HTTPS only; secrets
 are kept in memory and stored hashed, like API keys). No endpoint
 is registered today, and there is no management UI yet. The drain
-that delivers to registered endpoints is `POST /api/webhooks/drain`
+that delivers to registered endpoints is `/api/webhooks/drain`
 (see "Delivery drain" above); the remaining step before the first
 real delivery is registering an endpoint.
 

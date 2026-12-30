@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { newShortCode } from "./short-code";
+import { maskSensitiveInText } from "./mask";
 
 /**
  * Spiral ID database access.
@@ -113,7 +114,7 @@ export function getDb(): Pool | null {
     // (e.g. the provider closing a socket) and crashes the instance.
     // Log and keep serving: the next query opens a fresh connection.
     pool.on("error", (error) => {
-      console.error("[db] idle pool client error", (error as Error)?.message ?? error);
+      console.error("[db] idle pool client error", maskSensitiveInText((error as Error)?.message ?? String(error)));
     });
     globalForDb.spiralPool = pool;
   }
@@ -259,8 +260,8 @@ CREATE TABLE IF NOT EXISTS v2_stripe_orders (
 );
 -- Stage 6 (2026-12-18): webhook event dedup. Stripe retries a
 -- delivery for days on 500 and can deliver the same event twice;
--- the event id is recorded first (see recordStripeEvent in
--- lib/stripe.ts) so a retry is a no-op instead of a reprocess.
+-- the event id is recorded together with the event's changes (see
+-- recordStripeEvent in lib/stripe.ts), so a finished event runs once.
 CREATE TABLE IF NOT EXISTS v2_stripe_events (
   event_id TEXT PRIMARY KEY,
   event_type TEXT NOT NULL,
@@ -379,11 +380,21 @@ CREATE INDEX IF NOT EXISTS v2_zk_commitments_expires_idx ON v2_zk_commitments (e
 -- just by the DELETE-then-INSERT in the route. The route now upserts
 -- ON CONFLICT (pass_hash) instead of two separate queries.
 CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_commitments_pass_hash_key ON v2_zk_commitments (pass_hash);
+-- A commitment belongs to one audience (lib/zk-registry.ts). Both
+-- columns are NULL on rows registered before that.
+ALTER TABLE v2_zk_commitments ADD COLUMN IF NOT EXISTS audience TEXT;
+ALTER TABLE v2_zk_commitments ADD COLUMN IF NOT EXISTS pass_sealed TEXT;
 CREATE TABLE IF NOT EXISTS v2_zk_nullifiers (
   nullifier_hash TEXT PRIMARY KEY,
   audience TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Keyed hashes of (pass, audience) and (identity, audience): one
+-- verified proof per person and audience, whatever secret made it.
+ALTER TABLE v2_zk_nullifiers ADD COLUMN IF NOT EXISTS pass_key TEXT;
+ALTER TABLE v2_zk_nullifiers ADD COLUMN IF NOT EXISTS identity_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_nullifiers_pass_key ON v2_zk_nullifiers (pass_key);
+CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_nullifiers_identity_key ON v2_zk_nullifiers (identity_key);
 CREATE TABLE IF NOT EXISTS v2_social_passes (
   id TEXT PRIMARY KEY,
   provider TEXT NOT NULL,
@@ -495,6 +506,12 @@ ALTER TABLE v2_discord_link_codes ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_discord_link_codes_user_hash_idx ON v2_discord_link_codes (discord_user_id_hash);
 ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS discord_user_id_hash TEXT;
+-- Roles granted to this member here (encrypted JSON array). NULL on rows
+-- recorded before the column existed: the server's current roles apply.
+ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS role_ids TEXT;
+-- When lib/discord-role-expiry.ts first saw this grant's verification
+-- expired. NULL while it is valid or has not been checked.
+ALTER TABLE v2_discord_grants ADD COLUMN IF NOT EXISTS expiry_seen_at TIMESTAMPTZ;
 CREATE UNIQUE INDEX IF NOT EXISTS v2_discord_grants_hash_key ON v2_discord_grants (guild_id_hash, discord_user_id_hash);
 CREATE INDEX IF NOT EXISTS v2_discord_grants_user_hash_idx ON v2_discord_grants (discord_user_id_hash);
 ALTER TABLE v2_free_grant_reservations ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
@@ -507,6 +524,56 @@ CREATE UNIQUE INDEX IF NOT EXISTS v2_social_passes_provider_hash_key ON v2_socia
 ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_stripe_orders_guild_hash_idx ON v2_stripe_orders (guild_id_hash);
 CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (sampled_at);
+-- Plan lifecycle (lib/billing.ts). payment_status NULL marks an order
+-- recorded before these columns existed. order_session_id says where a
+-- server's plan came from: a checkout session id, 'manual' (set by the
+-- owner), or NULL (assigned before the column existed).
+ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_status TEXT;
+ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_intent_id TEXT;
+CREATE INDEX IF NOT EXISTS v2_stripe_orders_payment_intent_idx ON v2_stripe_orders (payment_intent_id);
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS order_session_id TEXT;
+-- The plan the owner had set by hand when a paid order replaced it, so
+-- it can come back when that order ends. NULL when there is none.
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS manual_plan TEXT;
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS manual_ends_at TIMESTAMPTZ;
+-- Latest known state of a Stripe checkout session, subscription or
+-- payment intent. Kept apart from the orders because Stripe may
+-- deliver an end event before the checkout event that creates the order.
+CREATE TABLE IF NOT EXISTS v2_stripe_object_states (
+  object_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  event_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Orders recorded before object states existed (payment_status NULL)
+-- left no mark when they ended, except on the server's plan row, and the
+-- next plan change overwrites that. So note the ones that provably had
+-- not ended, before anything overwrites the proof. Either:
+-- - the order wrote the plan the server has now (ending it would have
+--   rewritten the row), or
+-- - no subscription end was received since the order was created, the
+--   event log reaches back that far, and the server is not on Free
+--   for a reason this order could explain.
+-- Later Stripe events override this state; an existing one is kept.
+INSERT INTO v2_stripe_object_states (object_id, state, reason, event_at)
+SELECT COALESCE(o.subscription_id, o.session_id), 'active', 'paid-before-tracking', o.claimed_at
+FROM v2_stripe_orders o
+JOIN v2_guild_plans p ON p.guild_id_hash = o.guild_id_hash
+  OR (p.guild_id_hash IS NULL AND o.guild_id_hash IS NULL AND p.guild_id = o.guild_id)
+WHERE o.payment_status IS NULL AND o.claimed_at IS NOT NULL
+  AND (
+    (p.plan = o.plan
+      AND (p.order_session_id IS NULL OR p.order_session_id = o.session_id)
+      AND p.updated_at BETWEEN o.claimed_at - interval '1 minute' AND o.claimed_at + interval '1 minute')
+    OR (NOT (p.plan = 'free' AND (p.order_session_id IS NULL OR p.order_session_id IN ('manual', o.session_id)))
+      AND o.created_at >= (SELECT min(received_at) FROM v2_stripe_events)
+      AND NOT EXISTS (
+        SELECT 1 FROM v2_stripe_events e
+        WHERE e.event_type = 'customer.subscription.deleted' AND e.received_at >= o.created_at
+      ))
+  )
+ON CONFLICT (object_id) DO NOTHING;
 `;
 
 /**
@@ -533,7 +600,7 @@ function backfillShortCodes(pool: Pool): void {
           try {
             await pool.query(
               "UPDATE v2_passes SET short_code = $2 WHERE id = $1 AND short_code IS NULL",
-              [row.id, newShortCode()],
+              [row.id, await newShortCode(pool)],
             );
             break;
           } catch (error) {
@@ -543,7 +610,7 @@ function backfillShortCodes(pool: Pool): void {
         }
       }
     } catch (error) {
-      console.error("[db] short-code backfill failed", (error as Error)?.message ?? error);
+      console.error("[db] short-code backfill failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
     } finally {
       backfillRunning = false;
     }

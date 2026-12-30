@@ -1,5 +1,5 @@
 import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit } from "@/lib/http";
-import { getSession } from "@/lib/session";
+import { getSession, sessionIsRecentlyAuthenticated } from "@/lib/session";
 import { generateRecoveryCodes, IdentityError } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,14 @@ export async function POST(request: Request) {
     if (limited) return limited;
     const session = await getSession().catch(() => null);
     if (!session?.identityId) return fail("Sign in required", 401, "UNAUTHORIZED");
+    // P2-5 — step-up: minting fresh recovery codes needs a session
+    // authenticated within the last 15 minutes. A stolen session
+    // must not convert a 30-day compromise into persistent takeover.
+    // The user just signs in again and retries; the check is on the
+    // session's mint time (see sessionIsRecentlyAuthenticated).
+    if (!sessionIsRecentlyAuthenticated(session.createdAt)) {
+      return fail("Sign in again to generate recovery codes", 403, "RECENT_AUTH_REQUIRED");
+    }
     if (!(await rateLimit(`recovery-codes:${session.identityId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests", 429, "RATE_LIMITED");
     }

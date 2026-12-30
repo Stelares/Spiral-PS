@@ -52,15 +52,49 @@ export interface HealthCheckResult {
 }
 
 /**
- * Light Alchemy probe, cached 5 minutes: one Transfers read for an
- * address with (almost certainly) no transfers — the ecrecover
- * precompile. Any response, even an empty list, proves the endpoint
- * answers; only a throw means down. The probe never runs more than
- * once per 5 minutes per instance, so the /status 30-second refresh
- * and the uptime monitor cannot hammer the indexer. "unknown" when
- * no API key is configured (the provider abstains, same as the
- * shadow caller does).
+ * P2-10 — the public shape of a health check: what /api/health
+ * and the /status page's live refresh may show the world.
+ *
+ * The full HealthCheckResult names infrastructure internals
+ * (the rate-limit store — "redis", the history provider —
+ * "alchemy", per-chain RPC latencies, webhook queue counts).
+ * Nothing live consumes those fields: the /status client reads
+ * only status / timestamp / responseTime and each service's
+ * up-down + latency, and the uptime monitor reads status. So
+ * the public body keeps exactly that and drops the rest —
+ * version, environment, rpc.chains, rateLimit.store, webhooks,
+ * history. The full result stays available server-side
+ * (runHealthCheck callers: /status first paint used to pass it
+ * through, health-history sampling) — only the wire shape is
+ * trimmed. No internal-header gate: a header anyone can send
+ * would be theater, and a real gate needs a secret, which is
+ * out of scope for this fix.
  */
+export interface PublicHealthView {
+  status: "healthy" | "degraded";
+  timestamp: string;
+  services: { database: "up" | "down"; rpc: "up" | "down"; rateLimit: "up" | "down" };
+  checks: {
+    database: { status: "up" | "down"; latencyMs: number | null };
+    rpc: { status: "up" | "down"; latencyMs: number | null };
+    rateLimit: { status: "up" | "down"; latencyMs: number | null };
+  };
+  responseTime: string;
+}
+
+export function publicHealthView(result: HealthCheckResult): PublicHealthView {
+  return {
+    status: result.status,
+    timestamp: result.timestamp,
+    services: result.services,
+    checks: {
+      database: { status: result.checks.database.status, latencyMs: result.checks.database.latencyMs },
+      rpc: { status: result.checks.rpc.status, latencyMs: result.checks.rpc.latencyMs },
+      rateLimit: { status: result.checks.rateLimit.status, latencyMs: result.checks.rateLimit.latencyMs },
+    },
+    responseTime: result.responseTime,
+  };
+}
 const HISTORY_PROBE_ADDRESS = "0x0000000000000000000000000000000000000001";
 const HISTORY_PROBE_TTL_MS = 300_000;
 let historyProbeCache: { expires: number; result: HistoryHealth } | null = null;

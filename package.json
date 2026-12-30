@@ -12,8 +12,9 @@
     "prebuild": "bun scripts/assemble-zk.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "bun scripts/run-ci-tests.ts"
   },
   "dependencies": {
     "circomlibjs": "^0.1.7",
@@ -36,6 +37,7 @@
     "circomlib": "^2.0.5",
     "eslint": "^9.0.0",
     "eslint-config-next": "16.5.2",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.9.0"
   },
   "overrides": {

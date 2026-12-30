@@ -17,6 +17,7 @@ import "./notifications.css";
 import "./discord.css";
 import "./pricing.css";
 import "./auth.css";
+import "./dashboard.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   // Per-locale title/description + hreflang (en, pt-BR, es, x-default).

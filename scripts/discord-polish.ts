@@ -176,8 +176,8 @@ async function main() {
     return created;
   };
   const readOnlyEveryone = [{ id: GUILD_ID, type: 0, deny: String(SEND) }];
-  const rules = await ensureText("rules", startHere, readOnlyEveryone);
-  const support = await ensureText("support", community);
+  await ensureText("rules", startHere, readOnlyEveryone);
+  await ensureText("support", community);
   const verified = verifiedRole
     ? await ensureText("verified", community, [
         { id: GUILD_ID, type: 0, deny: String(VIEW) },

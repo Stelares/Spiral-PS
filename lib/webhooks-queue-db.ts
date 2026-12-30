@@ -155,32 +155,58 @@ export async function enqueueDeliveryDb(
 
 type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
+/** Bounds of one processing run. */
+export interface ProcessLimits {
+  /** Deliveries handled at most. */
+  maxDeliveries: number;
+  /** No new delivery starts after this long. */
+  budgetMs: number;
+}
+
+/** The scheduled drain. Budget plus one delivery timeout stays below
+ *  the route's maxDuration. */
+export const SCHEDULED_DRAIN_LIMITS: ProcessLimits = { maxDeliveries: 100, budgetMs: 40_000 };
+
+/** The attempt made while serving the request that emitted the event. */
+export const INLINE_DRAIN_LIMITS: ProcessLimits = { maxDeliveries: 10, budgetMs: 10_000 };
+
+/** How long a claimed delivery is hidden from other workers. If the
+ *  worker dies mid-delivery, the row becomes due again after this. */
+const CLAIM_LEASE_MS = 5 * 60_000;
+
+/** Older undelivered events are dead-lettered instead of sent. The five
+ *  attempts fit in five daily drains, so this only catches events that
+ *  waited while nothing drained the queue. */
+export const MAX_PENDING_AGE_MS = 7 * 24 * 60 * 60_000;
+
 /**
- * Attempt every due pending delivery once. The payload is read from
- * the row itself (the queue is the store — no separate payload
- * lookup like the in-memory processor takes). Each attempt re-signs
- * the event per endpoint from the raw secret re-provisioned from
- * env (loadEndpointsFromEnv) — the stored row holds no secret.
+ * Attempt due pending deliveries, oldest first, within `limits`. The
+ * payload is read from the row itself (the queue is the store — no
+ * separate payload lookup like the in-memory processor takes). Each
+ * attempt re-signs the event per endpoint from the raw secret
+ * re-provisioned from env (loadEndpointsFromEnv) — the stored row
+ * holds no secret.
  *
  * 2xx marks delivered; anything else schedules the next retry on
  * the documented schedule, and the 5th failure dead-letters. A
- * delivery whose endpoint is gone/inactive, or whose stored payload
- * no longer parses, is dead-lettered rather than retried forever.
- * Never throws: a DB failure returns a zeroed result.
+ * delivery whose endpoint is gone/inactive, whose stored payload no
+ * longer parses, or that is older than MAX_PENDING_AGE_MS is
+ * dead-lettered rather than sent. What the limits leave over stays
+ * pending for the next run. Never throws: a DB failure returns a
+ * zeroed result.
  *
- * Concurrency note: the due-select uses FOR UPDATE SKIP LOCKED so
- * two workers do not pick the same rows. On a pooled connection
- * each statement runs in its own implicit transaction, so the lock
- * releases when the SELECT returns — the clause still skips rows
- * another in-flight transaction holds, and the single-worker
- * deployment is the intended one. A duplicate attempt is harmless
- * anyway: the receiver deduplicates by idempotency key.
+ * Concurrency: each delivery is claimed in one statement that also
+ * moves its next_attempt_at past the lease, so two workers never send
+ * the same row at once and a worker that dies loses nothing. A
+ * duplicate is still possible after a crash; the receiver
+ * deduplicates by idempotency key.
  */
 export async function processDueDeliveriesDb(
   db: WebhookQueueDbLike,
   endpoints: readonly WebhookEndpoint[],
   fetchImpl: FetchFn = fetch,
   nowMs = Date.now(),
+  limits: ProcessLimits = SCHEDULED_DRAIN_LIMITS,
 ): Promise<ProcessDeliveriesResult> {
   const result: ProcessDeliveriesResult = {
     attempted: 0,
@@ -188,33 +214,33 @@ export async function processDueDeliveriesDb(
     deadLettered: 0,
     stillPending: 0,
   };
+  const startedAt = Date.now();
   try {
-    // Pending rows not yet due (same meaning as the in-memory
-    // processor's stillPending count for future-due rows). Counted
-    // BEFORE processing: a row retried below gets its own +1 in the
-    // loop, and counting here first keeps it from being counted
-    // twice (its next_attempt_at moves into the future on retry).
-    try {
-      const { rows: countRows } = await db.query<{ count: string }>(
-        `SELECT COUNT(*) AS count FROM v2_webhook_deliveries
-         WHERE status = 'pending' AND next_attempt_at > $1`,
-        [new Date(nowMs)],
-      );
-      result.stillPending += Number(countRows[0]?.count ?? 0) || 0;
-    } catch {
-      // The count is informational; a failure here changes nothing.
-    }
-    const { rows } = await db.query<DbDeliveryRow>(
-      `SELECT ${DELIVERY_COLUMNS}
-       FROM v2_webhook_deliveries
-       WHERE status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= $1)
-       ORDER BY next_attempt_at ASC NULLS FIRST, created_at ASC
-       FOR UPDATE SKIP LOCKED`,
-      [new Date(nowMs)],
+    const expired = await db.query(
+      `UPDATE v2_webhook_deliveries
+       SET status = 'dead-lettered', last_error = 'expired', next_attempt_at = NULL, updated_at = $1
+       WHERE status = 'pending' AND created_at < $2`,
+      [new Date(nowMs), new Date(nowMs - MAX_PENDING_AGE_MS)],
     );
-    const endpointById = new Map(endpoints.map((e) => [e.id, e]));
+    result.deadLettered += expired.rowCount ?? 0;
 
-    for (const raw of rows) {
+    const endpointById = new Map(endpoints.map((e) => [e.id, e]));
+    for (let handled = 0; handled < limits.maxDeliveries; handled++) {
+      if (Date.now() - startedAt >= limits.budgetMs) break;
+      const { rows } = await db.query<DbDeliveryRow>(
+        `UPDATE v2_webhook_deliveries SET next_attempt_at = $2
+         WHERE id = (
+           SELECT id FROM v2_webhook_deliveries
+           WHERE status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= $1)
+           ORDER BY next_attempt_at ASC NULLS FIRST, created_at ASC
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED
+         )
+         RETURNING ${DELIVERY_COLUMNS}`,
+        [new Date(nowMs), new Date(nowMs + CLAIM_LEASE_MS)],
+      );
+      const raw = rows[0];
+      if (!raw) break;
       const delivery = toDeliveryRow(raw);
       if (!delivery) {
         // Stored payload no longer parses: dead-letter, never retry.
@@ -299,9 +325,12 @@ export async function processDueDeliveriesDb(
           nextAttemptAt: nowMs + delay,
           nowMs,
         }).catch(() => undefined);
-        result.stillPending += 1;
       }
     }
+    const { rows: pending } = await db.query<{ count: string }>(
+      "SELECT COUNT(*) AS count FROM v2_webhook_deliveries WHERE status = 'pending'",
+    );
+    result.stillPending = Number(pending[0]?.count ?? 0) || 0;
   } catch {
     // Never throw: a DB failure returns whatever was counted so far
     // (zeroed when the due-select itself failed).
@@ -439,12 +468,12 @@ export async function emitWebhookEventDb(
     }
     // Best-effort inline drain (audit item 22): attempt delivery
     // now instead of waiting for the scheduled drain
-    // (POST /api/webhooks/drain). Fire-and-forget — never awaited,
+    // (/api/webhooks/drain). Fire-and-forget — never awaited,
     // never throws, never changes the returned value — so a drain
     // failure can never break the request that emitted the event.
     // In serverless the runtime may freeze before the background
     // attempt finishes; the scheduled drain is the reliable path.
-    void processDueDeliveriesDb(db, endpoints).catch(() => undefined);
+    void processDueDeliveriesDb(db, endpoints, fetch, Date.now(), INLINE_DRAIN_LIMITS).catch(() => undefined);
   } catch {
     // Best-effort enqueue only: the emission already happened (and
     // was logged); a queue failure must never block the caller.

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SignInAgain from "@/components/SignInAgain";
 import type { Dictionary } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 
@@ -23,12 +24,15 @@ export default function AccountClient({
   isIdentity,
   hasRecoveryCodes,
   googleConfigured,
+  needsSignIn = false,
   dict = en,
 }: {
   linked: LinkedMethod[];
   isIdentity: boolean;
   hasRecoveryCodes: boolean;
   googleConfigured: boolean;
+  /** Start with the "sign in again" prompt open. */
+  needsSignIn?: boolean;
   dict?: Dictionary;
 }) {
   const d = dict.account;
@@ -36,10 +40,16 @@ export default function AccountClient({
   const [methods, setMethods] = useState(linked);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [signInAgain, setSignInAgain] = useState(needsSignIn);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
 
   const linkedProviders = new Set(methods.map((method) => method.provider));
-  const canUnlink = methods.length > 1;
+  // Unlinking works per provider, so several passkeys are one row.
+  const rows = methods.filter(
+    (method, index) => methods.findIndex((other) => other.provider === method.provider) === index,
+  );
+  const canUnlink = rows.length > 1;
 
   function providerLabel(provider: string): string {
     switch (provider) {
@@ -59,15 +69,22 @@ export default function AccountClient({
   async function unlink(provider: string) {
     setBusy(`unlink:${provider}`);
     setMessage(null);
+    setSignInAgain(false);
     try {
       const response = await fetch(`/api/auth/linked?provider=${encodeURIComponent(provider)}`, {
         method: "DELETE",
       });
       const body = (await response.json().catch(() => null)) as {
         success?: boolean;
-        error?: { message?: string };
+        error?: { message?: string; code?: string };
       } | null;
-      if (!response.ok) {
+      const code = body?.error?.code;
+      if (code === "RECENT_AUTH_REQUIRED") {
+        setSignInAgain(true);
+        return;
+      }
+      // REVOKE_UNAVAILABLE: the method is gone, the sessions are not.
+      if (!response.ok && code !== "REVOKE_UNAVAILABLE") {
         setMessage(body?.error?.message ?? d.unlinkError);
         return;
       }
@@ -78,12 +95,17 @@ export default function AccountClient({
       // Masculine: google ("o/el Google") and recovery ("Código de
       // recuperação" / "Código de recuperación"). English is
       // unaffected (both suffixes are " unlinked.").
+      if (!response.ok) {
+        setMessage(d.unlinkSessionsRemain);
+        return;
+      }
       const feminine = provider === "wallet" || provider === "passkey";
       setMessage(
         `${providerLabel(provider)}${feminine ? d.unlinkedSuffixF : d.unlinkedSuffixM}`,
       );
     } finally {
       setBusy(null);
+      setConfirming(null);
     }
   }
 
@@ -117,13 +139,18 @@ export default function AccountClient({
   async function generateCodes() {
     setBusy("codes");
     setMessage(null);
+    setSignInAgain(false);
     try {
       const response = await fetch("/api/auth/recovery-codes", { method: "POST" });
       const body = (await response.json().catch(() => null)) as {
         success?: boolean;
         data?: { codes?: string[] };
-        error?: { message?: string };
+        error?: { message?: string; code?: string };
       } | null;
+      if (body?.error?.code === "RECENT_AUTH_REQUIRED") {
+        setSignInAgain(true);
+        return;
+      }
       if (!response.ok || !body?.data?.codes) {
         setMessage(body?.error?.message ?? d.codesError);
         return;
@@ -137,26 +164,48 @@ export default function AccountClient({
   return (
     <div className="rise rise-1">
       {message ? <p className="auth-notice" role="status">{message}</p> : null}
+      {signInAgain ? <SignInAgain dict={dict} /> : null}
 
       <section className="card auth-card" aria-label={d.linkedTitle}>
         <h2>{d.linkedTitle}</h2>
         <p>{d.linkedText}</p>
         <ul className="auth-linked-list">
-          {methods.map((method) => (
+          {rows.map((method) => (
             <li key={method.provider}>
               <span>
                 <strong>{providerLabel(method.provider)}</strong>
                 {method.display ? <span className="auth-linked-display"> {method.display}</span> : null}
               </span>
-              {canUnlink && isIdentity ? (
+              {canUnlink && isIdentity && confirming !== method.provider ? (
                 <button
                   type="button"
                   className="btn btn-outline auth-unlink"
-                  disabled={busy === `unlink:${method.provider}`}
-                  onClick={() => void unlink(method.provider)}
+                  disabled={busy !== null}
+                  onClick={() => setConfirming(method.provider)}
                 >
                   {d.unlinkBtn}
                 </button>
+              ) : null}
+              {confirming === method.provider ? (
+                <div className="auth-unlink-confirm" role="group" aria-label={d.unlinkBtn}>
+                  <p>{d.unlinkWarning}</p>
+                  <button
+                    type="button"
+                    className="btn btn-primary auth-unlink"
+                    disabled={busy !== null}
+                    onClick={() => void unlink(method.provider)}
+                  >
+                    {d.unlinkConfirmBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline auth-unlink"
+                    disabled={busy !== null}
+                    onClick={() => setConfirming(null)}
+                  >
+                    {d.unlinkKeepBtn}
+                  </button>
+                </div>
               ) : null}
             </li>
           ))}

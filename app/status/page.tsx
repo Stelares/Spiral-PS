@@ -3,7 +3,7 @@ import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import StatusClient from "./StatusClient";
 import { getDb } from "@/lib/db";
-import { runHealthCheck } from "@/lib/health-check";
+import { publicHealthView, runHealthCheck } from "@/lib/health-check";
 import { getHealthHistory, type HealthHistory } from "@/lib/health-samples";
 import { DOCS_URL, STATUS_URL, SUPPORT_URL } from "@/lib/subdomains";
 import { getDictionary, getLocale } from "@/lib/i18n-server";
@@ -89,6 +89,10 @@ export default async function StatusPage() {
   // health state is in the HTML, so a visitor without JS — or a
   // crawler — sees the state instead of "Checking…". StatusClient
   // below keeps the 30-second live refresh from the same check.
+  // P2-10 — the initial health passed to the client is the same
+  // trimmed public view /api/health returns: the full check names
+  // infrastructure internals (store, chains, webhooks, history)
+  // and must not ride into the page's serialized props either.
   const [health, history] = await Promise.all([
     runHealthCheck().catch(() => null),
     getHealthHistory(getDb()).catch(() => null),
@@ -109,7 +113,7 @@ export default async function StatusPage() {
 
         <Reveal>
           <section className="trust-section">
-            <StatusClient initialHealth={health} dict={dict} />
+            <StatusClient initialHealth={health ? publicHealthView(health) : null} dict={dict} />
           </section>
         </Reveal>
 

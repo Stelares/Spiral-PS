@@ -52,6 +52,10 @@ export const enC = {
         text: "Unlimited verified members and a custom minimum score for your server. Checkout is by card in USD on Stripe.",
       },
       {
+        title: "Growth — $19 / month",
+        text: "The same limits as Community: unlimited verified members and a custom minimum score. Checkout is by card in USD on Stripe.",
+      },
+      {
         title: "Campaign — $29 / campaign",
         text: "Everything in Community for a 30-day campaign window — airdrops and promotions with a deadline. It returns to Free when the window ends.",
       },
@@ -138,7 +142,7 @@ export const enC = {
     eyebrow: "Status",
     heroTitleA: "Is Spiral ID ",
     heroTitleB: "up?",
-    lead: "Live, from the same health check our uptime monitor uses — database, blockchain RPCs and rate limiting, plus the Discord bot. No green lights faked by a static page.",
+    lead: "Live, from the site's own health check — database, blockchain RPCs and rate limiting, plus the Discord bot. No green lights faked by a static page.",
     historyEyebrow: "History · Last 30 days",
     historyTitle: "Uptime history",
     historyUnavailable:
@@ -303,7 +307,7 @@ export const enC = {
     socialSub: "Discord account proof, without a wallet — weaker than the wallet seal, and labelled as such.",
     passSubA: "Proof of humanity, ",
     passSubB: ".",
-    sealAtSocial: "Seal at 30 / 40",
+    sealAtSocial: "Seal at 28 / 40",
     sealAtWallet: "Seal at 50 / 100",
     walletLabel: "Wallet",
     methodLabel: "Method",

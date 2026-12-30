@@ -6,7 +6,10 @@ import {
   type WebhookEndpoint,
 } from "./webhooks-delivery";
 import {
+  INLINE_DRAIN_LIMITS,
   processDueDeliveriesDb,
+  SCHEDULED_DRAIN_LIMITS,
+  type ProcessLimits,
   type WebhookQueueDbLike,
 } from "./webhooks-queue-db";
 
@@ -18,7 +21,7 @@ import {
  * enqueued in `v2_webhook_deliveries` and never delivered. The
  * drain closes that gap in two ways:
  *
- * 1. Scheduled (reliable): POST /api/webhooks/drain
+ * 1. Scheduled (reliable): /api/webhooks/drain
  *    (app/api/webhooks/drain/route.ts) runs drainWebhookQueueDb.
  *    A Vercel Cron Job calls it once a day (vercel.json) — the
  *    Hobby plan allows Cron Jobs once per day, firing at any point
@@ -46,7 +49,7 @@ const ZEROED_RESULT: ProcessDeliveriesResult = {
 };
 
 /**
- * Authorize a call to POST /api/webhooks/drain. Accepts either
+ * Authorize a call to /api/webhooks/drain. Accepts either
  * credential above; rejects everything else, including the case
  * where the env var for a presented credential is unset (fail
  * closed). Pure — takes headers and env so tests can pass both
@@ -87,11 +90,12 @@ export async function drainWebhookQueueDb(
   endpoints: readonly WebhookEndpoint[] = loadEndpointsFromEnv(),
   fetchImpl: typeof fetch = fetch,
   nowMs = Date.now(),
+  limits: ProcessLimits = SCHEDULED_DRAIN_LIMITS,
 ): Promise<ProcessDeliveriesResult> {
   try {
     if (!db) return { ...ZEROED_RESULT };
     if (!deliveryEnabled(endpoints)) return { ...ZEROED_RESULT };
-    return await processDueDeliveriesDb(db, endpoints, fetchImpl, nowMs);
+    return await processDueDeliveriesDb(db, endpoints, fetchImpl, nowMs, limits);
   } catch {
     return { ...ZEROED_RESULT };
   }
@@ -110,7 +114,7 @@ export function triggerWebhookDrainFireAndForget(
   fetchImpl?: typeof fetch,
 ): void {
   try {
-    void drainWebhookQueueDb(db, endpoints, fetchImpl).catch(() => undefined);
+    void drainWebhookQueueDb(db, endpoints, fetchImpl, Date.now(), INLINE_DRAIN_LIMITS).catch(() => undefined);
   } catch {
     // Never throws.
   }

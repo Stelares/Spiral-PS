@@ -7,8 +7,8 @@
  *  - idempotent enqueue (ON CONFLICT (endpoint_id, event_id)
  *    DO NOTHING — a repeat enqueue is a no-op, a different
  *    endpoint is a separate delivery);
- *  - due selection (FOR UPDATE SKIP LOCKED; not-yet-due rows are
- *    skipped, not attempted);
+ *  - due claims (FOR UPDATE SKIP LOCKED plus a lease; not-yet-due
+ *    rows are skipped, not attempted), bounded per run;
  *  - 2xx marks delivered;
  *  - 5xx retries on the documented schedule (1m, 5m, 30m, 2h) and
  *    dead-letters after the 5th failure;
@@ -35,6 +35,7 @@ import {
   emitWebhookEventDb,
   enqueueDeliveryDb,
   listDeadLetteredDb,
+  MAX_PENDING_AGE_MS,
   processDueDeliveriesDb,
 } from "../lib/webhooks-queue-db";
 
@@ -129,11 +130,14 @@ class FakeWebhookQueueDb {
       });
       return { rows: [], rowCount: 1 };
     }
+    if (sql.includes("created_at <")) {
+      const [now, cutoff] = params as [Date, Date];
+      const old = [...this.rows.values()].filter((r) => r.status === "pending" && r.created_at < cutoff);
+      for (const r of old) Object.assign(r, { status: "dead-lettered", last_error: "expired", next_attempt_at: null, updated_at: now });
+      return { rows: [], rowCount: old.length };
+    }
     if (sql.includes("COUNT(*)")) {
-      const now = params?.[0] as Date;
-      const n = [...this.rows.values()].filter(
-        (r) => r.status === "pending" && r.next_attempt_at !== null && r.next_attempt_at.getTime() > now.getTime(),
-      ).length;
+      const n = [...this.rows.values()].filter((r) => r.status === "pending").length;
       return { rows: [{ count: String(n) } as T], rowCount: 1 };
     }
     if (sql.includes("status = 'dead-lettered'")) {
@@ -143,15 +147,17 @@ class FakeWebhookQueueDb {
       return { rows: dead as T[], rowCount: dead.length };
     }
     if (sql.includes("FOR UPDATE SKIP LOCKED")) {
-      const now = params?.[0] as Date;
-      const due = [...this.rows.values()]
+      const [now, leaseUntil] = params as [Date, Date];
+      const [next] = [...this.rows.values()]
         .filter(
           (r) =>
             r.status === "pending" &&
             (r.next_attempt_at === null || r.next_attempt_at.getTime() <= now.getTime()),
         )
         .sort((a, b) => (a.next_attempt_at?.getTime() ?? 0) - (b.next_attempt_at?.getTime() ?? 0));
-      return { rows: due as T[], rowCount: due.length };
+      if (!next) return { rows: [], rowCount: 0 };
+      next.next_attempt_at = leaseUntil;
+      return { rows: [{ ...next } as T], rowCount: 1 };
     }
     if (sql.includes("UPDATE v2_webhook_deliveries")) {
       const [id, attempts, status, lastStatus, lastError, nextAttemptAt, updatedAt] = params as [
@@ -190,7 +196,7 @@ function capturingFetch(status: number, calls: CapturedCall[]) {
     return { status } as unknown as Response;
   };
 }
-const throwingFetch = async (_url: string, _init: RequestInit): Promise<Response> => {
+const throwingFetch = async (): Promise<Response> => {
   throw new TypeError("fetch failed");
 };
 
@@ -224,7 +230,7 @@ const resB = await processDueDeliveriesDb(dbB, [endpoint], capturingFetch(200, c
 check("2xx: attempted 1, delivered 1", resB.attempted === 1 && resB.delivered === 1, JSON.stringify(resB));
 const rowB = [...dbB.rows.values()][0];
 check("2xx: row is delivered, attempts 1, no next attempt", rowB.status === "delivered" && rowB.attempts === 1 && rowB.next_attempt_at === null);
-check("2xx: due select uses FOR UPDATE SKIP LOCKED", dbB.queries.some((q) => q.sql.includes("FOR UPDATE SKIP LOCKED")));
+check("2xx: due claim uses FOR UPDATE SKIP LOCKED", dbB.queries.some((q) => q.sql.includes("FOR UPDATE SKIP LOCKED")));
 check("2xx: exactly one HTTP call to the endpoint url", callsB.length === 1 && callsB[0].url === ENDPOINT_URL);
 const sigB = callsB[0].headers["Spiral-Signature"];
 check("2xx: request carries a v1 HMAC signature", typeof sigB === "string" && /^v1=[0-9a-f]{64}$/.test(sigB));
@@ -303,7 +309,57 @@ check(
   rE.attempted === 0 && rE.deadLettered === 1 && rowE.status === "dead-lettered" && rowE.last_error === "endpoint-or-payload-missing",
 );
 
-// --- 6. Never throws ---
+// --- 6. Bounded runs, no duplicates, no stale events ---
+const dbBulk = new FakeWebhookQueueDb();
+for (let i = 0; i < 12; i++) await enqueueDeliveryDb(dbBulk, endpoint, demoPayload(), NOW_MS + i);
+const bulkCalls: CapturedCall[] = [];
+const bulkNow = NOW_MS + 1000;
+const limits = { maxDeliveries: 5, budgetMs: 60_000 };
+const bulk1 = await processDueDeliveriesDb(dbBulk, [endpoint], capturingFetch(200, bulkCalls), bulkNow, limits);
+check("a run stops at its limit and leaves the rest pending", bulk1.delivered === 5 && bulk1.stillPending === 7, JSON.stringify(bulk1));
+await processDueDeliveriesDb(dbBulk, [endpoint], capturingFetch(200, bulkCalls), bulkNow, limits);
+await processDueDeliveriesDb(dbBulk, [endpoint], capturingFetch(200, bulkCalls), bulkNow, limits);
+const bulkIds = bulkCalls.map((call) => call.headers["Spiral-Idempotency-Key"]);
+const queuedIds = [...dbBulk.rows.values()].map((row) => row.event_id);
+check("the next runs send the rest, oldest first, each once", bulkIds.join() === queuedIds.join(), `sent=${bulkIds.length}`);
+
+const dbBudget = new FakeWebhookQueueDb();
+for (let i = 0; i < 3; i++) await enqueueDeliveryDb(dbBudget, endpoint, demoPayload(), NOW_MS);
+const slowFetch = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  return new Response("{}");
+};
+const slow = await processDueDeliveriesDb(dbBudget, [endpoint], slowFetch, NOW_MS, { maxDeliveries: 100, budgetMs: 20 });
+check("a run starts nothing new once its time is up", slow.attempted === 1 && slow.stillPending === 2, JSON.stringify(slow));
+
+const dbTwo = new FakeWebhookQueueDb();
+for (let i = 0; i < 6; i++) await enqueueDeliveryDb(dbTwo, endpoint, demoPayload(), NOW_MS);
+const twoCalls: CapturedCall[] = [];
+await Promise.all([
+  processDueDeliveriesDb(dbTwo, [endpoint], capturingFetch(200, twoCalls), NOW_MS),
+  processDueDeliveriesDb(dbTwo, [endpoint], capturingFetch(200, twoCalls), NOW_MS),
+]);
+check(
+  "two workers at once send each delivery once",
+  twoCalls.length === 6 && new Set(twoCalls.map((call) => call.headers["Spiral-Idempotency-Key"])).size === 6,
+  `sent=${twoCalls.length}`,
+);
+
+const dbOld = new FakeWebhookQueueDb();
+await enqueueDeliveryDb(dbOld, endpoint, demoPayload(), NOW_MS - MAX_PENDING_AGE_MS - 1);
+await enqueueDeliveryDb(dbOld, endpoint, demoPayload(), NOW_MS - MAX_PENDING_AGE_MS + 1);
+const oldCalls: CapturedCall[] = [];
+const oldRun = await processDueDeliveriesDb(dbOld, [endpoint], capturingFetch(200, oldCalls), NOW_MS);
+const oldRow = [...dbOld.rows.values()][0];
+check(
+  "an event older than the limit is set aside, not sent",
+  oldCalls.length === 1 && oldRun.delivered === 1 && oldRun.deadLettered === 1 &&
+    oldRow.status === "dead-lettered" && oldRow.last_error === "expired",
+  JSON.stringify(oldRun),
+);
+check("and stays available for inspection", (await listDeadLetteredDb(dbOld)).length === 1);
+
+// --- 6b. Never throws ---
 const downDb = new FakeWebhookQueueDb();
 downDb.failNext = true;
 const rDown = await processDueDeliveriesDb(downDb, [endpoint], capturingFetch(200, []), NOW_MS);

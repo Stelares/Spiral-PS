@@ -272,7 +272,7 @@ const delivery2 = enqueueWebhookDelivery(endpoint, signedEvent, NOW_MS);
 let now = NOW_MS;
 for (let attempt = 1; attempt <= 5; attempt++) {
   result = await processDueDeliveries([endpoint], payloads, failFetch, now);
-  const d = listWebhookDeliveries()[0];
+  const d = delivery2;
   if (attempt < 5) {
     check(`attempt ${attempt} failure schedules a retry`, d.status === "pending" && d.attempts === attempt && d.nextAttemptAt === now + WEBHOOK_RETRY_DELAYS_MS[attempt - 1]);
     now = d.nextAttemptAt as number;

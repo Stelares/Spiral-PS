@@ -175,7 +175,8 @@ export function computeOptionalSignals(links: readonly OptionalSignalLink[]): Op
  * a runtime check on the caller — there is no input that makes it
  * true.
  */
-export function lightSignalsCanGrantSeal(_lightPoints: number): boolean {
+export function lightSignalsCanGrantSeal(lightPoints: number): boolean {
+  void lightPoints;
   return false;
 }
 

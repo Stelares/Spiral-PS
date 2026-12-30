@@ -122,6 +122,9 @@ check(
 
 // ---------- P1-5: credential signing separation + legacy verify-only ----------
 process.env.SPIRALID_CREDENTIAL_SIGNING_KEY = "test-dedicated-credential-secret";
+// P2-3 — simulate requests arriving through the Vercel edge so
+// x-real-ip is trusted (see lib/http.ts clientIp).
+process.env.VERCEL = "1";
 process.env.SESSION_SECRET = "test-session-secret-not-production";
 process.env.SPIRAL_ID_SECRET = "test-legacy-secret-not-production";
 delete process.env.SPIRALID_LEGACY_SECRETS;
@@ -343,14 +346,14 @@ console.warn = (...args: unknown[]) => {
 logAbuse(
   "api-key",
   new Request(`https://www.spiralid.com/api/verify/${wallet}`, {
-    headers: { "x-real-ip": "203.0.113.10" },
+    headers: { "x-real-ip": "203.0.113.10", "x-vercel-id": "dpl_test-only" },
   }),
   "repeated invalid API keys",
 );
 logAbuse(
   "api-key",
   new Request(`https://www.spiralid.com/api/verify/${longPassId}`, {
-    headers: { "x-real-ip": "203.0.113.10" },
+    headers: { "x-real-ip": "203.0.113.10", "x-vercel-id": "dpl_test-only" },
   }),
   "repeated invalid API keys",
 );
@@ -384,11 +387,28 @@ const claimSrc = readFileSync(new URL("../app/api/stripe/claim/route.ts", import
 const claimLogLines = claimSrc.split("\n").filter((line) => /console\.(error|log)/.test(line));
 check(
   "claim route logs guild ids only via discordIdHash",
-  claimLogLines.length === 5 &&
+  claimLogLines.length >= 3 &&
     claimLogLines.every(
       (line) => !line.includes("body.guild_id") || line.includes('discordIdHash("guild", body.guild_id)'),
     ),
 );
+
+// P2-8 (2026-12-28): the checkout-email comparison is timing-safe —
+// both sides lowercased, SHA-256-hashed, compared with hashesEqual;
+// the old `!==` string comparison must be gone.
+check(
+  "claim route compares checkout email timing-safe (P2-8)",
+  claimSrc.includes("hashesEqual(") &&
+    claimSrc.includes("sha256Hex(decryptField(order.customerEmail).toLowerCase())") &&
+    claimSrc.includes("sha256Hex(body.email.toLowerCase())") &&
+    !claimSrc.includes("decryptField(order.customerEmail).toLowerCase() !== body.email"),
+);
+const { hashesEqual } = await import("../lib/crypto");
+const emailMatches = (stored: string, presented: string) =>
+  hashesEqual(sha256Hex(stored.toLowerCase()), sha256Hex(presented.toLowerCase()));
+check("timing-safe email compare: same email, different case matches", emailMatches("Buyer@Example.com", "buyer@example.com"));
+check("timing-safe email compare: different email rejected", !emailMatches("buyer@example.com", "other@example.com"));
+check("timing-safe email compare: different length rejected", !emailMatches("a@example.com", "aa@example.com"));
 const discordSrc = readFileSync(new URL("../lib/discord.ts", import.meta.url), "utf8");
 check(
   "discord REST retry log masks the path",

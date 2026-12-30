@@ -89,7 +89,10 @@ export default async function TransparencyPage() {
             </section>
             <section className="card feature-card">
               <h3>{d.openSource}</h3>
-              <p>{d.openSourceText}</p>
+              <p>
+                {d.openSourceText}
+                <a href="https://github.com/Stelares/Spiral-PS">github.com/Stelares/Spiral-PS</a>.
+              </p>
             </section>
           </div>
         </section>

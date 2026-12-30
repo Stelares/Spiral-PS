@@ -1,12 +1,15 @@
 /**
- * Dashboard end-to-end checks against production with a throwaway wallet
- * (no funds): sign-in, session, handle valid/invalid, visibility toggle,
- * score recheck, public API, logout. Leaves the test pass private with no
- * handle. Run: bun scripts/e2e-dashboard-check.ts
+ * Dashboard end-to-end checks with a throwaway wallet (no funds):
+ * sign-in, session, handle valid/invalid, visibility toggle, score
+ * recheck, public API, logout. Leaves the test pass private with no
+ * handle. They write rows, so they run against a local server unless
+ * another host is allowed on purpose (scripts/write-target.ts).
+ * Run: bun scripts/e2e-dashboard-check.ts
  */
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { requireWriteTarget } from "./write-target";
 
-const BASE = "https://www.spiralid.com";
+const BASE = requireWriteTarget();
 const account = privateKeyToAccount(generatePrivateKey());
 const address = account.address.toLowerCase();
 const handle = `dash_${Math.random().toString(36).slice(2, 10)}`;

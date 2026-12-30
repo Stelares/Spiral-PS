@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminNotFoundResponse, logAdminAction, requireAdmin } from "@/lib/admin";
-import { RATE_LIMIT_60_PER_MIN, guardIpLimit } from "@/lib/http";
+import { RATE_LIMIT_60_PER_MIN, guardIpLimit, guardOrigin } from "@/lib/http";
 import {
   getGuildPlan,
   isPlanId,
@@ -30,6 +30,12 @@ export async function GET(request: Request) {
  * Body: { guildId, plan, endsAt? } (endsAt ISO, required for campaign).
  */
 export async function POST(request: Request) {
+  // P2-1 (2026-12-28): CSRF origin check first, same pattern as
+  // every other session-cookie POST (guardedRoute / recovery-codes).
+  // These are the highest-privilege mutating routes (set guild plan);
+  // SameSite=Lax alone does not stop same-site or subdomain attacks.
+  const origin = guardOrigin(request);
+  if (origin) return origin;
   const limited = await guardIpLimit(request, "admin", RATE_LIMIT_60_PER_MIN);
   if (limited) return limited;
   const session = await requireAdmin();

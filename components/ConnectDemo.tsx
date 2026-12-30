@@ -55,7 +55,8 @@ export default function ConnectDemo({ dict = en }: { dict?: Dictionary }) {
       });
       // Full navigation: /api/connect/authorize is a route handler,
       // not a page, so client-side routing cannot reach it.
-      window.location.href = `/api/connect/authorize?${params.toString()}`;
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- OAuth authorize is a route handler
+      window.location.assign(`/api/connect/authorize?${params.toString()}`);
     } finally {
       setRunning(false);
     }

@@ -1,19 +1,22 @@
 import { z } from "zod";
-import { RATE_LIMIT_5_PER_MIN, RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
+import { RATE_LIMIT_5_PER_MIN, RATE_LIMIT_10_PER_MIN, RATE_LIMIT_WINDOW_1M_MS, fail, guardIpLimit, guardOrigin, handleError, ok, rateLimit, readJson } from "@/lib/http";
 import { createIdentitySession } from "@/lib/session";
-import { verifyRecoveryCode } from "@/lib/auth-identity";
+import { consumeRecoveryCode, getLinkedWalletAddress, verifyRecoveryCode } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  identityId: z.string().min(1, "Identity id is required"),
-  code: z.string().min(1, "Recovery code is required"),
+  identityId: z.string().min(1).max(128).optional(),
+  code: z.string().min(1, "Recovery code is required").max(128),
 });
 
 /**
  * Slice A — sign in with a single-use recovery code.
- * 5 attempts/min per identity. A valid code is consumed (marked used)
- * and a fresh identity session is minted. The session records the
+ * The code alone is enough: it is 128 random bits and people never see
+ * their identity id. When a caller does send identityId, the code must
+ * belong to it (5 attempts/min per identity). A valid code is consumed
+ * (marked used) and a fresh identity session is minted, with the linked
+ * wallet restored like any other wallet-free sign-in. The session records the
  * method as 'recovery' and carries no verification claim: a recovery
  * code proves account ownership, never humanity.
  */
@@ -21,21 +24,25 @@ export async function POST(request: Request) {
   try {
     const origin = guardOrigin(request);
     if (origin) return origin;
-    const { identityId, code } = bodySchema.parse(await readJson(request));
-    // Stage 1: the per-identity limit alone is bypassable by
-    // rotating identityId (attacker-controlled string). The per-IP
-    // limit bounds total guessing from one network; 20/min still
-    // leaves room for a real user mistyping a code.
-    const limited = await guardIpLimit(request, "recover-ip", RATE_LIMIT_20_PER_MIN, { withHeaders: true });
+    const { identityId: requestedId, code } = bodySchema.parse(await readJson(request));
+    // The per-IP limit bounds total guessing from one network; 10/min
+    // still leaves room for a real user mistyping a code.
+    const limited = await guardIpLimit(request, "recover-ip", RATE_LIMIT_10_PER_MIN, { withHeaders: true });
     if (limited) return limited;
-    if (!(await rateLimit(`recover:${identityId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
+    if (requestedId && !(await rateLimit(`recover:${requestedId}`, RATE_LIMIT_5_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many attempts. Try again in a minute.", 429, "RATE_LIMITED");
     }
-    const valid = await verifyRecoveryCode(identityId, code);
-    if (!valid) return fail("Invalid recovery code", 401, "INVALID_RECOVERY_CODE");
+    const identityId = requestedId
+      ? (await verifyRecoveryCode(requestedId, code)) ? requestedId : null
+      : await consumeRecoveryCode(code);
+    if (!identityId) return fail("Invalid recovery code", 401, "INVALID_RECOVERY_CODE");
     await createIdentitySession(
       identityId,
-      { address: null, methods: ["recovery"] },
+      {
+        address: await getLinkedWalletAddress(identityId).catch(() => null),
+        methods: ["recovery"],
+        signedInAt: Date.now(),
+      },
       new URL(request.url).host,
     );
     return ok({ identityId });

@@ -58,19 +58,23 @@ export async function POST(request: Request) {
     res.headers.set("RateLimit-Remaining", "0");
     return res;
   }
+  const rawBody = await request.text();
+  if (rawBody.length > MAX_BODY_BYTES) {
+    return oauthError("invalid_request", "Request body too large", 400);
+  }
   const params = new URLSearchParams();
   try {
     if (contentType.includes("application/json")) {
-      const body: unknown = await request.json();
+      const body: unknown = rawBody ? JSON.parse(rawBody) : null;
       if (body && typeof body === "object") {
         for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
           if (typeof value === "string") params.set(key, value);
         }
       }
     } else {
-      const form = await request.formData();
+      const form = new URLSearchParams(rawBody);
       form.forEach((value, key) => {
-        if (typeof value === "string") params.set(key, value);
+        params.set(key, value);
       });
     }
   } catch {
@@ -142,6 +146,7 @@ export async function POST(request: Request) {
       scopes: grant.scopes,
       nonce: grant.nonce,
       profile: grant.profile,
+      owner: grant.owner,
     });
     return NextResponse.json(tokens, {
       headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
@@ -171,6 +176,11 @@ export async function POST(request: Request) {
       const reason = (error as Error).message;
       if (reason === "invalid_scope") {
         return oauthError("invalid_scope", "requested scope exceeds the granted scope", 400);
+      }
+      if (reason === "temporarily_unavailable") {
+        const res = oauthError("temporarily_unavailable", "Try again with the same refresh token", 503);
+        res.headers.set("Retry-After", "5");
+        return res;
       }
       return oauthError("invalid_grant", reason, 400);
     }

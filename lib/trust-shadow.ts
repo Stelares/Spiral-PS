@@ -24,6 +24,7 @@ import {
   type HistoryProvider,
 } from "./history-provider";
 import { isAddress } from "./address";
+import { maskSensitiveInText } from "./mask";
 
 /**
  * Trust Engine V2 — SHADOW MODE (live in production, decides NOTHING).
@@ -33,8 +34,7 @@ import { isAddress } from "./address";
  * seals, eligibility, Verified Human, the public API's
  * `verifiedHuman`, Discord grants, and every V1 contract. Nothing
  * in this module can change a seal, a score, or a response — it only
- * observes and, when the caller asks, shapes an extra experimental
- * field for the response.
+ * observes.
  *
  * Privacy (deliberate, minimal):
  *  - The shadow row stores NO wallet address, NO pass id, NO
@@ -166,8 +166,8 @@ export function shadowRowFromTrustEngine(
  * Compute V2 for a live HumanityResult and record the shadow row.
  * Never throws and never blocks the caller's decision: every failure
  * (flag off, DB down, age lookup timeout) degrades to "no row" and a
- * console warning. The returned V2 result is for the caller's
- * optional experimental field only — never for a decision.
+ * console warning. The returned V2 result is for
+ * tests only — never for a decision or a response.
  *
  * `agePromise` (optional): a `lookupWalletAgeDays` call the caller
  * started in parallel with the V1 score read, so the age lookup
@@ -347,7 +347,7 @@ export async function recordTrustShadow(
       let failureReason: string | null = null;
       const signal = await Promise.race([
         solanaPromise.catch((error: unknown) => {
-          failureReason = error instanceof Error ? error.message : String(error);
+          failureReason = maskSensitiveInText(error instanceof Error ? error.message : String(error));
           return null;
         }),
         new Promise<null>((resolve) =>
@@ -406,7 +406,7 @@ export async function recordTrustShadow(
     // Phase 8: attach the Solana shadow observation to the returned
     // result when one was attempted — the engine never computes it,
     // and the row builder (`shadowRowFromTrustEngine`) and the
-    // experimental response field read it from here. Attached only
+    // tests read it from here. Attached only
     // when the caller supplied a Solana address, so existing
     // callers see a byte-identical V2 result.
     if (solanaObservation !== null) {
@@ -441,7 +441,7 @@ export async function recordTrustShadow(
     }
     return v2;
   } catch (error) {
-    console.warn("[trust-shadow] failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    console.warn("[trust-shadow] failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     return null;
   }
 }
@@ -486,7 +486,7 @@ async function insertShadowRow(db: Pool, row: TrustShadowRow): Promise<void> {
       ],
     )
     .catch((error: unknown) => {
-      console.warn("[trust-shadow] insert failed (non-fatal)", error instanceof Error ? error.message : String(error));
+      console.warn("[trust-shadow] insert failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     });
 }
 
@@ -523,7 +523,7 @@ export async function recordTrustShadowSocial(
     }
     return v2;
   } catch (error) {
-    console.warn("[trust-shadow] social failed (non-fatal)", error instanceof Error ? error.message : String(error));
+    console.warn("[trust-shadow] social failed (non-fatal)", maskSensitiveInText(error instanceof Error ? error.message : String(error)));
     return null;
   }
 }
@@ -540,52 +540,6 @@ export function startWalletAgeLookup(
 ): Promise<number | null> {
   const multiChain = opts.multiChain ?? true;
   return (multiChain ? lookupWalletAgeDaysMultiChain(address) : lookupWalletAgeDays(address)).catch(() => null);
-}
-
-/**
- * The experimental opt-in response field. Additive only, clearly
- * labelled: it NEVER changes `score`, `isVerified`, or any seal.
- * The caller includes it only when the user explicitly opted in.
- * When the shadow recorded a Solana observation (the caller
- * supplied a Solana address), it rides along as `solanaShadow`
- * — the same aggregate observation as the row, still `live:
- * false`, `points: 0`, never a decision input.
- */
-export function experimentalTrustV2Field(v2: TrustEngineResult): Record<string, unknown> {
-  return {
-    experimental: true,
-    version: v2.version,
-    method: v2.method,
-    reputation: v2.reputation.score,
-    trust: v2.trust.score,
-    sybilResistance: v2.sybilResistance.score,
-    composite: v2.composite,
-    deltaVsLegacy: v2.deltaVsLegacy,
-    labels: v2.labels,
-    walletAgeTier: v2.labels.find((l) => l.startsWith("wallet-age-")) ?? "wallet-age-unknown",
-    partial: v2.partial,
-    ...(v2.solanaShadow !== undefined ? { solanaShadow: v2.solanaShadow } : {}),
-    // Funding-cluster flag (Area 2, shadow-only): present only
-    // when the caller computed experimental signals with a cluster
-    // batch — no live caller does yet, so this field is normally
-    // absent. Hashes and counts only; the note carries the
-    // CEX hot-wallet caveat in plain words, because a shared
-    // funder is NOT proof of Sybil. Flag only, never a penalty,
-    // never a score or seal input.
-    ...(v2.experimental?.clusterFlag
-      ? {
-          cluster: {
-            sharedFunderWith: v2.experimental.clusterFlag.size,
-            risk: v2.experimental.clusterFlag.risk,
-            fundingSourceHash: v2.experimental.clusterFlag.fundingSourceHash,
-            note:
-              `Shared funder with ${v2.experimental.clusterFlag.size} wallets — flag only, not a penalty. ` +
-              "A shared funder is not proof of Sybil: a centralised-exchange hot wallet funds unrelated users the same way.",
-          },
-        }
-      : {}),
-    note: "Experimental Trust Engine v2 preview — does not affect your score, seal, or eligibility. V1 remains the only decision.",
-  };
 }
 
 /** Aggregate-only summary over the shadow table (counts and means, no rows).

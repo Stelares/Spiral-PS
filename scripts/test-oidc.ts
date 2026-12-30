@@ -32,6 +32,8 @@ process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
 
 const {
   buildAuthorizeUrl,
+  consumeOidcState,
+  createMemoryOidcStateStoreForTests,
   discoverProvider,
   exchangeCode,
   getProviderStatus,
@@ -40,9 +42,11 @@ const {
   newOidcState,
   providerNotConfiguredBody,
   providerSubjectHash,
+  recordOidcState,
   resolveOidcLogin,
   isSafeConnectReturn,
   sanitizeNext,
+  setOidcStateStore,
   signOidcState,
   verifyIdToken,
   verifyOidcState,
@@ -68,6 +72,7 @@ rsaJwk.kid = "mock-rsa-key-1";
 const GOOGLE_ISSUER = "https://accounts.google.com";
 
 let currentIdToken = "";
+const lastTokenRequest: { value: { headers?: Record<string, string>; body?: string } | null } = { value: null };
 async function makeIdToken(overrides: {
   sub?: string;
   iss?: string;
@@ -99,7 +104,7 @@ async function makeIdToken(overrides: {
   return withNonce.sign(key);
 }
 
-const mockFetch = (async (url: unknown) => {
+const mockFetch = (async (url: unknown, init?: unknown) => {
   const href = String(url);
   const json = (data: unknown) => new Response(JSON.stringify(data), {
     headers: { "Content-Type": "application/json" },
@@ -118,6 +123,9 @@ const mockFetch = (async (url: unknown) => {
     return json({ keys: [rsaJwk] });
   }
   if (href.endsWith("/token")) {
+    // P2-6: capture the token request so the test can prove the
+    // client secret is sent exactly once (Basic header, not body).
+    lastTokenRequest.value = init as { headers?: Record<string, string>; body?: string };
     return json({
       id_token: currentIdToken,
       access_token: "mock-access-token",
@@ -207,8 +215,8 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
   const signed = signOidcState(state);
   const back = verifyOidcState(signed);
   check("state cookie round-trips", back?.state === state.state && back?.nonce === state.nonce && back?.next === "/auth/account");
-  const tampered = signed.slice(0, -2) + "xx";
-  check("tampered state cookie rejected", verifyOidcState(tampered) === null);
+  const tampered = `${signed[0] === "A" ? "B" : "A"}${signed.slice(1)}`;
+  check("tampered state cookie rejected", tampered !== signed && verifyOidcState(tampered) === null);
   const old = signOidcState({ ...state, createdAt: Date.now() - 11 * 60_000 });
   check("state older than 10 min rejected", verifyOidcState(old) === null);
   const future = signOidcState({ ...state, createdAt: Date.now() + 10 * 60_000 });
@@ -219,6 +227,7 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
 // --- 6. sanitizeNext ----------------------------------------------------------
 check("sanitizeNext allows same-origin paths", sanitizeNext("/dashboard") === "/dashboard" && sanitizeNext("/auth/account") === "/auth/account");
 check("sanitizeNext rejects absolute + protocol-relative URLs", sanitizeNext("https://evil.com") === undefined && sanitizeNext("//evil.com") === undefined);
+check("sanitizeNext accepts only plain local paths", ["/\t/a.example", "/\n/a.example", "/\r/a.example"].every((next) => sanitizeNext(next) === undefined));
 check("sanitizeNext rejects /api/* and backslashes", sanitizeNext("/api/auth/logout") === undefined && sanitizeNext("/dash\\board") === undefined);
 
 // --- 7. Identity resolution (in-memory fake store) ---------------------------
@@ -344,6 +353,77 @@ function makeFakeStore(): OidcIdentityStore & {
   check("isSafeConnectReturn rejects unknown param",
     isSafeConnectReturn("/api/connect/authorize?client_id=x&redirect_uri=y&evil=1") === false);
   check("isSafeConnectReturn rejects empty/null", isSafeConnectReturn("") === false && isSafeConnectReturn(null) === false && isSafeConnectReturn(undefined) === false);
+}
+
+// --- 10. P2-6: single-use state, HKDF key, single client-secret send -------
+{
+// Single-use store (fresh in-memory store for this test).
+setOidcStateStore(createMemoryOidcStateStoreForTests());
+const state = newOidcState("google", "/auth/account");
+check("recordOidcState accepts a fresh state", (await recordOidcState(state.state)) === true);
+check("recordOidcState refuses the same state twice", (await recordOidcState(state.state)) === false);
+check("consumeOidcState succeeds exactly once", (await consumeOidcState(state.state)) === true);
+check("consumeOidcState refuses a replayed state", (await consumeOidcState(state.state)) === false);
+check("consumeOidcState refuses a never-recorded state", (await consumeOidcState("never-recorded-state")) === false);
+// Stateles signature verification still works alongside the store.
+const signed = signOidcState(state);
+check("signed state still verifies after consume (signature layer unchanged)",
+  verifyOidcState(signed)?.state === state.state);
+setOidcStateStore(null);
+}
+
+// --- 10b. P2-6: HKDF-derived state key (raw SESSION_SECRET no longer signs) --
+{
+  const state = newOidcState("google");
+  const signed = signOidcState(state);
+  check("state signed under the HKDF key verifies", verifyOidcState(signed)?.state === state.state);
+  const rawSecret = Buffer.from(process.env.SESSION_SECRET ?? "");
+  check("state does NOT verify under the raw SESSION_SECRET",
+    verifyOidcState(signed, rawSecret) === null);
+  // P2-11: no secret at all -> throw, not a dev-fallback signature.
+  delete process.env.SESSION_SECRET;
+  let threw = false;
+  try {
+    signOidcState(state);
+  } catch {
+    threw = true;
+  }
+  check("signOidcState throws with SESSION_SECRET unset (no dev fallback)", threw);
+  process.env.SESSION_SECRET = "test-only-oidc-secret-not-production";
+}
+
+// --- 10c. P2-6: exchangeCode sends the client secret exactly once -----------
+{
+  lastTokenRequest.value = null;
+  currentIdToken = await makeIdToken({ nonce: NONCE, email: "dev@example.com" });
+  await exchangeCode("google", "mock-code", "https://www.spiralid.com/api/auth/oidc/google/callback", discovered, mockFetch);
+  const captured = lastTokenRequest.value as { headers?: Record<string, string>; body?: string } | null;
+  check("token endpoint was called", captured !== null);
+  if (!captured) throw new Error("token endpoint was not called");
+  const body = new URLSearchParams(captured.body ?? "");
+  const auth = captured.headers?.Authorization ?? "";
+  const basic = Buffer.from(auth.replace(/^Basic /, ""), "base64").toString("utf8");
+  check("exchangeCode sends no client_secret in the POST body", !body.has("client_secret"));
+  check("exchangeCode sends the secret once via Basic auth",
+    auth.startsWith("Basic ") && basic === "test-google-client-id:test-google-client-secret");
+  check("exchangeCode still sends grant_type/code/redirect_uri/client_id in the body",
+    body.get("grant_type") === "authorization_code" && body.get("code") === "mock-code" &&
+    body.get("redirect_uri") === "https://www.spiralid.com/api/auth/oidc/google/callback" &&
+    body.get("client_id") === "test-google-client-id");
+}
+
+// --- 10d. P2-6: nonce comparison is timing-safe (non-string nonce rejected) --
+{
+  // A numeric nonce in the payload must not compare equal to anything.
+  const numericNonce = await new SignJWT({ nonce: 12345, email_verified: true })
+    .setProtectedHeader({ alg: "RS256", kid: "mock-rsa-key-1", typ: "JWT" })
+    .setIssuer(GOOGLE_ISSUER)
+    .setAudience("test-google-client-id")
+    .setSubject("google-sub-123")
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(rsaPrivate);
+  await expectVerifyReject("non-string nonce rejected", numericNonce, "12345");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

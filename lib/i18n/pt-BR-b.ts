@@ -80,7 +80,7 @@ export const ptBRB = {
       " é o identificador longo do passe (spiral_ + 32 caracteres hexadecimais). É um identificador público estável: a API sempre o retorna para um passe público, e você pode consultar um passe por ele, por @handle ou pelo código curto. Ele é público por design, não um segredo — mas para links, prefira o @handle ou o código curto. Ele pode ser descontinuado em uma versão futura da API, com aviso prévio; não há plano de removê-lo.",
     discordPrivacyTitle: "Como os IDs do Discord são armazenados",
     discordPrivacyText:
-      "IDs de servidor, usuário e cargo do Discord — e IDs de provedores sociais — nunca são armazenados em texto puro. As buscas usam um hash SHA-256 do ID (escopo spiral-db:discord:<escopo>:<id>), e a coluna do ID em si guarda texto cifrado AES-256-GCM (criptografia envelope: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados). O ID original só é descriptografado em memória quando o bot precisa enviá-lo ao Discord — para conceder ou remover um cargo, ou verificar participação — e para derivar a idade da conta a partir do snowflake do Discord. A migração foi concluída em 28 de dezembro de 2026 e verificada nas 15 colunas de ID, sem nenhum ID em texto puro restante. Limites honestos: o hash de busca é determinístico e os IDs do Discord são enumeráveis, então o hash sozinho não torna um ID irrecuperável para um atacante com uma cópia do banco de dados — a proteção é a criptografia. Endereços de carteira continuam armazenados em texto puro (são dados públicos on-chain); essa é uma decisão separada e documentada, fora desta migração.",
+      "IDs de usuário e cargo do Discord — e IDs de provedores sociais — são armazenados criptografados, não em texto puro. IDs de servidor também são criptografados, com três exceções que mantêm o ID do servidor em texto puro: o registro de decisões antiabuso, os contadores de verificações sem carteira por servidor e o registro interno de mudanças de plano feitas por um administrador. Nenhum dos três guarda ID de usuário do Discord ou endereço de carteira; o registro de decisões identifica o membro apenas por um hash. Nas colunas criptografadas, as buscas usam um hash SHA-256 do ID (escopo spiral-db:discord:<escopo>:<id>), e a coluna do ID em si guarda texto cifrado AES-256-GCM (criptografia envelope: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados). O ID original só é descriptografado em memória quando o bot precisa enviá-lo ao Discord — para conceder ou remover um cargo, ou verificar participação — e para derivar a idade da conta a partir do snowflake do Discord. A migração foi concluída em 28 de dezembro de 2026 e verificada nas 15 colunas de ID que ela abrange, sem nenhum ID em texto puro restante nelas. Limites honestos: o hash de busca é determinístico e os IDs do Discord são enumeráveis, então o hash sozinho não torna um ID irrecuperável para um atacante com uma cópia do banco de dados — a proteção é a criptografia. Endereços de carteira continuam armazenados em texto puro (são dados públicos on-chain); essa é uma decisão separada e documentada, fora desta migração.",
     scoreTitle: "Como funciona a pontuação",
     scoreText:
       "A pontuação de humanidade (0–100 pontos) é calculada em nosso servidor a partir da atividade on-chain real de uma carteira, lida de endpoints públicos de blockchain — sem documentos, sem biometria, e o cliente nunca fornece uma pontuação.",
@@ -154,9 +154,9 @@ export const ptBRB = {
       " em uma credencial significa que o dono atualmente tem o selo Verified Human (50+ pontos, human check recente, carteira ativa há mais de 90 dias — ou o selo legado de grandfathering). Para uma prova real de conhecimento zero, veja a seção Provas de conhecimento zero abaixo — o usuário prova que tem o selo com uma prova Groth16 e um nullifier por audiência, revelando ainda menos.",
     zkTitle: "Provas de conhecimento zero",
     zkText:
-      "Uma prova ZK da Spiral ID é uma prova Groth16 real (bn128, circuito circuits/spiral-human.circom em nosso repositório). O usuário registra um commitment Poseidon(secret, band) após obter o selo Verified Human e então prova no navegador que a faixa atende seu limite — sem revelar a carteira, a pontuação exata ou o segredo. A prova carrega um nullifier Poseidon(secret, audience), então não pode ser reutilizada na sua comunidade.",
+      "Uma prova ZK da Spiral ID é uma prova Groth16 real (bn128, circuito circuits/spiral-human.circom em nosso repositório). Quem tem o selo Verified Human registra um commitment Poseidon(secret, band) para a sua audiência e depois prova que conhece o segredo por trás dele — sem revelar a carteira, a pontuação exata ou o segredo. Cada audiência recebe seu próprio commitment, então duas comunidades não conseguem associar uma pessoa pelas provas. Ao verificar pela API, conferimos se o commitment foi feito para a sua audiência, se o selo continua válido, se a pontuação atual atende ao seu limite e se essa pessoa ainda não foi verificada para essa audiência.",
     zkScope:
-      "Escopo honesto: o servidor continua sendo o oráculo de pontuação que registra commitments, e a configuração confiável Groth16 foi uma cerimônia local de um único operador — uma cerimônia com várias partes é o próximo passo de nível de produção. Existe um runbook da cerimônia, mas nenhuma cerimônia foi realizada ainda: ainda falta uma decisão sobre os participantes e uma data. O ZK esconde qual carteira e pontuação; não prova a unicidade do humano por trás de várias carteiras.",
+      "Escopo honesto: o servidor continua sendo o oráculo de pontuação que registra commitments, e a configuração confiável Groth16 foi uma cerimônia local de um único operador — uma cerimônia com várias partes é o próximo passo de nível de produção. Existe um runbook da cerimônia, mas nenhuma cerimônia foi realizada ainda: ainda falta uma decisão sobre os participantes e uma data. O ZK esconde a carteira e a pontuação de você, não de nós: nosso servidor sabe qual passe registrou cada commitment. Ele não prova a unicidade de quem usa contas separadas. Conferir uma prova offline mostra apenas que a matemática está certa — registro, limite e uso único são confirmados pela API.",
     discordTitle: "Bot do Discord",
     discordTextA:
       "O bot da Spiral ID concede um cargo Verified Human a membros cujo Spiral Pass atende à regra do servidor — sem documentos, sem biometria. Uma verificação revogada nunca concede. Adicione-o a partir da ",
@@ -167,7 +167,7 @@ export const ptBRB = {
     discordTextD:
       "Anti-Sybil: um Spiral Pass se vincula a exatamente uma conta do Discord, e uma conta do Discord a exatamente um pass. O bot pede apenas a permissão Gerenciar Cargos — nunca Administrador — e não consegue ler mensagens. O próprio cargo do bot precisa ficar acima do cargo Verified Human em Configurações do Servidor → Cargos, ou o Discord recusa a concessão. As respostas são efêmeras: pontuações nunca são publicadas em seus canais.",
     discordTextE:
-      "Os planos são aplicados no bot, não apenas na página de preços: servidores Free verificam até 100 membros por mês civil (reverificações não contam duas vezes) e mantêm a regra de 50 pontos; Community e acima são ilimitados com pontuação mínima personalizada, mostrada em /stats com o uso deste mês. Planos pagos usam checkout seguro com Stripe em USD — planos mensais renovam pelo Stripe e podem ser cancelados a qualquer momento. Se você pagar sem escolher seu servidor primeiro, reivindique o plano em /pricing/success com a sessão de checkout e o e-mail usado no pagamento.",
+      "Os planos são aplicados no bot, não apenas na página de preços: servidores Free verificam até 100 membros por mês civil (reverificações não contam duas vezes) e mantêm a regra de 50 pontos; Community e acima são ilimitados com pontuação mínima personalizada, mostrada em /stats com o uso deste mês. Planos pagos usam checkout seguro com Stripe em USD — planos mensais renovam pelo Stripe e podem ser cancelados a qualquer momento. Se você pagar sem escolher seu servidor primeiro, reivindique o plano em /pricing/success com o e-mail usado no pagamento, conectado a uma conta vinculada a um admin desse servidor no Discord.",
     healthTitle: "Saúde",
     healthText: "Relata o status do banco de dados e dos RPCs para monitoramento.",
     helpTitle: "Precisa de ajuda?",
@@ -198,8 +198,8 @@ export const ptBRB = {
     teamTitle: "Quem constrói",
     teamCard: "Equipe",
     teamText: "A confirmar — nenhum time publicado ainda. O projeto é construído e operado sob o nome Spiral ID.",
-    openSource: "Código aberto",
-    openSourceText: "A confirmar — o código e o design de conhecimento zero ainda não foram publicados em um repositório público.",
+    openSource: "Código-fonte",
+    openSourceText: "O código e o design de conhecimento zero estão publicados em um repositório público. A aplicação tem o código-fonte disponível sob a Business Source License 1.1, que não é uma licença de código aberto; o SDK e os circuitos estão sob a Apache License 2.0. Veja ",
     securityEyebrow: "Segurança",
     securityTitle: "Reportar uma vulnerabilidade",
     securityContact: "Contato de segurança",
@@ -233,7 +233,7 @@ export const ptBRB = {
       "Existe uma exceção: carteiras verificadas pela primeira vez antes de 2026-12-18 mantêm o selo enquanto a pontuação estiver atual, sob a regra que valia então. Ela termina na primeira revalidação de 90 dias que cruza o limite de 90 dias, e uma carteira revogada perde o selo de qualquer forma.",
     sealNoteA: "A regra completa está na ",
     sealNoteB: " e em ",
-    sealNoteC: ". Nota: o cargo do Discord chamado “Verified Human” é concedido apenas pela pontuação hoje — não é a mesma regra do selo.",
+    sealNoteC: ". O cargo do Discord que um servidor define para “Verified Human” segue a mesma regra do selo, mais a pontuação mínima do próprio servidor. Servidores que ativam a verificação sem carteira também dão esse cargo a membros Community Verified, que não têm o selo.",
     ctaEyebrow: "Dúvidas",
     ctaTitle: "Falta alguma coisa aqui?",
     ctaTextA: "Assuntos legais vão para ",
@@ -320,15 +320,15 @@ export const ptBRB = {
       },
       {
         title: "Criptografado em repouso",
-        text: "Campos sensíveis — nonces de login e todos os IDs do Discord e de redes sociais — são criptografados em nosso banco de dados com criptografia envelope AES-256-GCM: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados. IDs do Discord e de redes sociais ainda são buscados apenas pelo hash SHA-256, nunca pelo ID original. O tráfego usa TLS com HSTS, o mesmo padrão das grandes plataformas.",
+        text: "Campos sensíveis — nonces de login, IDs de usuário do Discord e IDs de provedores sociais — são criptografados em nosso banco de dados com criptografia envelope AES-256-GCM: uma chave de dados nova por valor, protegida por uma chave-mestra mantida fora do banco de dados. Esses IDs são buscados pelo hash SHA-256. O tráfego usa TLS com HSTS, o mesmo padrão das grandes plataformas.",
       },
       {
         title: "Dados mínimos, mascarados por padrão",
         text: "Um Spiral Pass público mostra apenas seu selo, pontuação, carteira mascarada e data de entrada. A visibilidade é opcional e reversível no painel a qualquer momento.",
       },
       {
-        title: "IDs do Discord: com hash e criptografia",
-        text: "IDs do Discord e de redes sociais nunca são armazenados em texto puro em nosso banco de dados. Cada ID de servidor, usuário e cargo do Discord — e cada ID de provedor social — é armazenado apenas como um hash SHA-256 para buscas, com o próprio ID criptografado com AES-256-GCM. Um vazamento do banco de dados não expõe sua conta do Discord nem a ligação entre ela e sua carteira. O ID original só é descriptografado em memória, e só quando o bot precisa dele — para conceder um cargo ou verificar a participação em um servidor. Concluído em 28 de dezembro de 2026; verificado nas 15 colunas de ID, sem nenhum ID em texto puro restante. O hash, sozinho, é determinístico — é a criptografia, não o hash, que mantém os IDs ilegíveis.",
+        title: "Como armazenamos IDs do Discord",
+        text: "Seu ID de usuário do Discord e qualquer ID de provedor social são armazenados criptografados com AES-256-GCM, junto de um hash SHA-256 usado nas buscas — não em texto puro. O ID original só é descriptografado em memória, e só quando o bot precisa dele — para conceder um cargo ou verificar a participação em um servidor. IDs de servidor são criptografados da mesma forma, exceto em três registros internos que mantêm o ID do servidor em texto puro: o registro de decisões antiabuso, os contadores de verificações sem carteira por servidor e o registro de mudanças de plano feitas por um administrador. Nenhum dos três guarda seu ID de usuário do Discord ou o endereço da sua carteira. Um limite: o hash de busca é determinístico, então, sozinho, ele não torna um ID irrecuperável.",
       },
     ],
     ctaEyebrow: "Fale conosco",

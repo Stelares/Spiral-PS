@@ -14,7 +14,11 @@ import { normalizeAddress } from "./address";
 
 export interface SessionData {
   address: string;
+  /** When the user last really signed in. Linking a method and
+   *  rotating the token keep it; see sessionIsRecentlyAuthenticated. */
   createdAt: number;
+  /** When this token was issued: expiry and rotation count from here. */
+  issuedAt: number;
   /** The token's jti, when present (all sessions minted after the
    *  rotation change carry one). */
   jti?: string;
@@ -60,10 +64,11 @@ const MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 /**
  * P1-4 — rotation. A session older than this is exchanged for a fresh
  * token (new jti, old jti revoked) on the next authenticated call that
- * opts into rotation (today: GET /api/auth/session, which the
- * dashboard calls on load). A stolen cookie is therefore useful for
- * at most the rotation interval after the victim's next visit, not
- * the full 30 days. The 30-day absolute expiry is unchanged.
+ * opts into rotation (GET /api/auth/session, which the dashboard
+ * calls on load, and GET /api/auth/me, which the header calls on
+ * every page load). A stolen cookie is therefore useful for at most
+ * the rotation interval after the victim's next visit, not the full
+ * 30 days. The 30-day absolute expiry is unchanged.
  */
 export const SESSION_ROTATION_INTERVAL_SECONDS = 60 * 60 * 24 * 7;
 
@@ -110,9 +115,9 @@ function sessionEncryptionKey(secret: Uint8Array): Uint8Array {
 export const SESSION_LEGACY_JWT_CUTOFF_MS = Date.UTC(2026, 11, 31);
 export const SESSION_LEGACY_JWT_REMOVAL_DATE = "2027-01-31";
 
-/** Pure: does a session created at `createdAtMs` need rotation now? */
-export function sessionNeedsRotation(createdAtMs: number, nowMs = Date.now()): boolean {
-  return nowMs - createdAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
+/** Pure: does a token issued at `issuedAtMs` need rotation now? */
+export function sessionNeedsRotation(issuedAtMs: number, nowMs = Date.now()): boolean {
+  return nowMs - issuedAtMs >= SESSION_ROTATION_INTERVAL_SECONDS * 1000;
 }
 
 /** Pure: must a token minted at `createdAtMs` carry a jti? */
@@ -152,15 +157,46 @@ function secretKey(): Uint8Array {
   // SESSION_SECRET is the only session secret now. The legacy value
   // can no longer mint or validate sessions even if it still exists
   // as an env var — delete it in the Vercel dashboard to finish.
+  // P2-11 (2026-12-28): no dev-fallback literal. A missing secret
+  // used to silently mint sessions under a published constant
+  // whenever NODE_ENV was mis-set; now it throws in every
+  // environment. Local dev and tests must set SESSION_SECRET
+  // (see .env.example).
   const secret = process.env.SESSION_SECRET;
-  if (!secret && process.env.NODE_ENV === "production") {
-    throw new Error("SESSION_SECRET environment variable is required in production");
+  if (!secret) {
+    throw new Error("SESSION_SECRET environment variable is required");
   }
-  return new TextEncoder().encode(secret || "dev-fallback-secret-not-for-production");
+  return new TextEncoder().encode(secret);
 }
 
 export function isSessionConfigured(): boolean {
-  return Boolean(process.env.SESSION_SECRET) || process.env.NODE_ENV !== "production";
+  return Boolean(process.env.SESSION_SECRET);
+}
+
+/**
+ * P2-5 — step-up window for recovery codes and for adding or removing
+ * sign-in methods (lib/recent-sign-in.ts). It counts from the last real
+ * sign-in: rotation and linking carry the original time over.
+ */
+export const SESSION_RECENT_AUTH_MS = 15 * 60_000;
+
+/** Pure: was this sign-in (`createdAt`) within the recent-auth window? */
+export function sessionIsRecentlyAuthenticated(createdAtMs: number, nowMs = Date.now()): boolean {
+  return createdAtMs <= nowMs && nowMs - createdAtMs < SESSION_RECENT_AUTH_MS;
+}
+
+/**
+ * P1-4 (2026-12-28) — when server-side revocation is meaningful.
+ * True whenever a database is configured, or whenever the app runs
+ * in production (where a database is always expected). False only
+ * in dev/demo mode with no database configured, where there is no
+ * server-side session state to revoke and logout is cookie-only by
+ * design. Callers use it to decide whether a failed revocation is
+ * a real failure (surface it) or vacuous (nothing existed to
+ * revoke).
+ */
+export function isRevocationRequired(): boolean {
+  return process.env.NODE_ENV === "production" || getDb() !== null;
 }
 
 export interface ParsedSessionToken {
@@ -179,11 +215,12 @@ export interface ParsedSessionToken {
 export async function signSessionToken(
   claims: SessionClaims,
   secret: Uint8Array = secretKey(),
+  issuedAtSeconds: number = Math.floor(Date.now() / 1000),
 ): Promise<string> {
   return new EncryptJWT({ ...claims })
     .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setJti(randomUUID())
-    .setIssuedAt()
+    .setIssuedAt(issuedAtSeconds)
     .setExpirationTime(`${MAX_AGE_SECONDS}s`)
     .encrypt(sessionEncryptionKey(secret));
 }
@@ -277,66 +314,98 @@ export async function createSession(address: string, host?: string | null): Prom
  * ['wallet'], ['google'], ['recovery']). The session carries NO
  * verification claim: verification is read fresh from the DB by
  * lib/verification.ts, never snapshotted into the token.
+ *
+ * `signedInAt` is the time of the sign-in behind this session. When the
+ * caller does not say, re-issuing the session of the identity already
+ * signed in here keeps its time: only a proven sign-in may refresh it.
  */
 export async function createIdentitySession(
   identityId: string,
-  opts: { address?: string | null; methods: string[] },
+  opts: { address?: string | null; methods: string[]; signedInAt?: number },
   host?: string | null,
 ): Promise<void> {
+  const current = opts.signedInAt === undefined ? await getSession().catch(() => null) : null;
   const token = await signSessionToken({
     address: opts.address ? normalizeAddress(opts.address) : "",
-    createdAt: Date.now(),
+    createdAt: opts.signedInAt ?? (current?.identityId === identityId ? current.createdAt : Date.now()),
     identityId,
     methods: opts.methods.length > 0 ? opts.methods : ["wallet"],
   });
   await setSessionCookie(token, host);
 }
 
-/** Revokes one token by jti (server-side denylist, until its expiry). */
-async function revokeJti(jti: string, expSeconds: number): Promise<void> {
+/**
+ * Revokes one token by jti (server-side denylist, until its expiry).
+ * Returns true when the denylist row was recorded, false when there
+ * is no database to record it in or the write failed — callers must
+ * treat false as "not revoked" (P1-4), never as success.
+ */
+async function revokeJti(jti: string, expSeconds: number): Promise<boolean> {
   const db = getDb();
-  if (!db) return;
-  await ensureSchema(db);
-  await db.query(
-    `INSERT INTO v2_revoked_sessions (jti_hash, expires_at)
-     VALUES ($1, to_timestamp($2)) ON CONFLICT (jti_hash) DO NOTHING`,
-    [jtiHash(jti), expSeconds],
-  );
-  // Opportunistic cleanup of expired denylist rows.
-  await db.query("DELETE FROM v2_revoked_sessions WHERE expires_at <= now()");
+  if (!db) return false;
+  try {
+    await ensureSchema(db);
+    await db.query(
+      `INSERT INTO v2_revoked_sessions (jti_hash, expires_at)
+       VALUES ($1, to_timestamp($2)) ON CONFLICT (jti_hash) DO NOTHING`,
+      [jtiHash(jti), expSeconds],
+    );
+    // Opportunistic cleanup of expired denylist rows.
+    await db.query("DELETE FROM v2_revoked_sessions WHERE expires_at <= now()");
+    return true;
+  } catch (error) {
+    console.error("[session] revokeJti failed (fail closed)", (error as Error)?.message ?? error);
+    return false;
+  }
 }
 
 /**
  * P1-4 — revoke ALL sessions for an address ("sign out everywhere").
  * Records a watermark: any token whose iat predates it is rejected
  * by getSession, even if its jti was never individually revoked.
- * Returns false when there is no database to record it in (sessions
- * then still expire on their own, and per-token logout still works).
+ * Returns false when there is no database to record it in or the
+ * write failed (sessions then still expire on their own, and
+ * per-token logout still works) — callers must surface false,
+ * never report success (P1-4).
  */
 export async function revokeAllSessions(address: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
-  await ensureSchema(db);
-  await db.query(
-    `INSERT INTO v2_session_revocations (address, revoked_before)
-     VALUES ($1, now())
-     ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
-    [normalizeAddress(address)],
-  );
-  return true;
+  try {
+    await ensureSchema(db);
+    await db.query(
+      `INSERT INTO v2_session_revocations (address, revoked_before)
+       VALUES ($1, now())
+       ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
+      [normalizeAddress(address)],
+    );
+    return true;
+  } catch (error) {
+    console.error("[session] revokeAllSessions failed (fail closed)", (error as Error)?.message ?? error);
+    return false;
+  }
 }
 
 async function isAddressRevoked(address: string, issuedAtSeconds: number): Promise<boolean> {
   const db = getDb();
-  if (!db) return false;
-  await ensureSchema(db);
-  const { rows } = await db.query<{ revoked_before: Date }>(
-    "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
-    [normalizeAddress(address)],
-  );
-  const row = rows[0];
-  if (!row) return false;
-  return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+  // P1-4 (fail closed): when revocation status cannot be checked —
+  // no database in production, or the query failed — the session is
+  // treated as revoked. Dev/demo mode with no database keeps the old
+  // behaviour (no server-side state exists to check).
+  if (!db) return isRevocationRequired();
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query<{ revoked_before: Date }>(
+      "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
+      [normalizeAddress(address)],
+    );
+    const row = rows[0];
+    if (!row) return false;
+    return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+  } catch (error) {
+    console.error("[session] isAddressRevoked check failed (fail closed)", (error as Error)?.message ?? error);
+    return true;
+  }
 }
 
 /**
@@ -348,31 +417,100 @@ export function identityRevocationKey(identityId: string): string {
   return `identity:${identityId}`;
 }
 
-/** Revokes ALL identity sessions (any method) for one identity. */
+/** Revokes ALL identity sessions (any method) for one identity.
+ * Returns false when there is no database to record it in or the
+ * write failed — callers must surface false, never report success
+ * (P1-4). */
 export async function revokeAllIdentitySessions(identityId: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
-  await ensureSchema(db);
-  await db.query(
-    `INSERT INTO v2_session_revocations (address, revoked_before)
-     VALUES ($1, now())
-     ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
-    [identityRevocationKey(identityId)],
+  try {
+    await ensureSchema(db);
+    await db.query(
+      `INSERT INTO v2_session_revocations (address, revoked_before)
+       VALUES ($1, now())
+       ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()`,
+      [identityRevocationKey(identityId)],
+    );
+    return true;
+  } catch (error) {
+    console.error("[session] revokeAllIdentitySessions failed (fail closed)", (error as Error)?.message ?? error);
+    return false;
+  }
+}
+
+/**
+ * Ends every session of this person and replaces the one in this
+ * browser with a fresh token carrying only `next`. `addresses` are
+ * wallets whose sessions end too, such as the one just unlinked.
+ * Returns false when that could not be recorded; nothing is replaced
+ * then, and callers must say so.
+ */
+export async function endOtherSessions(
+  session: SessionData,
+  next: { address: string | null; methods: string[] },
+  addresses: (string | null)[],
+  host?: string | null,
+): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  const keys = new Set(
+    [session.address, ...addresses].filter((address): address is string => Boolean(address)).map(normalizeAddress),
   );
-  return true;
+  if (session.identityId) keys.add(identityRevocationKey(session.identityId));
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query<{ revoked_before: Date }>(
+      `INSERT INTO v2_session_revocations (address, revoked_before)
+       SELECT unnest($1::text[]), now()
+       ON CONFLICT (address) DO UPDATE SET revoked_before = now(), revoked_at = now()
+       RETURNING revoked_before`,
+      [[...keys]],
+    );
+    if (session.jti) await revokeJti(session.jti, Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS);
+    // Tokens carry whole seconds, so the new one is dated to the second
+    // after the watermark. Dated to the same second it would be refused.
+    const watermark = Math.max(...rows.map((row) => new Date(row.revoked_before).getTime()));
+    const token = await signSessionToken(
+      {
+        address: next.address ? normalizeAddress(next.address) : "",
+        createdAt: session.createdAt,
+        ...(session.identityId ? { identityId: session.identityId } : {}),
+        methods: next.methods,
+      },
+      secretKey(),
+      Math.floor(watermark / 1000) + 1,
+    );
+    await setSessionCookie(token, host);
+    return true;
+  } catch (error) {
+    console.error("[session] endOtherSessions failed (fail closed)", (error as Error)?.message ?? error);
+    return false;
+  }
 }
 
 async function isIdentityRevoked(identityId: string, issuedAtSeconds: number): Promise<boolean> {
   const db = getDb();
-  if (!db) return false;
-  await ensureSchema(db);
-  const { rows } = await db.query<{ revoked_before: Date }>(
-    "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
-    [identityRevocationKey(identityId)],
-  );
-  const row = rows[0];
-  if (!row) return false;
-  return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+  // P1-4 (fail closed): see isAddressRevoked — an uncheckable
+  // revocation status is treated as revoked.
+  if (!db) return isRevocationRequired();
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query<{ revoked_before: Date }>(
+      "SELECT revoked_before FROM v2_session_revocations WHERE address = $1",
+      [identityRevocationKey(identityId)],
+    );
+    const row = rows[0];
+    if (!row) return false;
+    return new Date(row.revoked_before).getTime() > issuedAtSeconds * 1000;
+  } catch (error) {
+    console.error("[session] isIdentityRevoked check failed (fail closed)", (error as Error)?.message ?? error);
+    return true;
+  }
+}
+
+function issuedAtMs({ iat, claims }: ParsedSessionToken): number {
+  return typeof iat === "number" ? iat * 1000 : claims.createdAt;
 }
 
 export async function getSession(): Promise<SessionData | null> {
@@ -383,17 +521,27 @@ export async function getSession(): Promise<SessionData | null> {
   if (!parsed) return null;
   const { claims, jti, iat } = parsed;
   // P1-4: individually revoked jti.
-  if (jti && (await isRevoked(jti))) return null;
-  // P1-4: revoke-all watermark (iat predates the revocation).
-  if (typeof iat === "number") {
-    if (claims.address && (await isAddressRevoked(claims.address, iat))) return null;
-    if (claims.identityId && (await isIdentityRevoked(claims.identityId, iat))) return null;
+  // Fail closed: when revocation status cannot be checked (no DB in
+  // production, or a DB error), the session is invalid. The check
+  // functions fail closed themselves; this catch is belt-and-braces
+  // so no throw here can ever validate a session.
+  try {
+    if (jti && (await isRevoked(jti))) return null;
+    // P1-4: revoke-all watermark (iat predates the revocation).
+    if (typeof iat === "number") {
+      if (claims.address && (await isAddressRevoked(claims.address, iat))) return null;
+      if (claims.identityId && (await isIdentityRevoked(claims.identityId, iat))) return null;
+    }
+  } catch {
+    return null;
   }
+  const issuedAt = issuedAtMs(parsed);
   return {
     address: claims.address,
     createdAt: claims.createdAt,
+    issuedAt,
     jti,
-    needsRotation: sessionNeedsRotation(claims.createdAt),
+    needsRotation: sessionNeedsRotation(issuedAt),
     ...(claims.identityId ? { identityId: claims.identityId } : {}),
     methods: claims.methods,
   };
@@ -401,9 +549,11 @@ export async function getSession(): Promise<SessionData | null> {
 
 /**
  * P1-4 — rotation, called by routes that run on a normal signed-in
- * visit (today: GET /api/auth/session). If the current token is older
- * than the rotation interval, the old jti is revoked and a fresh
- * token (new jti, fresh 30-day expiry) is set in the cookie.
+ * visit (GET /api/auth/session, which the dashboard calls on load,
+ * and GET /api/auth/me, which the header calls on every page load).
+ * If the current token is older than the rotation interval, the old
+ * jti is revoked and a fresh token (new jti, fresh 30-day expiry) is
+ * set in the cookie.
  * Returns "rotated" | "current" | "none" (no usable session).
  * Deliberately NOT called inside getSession: rotating on every read
  * would set cookies on public pages and break cached responses.
@@ -415,9 +565,17 @@ export async function rotateSessionIfDue(host?: string | null): Promise<"rotated
   const parsed = await parseSessionToken(token);
   if (!parsed) return "none";
   const { claims, jti, exp } = parsed;
-  if (claims.createdAt === 0 || !sessionNeedsRotation(claims.createdAt)) return "current";
+  if (claims.createdAt === 0 || !sessionNeedsRotation(issuedAtMs(parsed))) return "current";
   if (jti && typeof exp === "number") {
-    await revokeJti(jti, exp).catch(() => null);
+    // P1-4: never mint a fresh token while the old one cannot be
+    // revoked — otherwise the old token stays valid alongside the
+    // new one. In dev/demo mode with no database there is nothing
+    // to revoke, so rotation proceeds as before.
+    const revoked = await revokeJti(jti, exp).catch(() => false);
+    if (!revoked && isRevocationRequired()) {
+      console.error("[session] rotation refused: old jti could not be revoked (database unavailable)");
+      return "current";
+    }
   }
   // P1 — wallet-only session upgrade. A wallet-only token that has
   // reached rotation is re-issued as an identity session: the wallet
@@ -446,10 +604,9 @@ export async function rotateSessionIfDue(host?: string | null): Promise<"rotated
       // No database / link failure: re-issue the wallet-only claims.
     }
   }
-  // Re-issue with the SAME claims (address, identityId, methods)
-  // and a fresh createdAt — rotation must never silently drop an
-  // identity session back to wallet-only.
-  const fresh = await signSessionToken({ ...nextClaims, createdAt: Date.now() });
+  // Re-issue with the SAME claims — rotation must never silently drop
+  // an identity session back to wallet-only, nor count as a sign-in.
+  const fresh = await signSessionToken(nextClaims);
   await setSessionCookie(fresh, host);
   return "rotated";
 }
@@ -460,28 +617,49 @@ function jtiHash(jti: string): string {
 
 async function isRevoked(jti: string): Promise<boolean> {
   const db = getDb();
-  if (!db) return false;
-  await ensureSchema(db);
-  const { rows } = await db.query(
-    "SELECT 1 FROM v2_revoked_sessions WHERE jti_hash = $1 AND expires_at > now()",
-    [jtiHash(jti)],
-  );
-  return rows.length > 0;
+  // P1-4 (fail closed): see isAddressRevoked — an uncheckable
+  // revocation status is treated as revoked.
+  if (!db) return isRevocationRequired();
+  try {
+    await ensureSchema(db);
+    const { rows } = await db.query(
+      "SELECT 1 FROM v2_revoked_sessions WHERE jti_hash = $1 AND expires_at > now()",
+      [jtiHash(jti)],
+    );
+    return rows.length > 0;
+  } catch (error) {
+    console.error("[session] isRevoked check failed (fail closed)", (error as Error)?.message ?? error);
+    return true;
+  }
 }
 
-export async function clearSession(host?: string | null): Promise<void> {
+/**
+ * P1-4 — clears the session cookie and revokes the token's jti.
+ * Returns true when there was no jti-bearing token to revoke or
+ * the revocation was recorded; false when a jti existed but the
+ * revocation could not be recorded — callers must surface false
+ * instead of reporting a successful logout. The cookie is cleared
+ * either way (this browser is signed out); false means the token
+ * may still be usable from elsewhere until it expires.
+ */
+export async function clearSession(host?: string | null): Promise<boolean> {
   const store = await cookies();
   const token = store.get(COOKIE_NAME)?.value;
+  let revoked = true;
   if (token) {
     // parseSessionToken handles both JWE (current) and legacy JWS
     // tokens, so logout still revokes the jti either way.
     const parsed = await parseSessionToken(token).catch(() => null);
     if (parsed?.jti && typeof parsed.exp === "number") {
-      await revokeJti(parsed.jti, parsed.exp).catch(() => null);
+      revoked = await revokeJti(parsed.jti, parsed.exp).catch(() => false);
+      if (!revoked) {
+        console.error("[session] logout: session jti could not be revoked (database unavailable)");
+      }
     }
   }
   store.set(COOKIE_NAME, "", {
     ...cookieOptions(host),
     maxAge: 0,
   });
+  return revoked;
 }
