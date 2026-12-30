@@ -2,17 +2,16 @@
  * Browser-side ZK proving for Spiral ID (Groth16, bn128).
  *
  * Everything here runs on the user's device: the secret never leaves
- * the browser. snarkjs and circomlibjs are loaded lazily (dynamic
- * import) so the dashboard bundle stays small until the user actually
- * proves something.
+ * the browser. snarkjs is loaded lazily (dynamic import) so the
+ * dashboard bundle stays small until the user actually proves
+ * something. The commitment and nullifier come out of the circuit as
+ * public signals 0 and 1, so nothing here hashes them again.
  *
- * The commitment/nullifier math must match lib/zk.ts and the circuit
- * exactly: Poseidon(secret, band) and Poseidon(secret, audienceField),
- * with audienceField = SHA-256("spiral-id-zk-audience-v1\n" + audience)
- * mod the bn128 field prime.
+ * audienceField must match lib/zk.ts exactly:
+ * SHA-256("spiral-id-zk-audience-v1\n" + audience) mod the bn128
+ * field prime.
  */
 import { bytesToHex } from "./hex";
-import { composeScopedAudience } from "./zk-audience";
 /** Numeric score band (0 = below 50, 1 = 50–74, 2 = 75–100). Mirrors
  *  scoreBandIndex in lib/zk.ts — kept separate because this module
  *  runs in the browser and must not import node-only code. */
@@ -56,6 +55,9 @@ export const ZK_PROVE_TIMEOUT_MS = 60_000;
  * along as `cause` for debugging. Codes:
  * - `missing-secret`: no secret was supplied (nothing to prove with).
  * - `invalid-input`: secret/band/threshold/audience failed validation.
+ * - `wasm-blocked`: this page's policy does not allow WebAssembly. Only
+ *   documents served as the dashboard may use it (proxy.ts), so a tab
+ *   that opened on another page needs a reload.
  * - `artifact-load`: snarkjs or the wasm/zkey could not be loaded
  *   (offline, bad connection, blocked download).
  * - `proof-timeout`: proving ran past ZK_PROVE_TIMEOUT_MS.
@@ -65,6 +67,7 @@ export const ZK_PROVE_TIMEOUT_MS = 60_000;
 export type ZkProveErrorCode =
   | "missing-secret"
   | "invalid-input"
+  | "wasm-blocked"
   | "artifact-load"
   | "proof-timeout"
   | "proof-failed";
@@ -93,12 +96,12 @@ function isFieldElementString(value: unknown): value is string {
 
 /**
  * Warm the proving artifacts + snarkjs in the background (fire and
- * forget, never throws). Called after a commitment is registered —
- * the user is about to prove next, so the 2.2 MB download + module
- * load happen while they read the notice instead of on the prove
- * click. Everything lands in the HTTP/service-worker cache, so the
- * later proveHuman() call reuses it. Safe to call repeatedly: the
- * work runs at most once per page load.
+ * forget, never throws). Called when the user starts naming an
+ * audience, so the 2.2 MB download + module load happen while they
+ * type instead of on the click. Everything lands in the
+ * HTTP/service-worker cache, so the later proveHuman() call reuses
+ * it. Safe to call repeatedly: the work runs at most once per page
+ * load.
  */
 let preloadPromise: Promise<void> | null = null;
 export function preloadZkArtifacts(): Promise<void> {
@@ -116,8 +119,6 @@ export function preloadZkArtifacts(): Promise<void> {
   })();
   return preloadPromise;
 }
-
-export const ZK_SECRET_STORAGE_KEY = "spiral-zk-secret-v1";
 
 export async function zkHashToField(input: string): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -137,59 +138,6 @@ export function randomZkSecret(): string {
   crypto.getRandomValues(bytes);
   const hex = bytesToHex(bytes);
   return BigInt(`0x${hex}`).toString();
-}
-
-type PoseidonFn = (inputs: bigint[]) => Uint8Array;
-
-let poseidonPromise: Promise<{ fn: PoseidonFn; toString: (x: Uint8Array) => string }> | null = null;
-
-async function getPoseidon() {
-  poseidonPromise ??= (async () => {
-    const { buildPoseidon } = await import("circomlibjs");
-    const poseidon = (await buildPoseidon()) as unknown as PoseidonFn & {
-      F: { toString: (x: Uint8Array) => string };
-    };
-    return { fn: poseidon, toString: poseidon.F.toString };
-  })();
-  return poseidonPromise;
-}
-
-export async function computeCommitment(secret: string, band: number): Promise<string> {
-  if (!isFieldElementString(secret)) {
-    throw new Error("secret must be a bn128 field element");
-  }
-  if (!Number.isInteger(band) || band < 0 || band > 2) {
-    throw new Error("band must be 0, 1 or 2");
-  }
-  const { fn, toString } = await getPoseidon();
-  return toString(fn([BigInt(secret), BigInt(band)]));
-}
-
-export async function computeNullifier(secret: string, audience: string): Promise<string> {
-  if (!isFieldElementString(secret)) {
-    throw new Error("secret must be a bn128 field element");
-  }
-  if (typeof audience !== "string" || audience.length === 0) {
-    throw new Error("audience must be a non-empty string");
-  }
-  const { fn, toString } = await getPoseidon();
-  return toString(fn([BigInt(secret), BigInt(await audienceToFieldAsync(audience))]));
-}
-
-/**
- * Browser-side per-app / per-action nullifier. Same rule as the
- * server helper in lib/zk.ts: compose `<appId>.<actionId>` and
- * derive through the existing computeNullifier — the secret never
- * leaves the browser, and there is deliberately NO server-side
- * derive endpoint that takes a secret.
- */
-export async function computeScopedNullifier(
-  secret: string,
-  appId: string,
-  actionId: string,
-): Promise<{ nullifier: string; audience: string }> {
-  const audience = composeScopedAudience(appId, actionId);
-  return { nullifier: await computeNullifier(secret, audience), audience };
 }
 
 export interface ZkProofResult {
@@ -221,7 +169,7 @@ export async function proveHuman(
   const started = Date.now();
   try {
     if (!secret) {
-      throw new ZkProveError("missing-secret", "No ZK secret — create a commitment first.");
+      throw new ZkProveError("missing-secret", "No ZK secret was given.");
     }
     if (!isFieldElementString(secret)) {
       throw new ZkProveError("invalid-input", "The ZK secret is not a valid field element.");
@@ -235,6 +183,9 @@ export async function proveHuman(
     if (typeof audience !== "string" || audience.length === 0) {
       throw new ZkProveError("invalid-input", "audience must be a non-empty string.");
     }
+    if (!wasmAllowed()) {
+      throw new ZkProveError("wasm-blocked", "This page does not allow WebAssembly.");
+    }
     let groth16: (typeof import("snarkjs"))["groth16"];
     try {
       ({ groth16 } = await import("snarkjs"));
@@ -246,6 +197,11 @@ export async function proveHuman(
       { secret, band, thresholdBand, audience: audienceField },
       ZK_WASM_URL,
       ZK_ZKEY_URL,
+      undefined,
+      undefined,
+      // snarkjs starts its workers from data: URLs, which worker-src
+      // does not allow. The circuit is small enough for one thread.
+      { singleThread: true },
     );
     // If the timeout wins below, the background prove may still
     // reject later — swallow that so it never surfaces as an
@@ -278,6 +234,16 @@ export async function proveHuman(
     reportProveLatency(Date.now() - started, false);
     if (error instanceof ZkProveError) throw error;
     throw classifyProveError(error);
+  }
+}
+
+/** Compiles the smallest valid module: throws when the page's CSP forbids it. */
+function wasmAllowed(): boolean {
+  try {
+    new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+    return true;
+  } catch {
+    return false;
   }
 }
 

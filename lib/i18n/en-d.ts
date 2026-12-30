@@ -1025,9 +1025,29 @@ export const enD = {
       zkTitle: "Zero-knowledge proof",
       zkText:
         "Prove to one community that you hold the Verified Human seal, without revealing your wallet, handle or exact score. Each community gets its own proof, so two communities can't match you from the proofs.",
-      zkUnavailable: "Not available yet",
-      zkUnavailableNote:
-        "You can't create this proof from the dashboard yet. To share your seal with a community today, use the signed credential above.",
+      zkNeedsSealNote:
+        "Needs the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.",
+      zkHow:
+        "The secret behind the proof is made in your browser and never leaves it. You get one accepted proof per community, valid for 30 days until it's used. Making another one for the same community replaces the last.",
+      zkCreate: "Create Proof",
+      zkProofTitle: "Your proof for {audience}",
+      zkProofNote:
+        " — send it to that community only. It works once: whoever verifies it first uses it up.",
+      zkCopyProof: "Copy Proof",
+      zkProofCopied: "Proof copied.",
+      zkProofReady:
+        "Proof ready. Copy it and send it to that community.",
+      zkAudienceInvalid:
+        "Audience must be 1–64 characters: letters, numbers, dot, dash or underscore.",
+      zkProofFailed: "Could not create the proof. Try again.",
+      zkArtifactFailed:
+        "Could not load the proving files. Check your connection and try again.",
+      zkTimeout:
+        "Proving took too long on this device. Close other tabs and try again.",
+      zkReload:
+        "This tab can't create proofs yet. Reload the page and try again.",
+      zkAlreadyUsed:
+        "That community already accepted a proof from you, so you can't make another one for it.",
       checkTitle: "Check this pass",
     },
     securityPanel: {
