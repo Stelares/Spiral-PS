@@ -152,7 +152,8 @@ try {
 }
 
 // Tampered payload => rejected.
-const tampered = `${token.split(".")[0]}.${token.split(".")[1].slice(0, -2)}AA.${token.split(".")[2]}`;
+const payload = token.split(".")[1] ?? "";
+const tampered = `${token.split(".")[0]}.${payload[0] === "A" ? "B" : "A"}${payload.slice(1)}.${token.split(".")[2]}`;
 try {
   await verifyCredentialOffline(tampered, "my-community", { fetch: jwksFetch });
   check("tampered credential is rejected", false);
