@@ -256,7 +256,7 @@ export const ptBRD = {
     spiralBtn: "Continuar com Spiral ID",
     starting: "Iniciando login…",
     googleNote:
-      "O login com Google é uma opção do integrador: a Spiral ID não fornece um provedor Google. O app que integra o Spiral Connect configura seu próprio cliente OAuth do Google e URI de redirecionamento; a Spiral ID nunca vê credenciais do Google.",
+      "Este botão representa a opção de Google do próprio integrador, por isso não faz nada nesta demonstração. O app que quiser oferecê-la configura seu próprio cliente OAuth do Google e URI de redirecionamento, e a Spiral ID não participa desse login. Para usar o Google com a Spiral ID, escolha “Continuar com Spiral ID”.",
     demoNoteA: "Continuar com Spiral ID executa o fluxo real para o cliente público de demonstração ",
     demoNoteB:
       ": seu navegador gera o verificador e o desafio PKCE, você entra com sua carteira e aprova os escopos solicitados, e a página de callback mostra os claims verificados do ID-token (seu ID privado para este app, Humano Verificado, faixa de pontuação). Escopos aqui: openid + verified_human + score_band — sem endereço de carteira, sem pontuação exata.",
@@ -288,7 +288,7 @@ export const ptBRD = {
       },
     ],
     googlePara:
-      "O Google aparece como opção porque os integradores podem oferecê-lo junto com a Spiral ID — cada integrador configura seu próprio provedor Google. A Spiral ID não cria provedor Google nem chama nenhuma API do Google. Chaves de acesso/WebAuthn são um passo futuro, aguardando uma decisão de suporte de navegador/plataforma.",
+      "O Google aparece como opção porque os integradores podem oferecê-lo junto com a Spiral ID — cada integrador configura seu próprio provedor Google para isso. À parte disso, as contas da Spiral ID podem entrar com carteira, Google ou passkey.",
   },
   account: {
     metaTitle: "Conta",

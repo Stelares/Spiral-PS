@@ -256,7 +256,7 @@ export const enD = {
     spiralBtn: "Continue with Spiral ID",
     starting: "Starting sign-in…",
     googleNote:
-      "Google sign-in is an integrator option: Spiral ID does not provide a Google provider. The app integrating Spiral Connect configures its own Google OAuth client and redirect URI; Spiral ID never sees Google credentials.",
+      "This button stands for the integrator's own Google option, so it does nothing in this demo. An app that wants it configures its own Google OAuth client and redirect URI, and Spiral ID takes no part in that sign-in. To use Google with Spiral ID, choose “Continue with Spiral ID”.",
     demoNoteA: "Continue with Spiral ID runs the real flow for the public demo client ",
     demoNoteB:
       ": your browser generates the PKCE verifier and challenge, you sign in with your wallet and approve the requested scopes, and the callback page shows the verified ID-token claims (your private ID for this app, Verified Human, score band). Scopes here: openid + verified_human + score_band — no wallet address, no exact score.",
@@ -288,7 +288,7 @@ export const enD = {
       },
     ],
     googlePara:
-      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider. Spiral ID builds no Google provider and calls no Google API. Passkeys/WebAuthn are a future step, pending a browser/platform support decision.",
+      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider for that. Separately, Spiral ID accounts themselves can sign in with a wallet, Google or a passkey.",
   },
   account: {
     metaTitle: "Account",

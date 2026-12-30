@@ -38,7 +38,12 @@ bun run build
 bun scripts/zk-check-artifacts.ts
 ```
 
-Unit tests live under `scripts/test-*.ts`. Prefer the scripts that need
+Unit tests live under `scripts/test-*.ts`. `bun run test` runs the ones
+that need no server and no database; `scripts/run-ci-tests.ts` lists them,
+and gives the reason for each script that stays manual. Add a new test to
+one of the two lists. Scripts that write through a running server use
+`scripts/write-target.ts`, which refuses any host that is not local unless
+you allow that host by name. Prefer the scripts that need
 no database and no network when you are changing pure logic, for example:
 
 ```bash

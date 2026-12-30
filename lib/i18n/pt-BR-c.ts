@@ -52,6 +52,10 @@ export const ptBRC = {
         text: "Membros verificados ilimitados e pontuação mínima personalizada para seu servidor. Checkout com cartão em USD no Stripe.",
       },
       {
+        title: "Growth — $19 / mês",
+        text: "Os mesmos limites do Community: membros verificados ilimitados e pontuação mínima personalizada. Checkout com cartão em USD no Stripe.",
+      },
+      {
         title: "Campaign — $29 / campanha",
         text: "Tudo do Community por uma janela de campanha de 30 dias — airdrops e promoções com prazo. Volta para o Free quando a janela termina.",
       },
@@ -138,7 +142,7 @@ export const ptBRC = {
     eyebrow: "Status",
     heroTitleA: "A Spiral ID está ",
     heroTitleB: "no ar?",
-    lead: "Ao vivo, do mesmo health check que nosso monitor de uptime usa — banco de dados, RPCs de blockchain e limitação de taxa, além do bot do Discord. Sem luzes verdes falsificadas por uma página estática.",
+    lead: "Ao vivo, do health check do próprio site — banco de dados, RPCs de blockchain e limitação de taxa, além do bot do Discord. Sem luzes verdes falsificadas por uma página estática.",
     historyEyebrow: "Histórico · Últimos 30 dias",
     historyTitle: "Histórico de uptime",
     historyUnavailable:
@@ -303,7 +307,7 @@ export const ptBRC = {
     socialSub: "Prova pela conta do Discord, sem carteira — mais fraca que o selo de carteira, e identificada como tal.",
     passSubA: "Prova de humanidade, ",
     passSubB: ".",
-    sealAtSocial: "Selo com 30 / 40",
+    sealAtSocial: "Selo com 28 / 40",
     sealAtWallet: "Selo com 50 / 100",
     walletLabel: "Carteira",
     methodLabel: "Método",

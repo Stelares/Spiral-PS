@@ -52,6 +52,10 @@ export const esC = {
         text: "Miembros verificados ilimitados y puntuación mínima personalizada para tu servidor. Pago con tarjeta en USD en Stripe.",
       },
       {
+        title: "Growth — $19 / mes",
+        text: "Los mismos límites que Community: miembros verificados ilimitados y puntuación mínima personalizada. Pago con tarjeta en USD en Stripe.",
+      },
+      {
         title: "Campaign — $29 / campaña",
         text: "Todo lo de Community durante una ventana de campaña de 30 días: airdrops y promociones con fecha límite. Vuelve a Free cuando termina la ventana.",
       },
@@ -138,7 +142,7 @@ export const esC = {
     eyebrow: "Estado",
     heroTitleA: "¿Está Spiral ID ",
     heroTitleB: "en línea?",
-    lead: "En vivo, desde la misma comprobación de salud que usa nuestro monitor de uptime: base de datos, RPC de blockchain y limitación de tasa, además del bot de Discord. Sin luces verdes falsificadas por una página estática.",
+    lead: "En vivo, desde la comprobación de salud del propio sitio: base de datos, RPC de blockchain y limitación de tasa, además del bot de Discord. Sin luces verdes falsificadas por una página estática.",
     historyEyebrow: "Historial · Últimos 30 días",
     historyTitle: "Historial de uptime",
     historyUnavailable:
@@ -303,7 +307,7 @@ export const esC = {
     socialSub: "Prueba con la cuenta de Discord, sin cartera: más débil que el sello de cartera, y etiquetada como tal.",
     passSubA: "Prueba de humanidad, ",
     passSubB: ".",
-    sealAtSocial: "Sello con 30 / 40",
+    sealAtSocial: "Sello con 28 / 40",
     sealAtWallet: "Sello con 50 / 100",
     walletLabel: "Cartera",
     methodLabel: "Método",

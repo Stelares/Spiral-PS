@@ -4,7 +4,7 @@ Prove you're human. Spiral ID is proof of humanity for the age of AI — no
 documents, no biometrics. Verify once with your wallet, pass a fresh
 human check, and earn the Verified Human seal (score 50+, human check
 valid 30 days, wallet active 90+ days — legacy seals verified before
-2026-12-19 keep the seal while the score is fresh; see `SECURITY.md`
+2026-12-18 keep the seal while the score is fresh; see `SECURITY.md`
 for the verification bar). Share your Spiral Pass anywhere:
 `spiralid.com/@yourhandle` or the short `spiralid.com/p/<code>`.
 Wallet-free accounts (Google sign-in or passkey)

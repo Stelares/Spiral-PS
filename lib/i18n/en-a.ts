@@ -37,6 +37,7 @@ export const enA = {
     homeAria: "Spiral ID — home",
   },
   footer: {
+    language: "Language",
     tagline:
       "Proof of humanity for the age of AI. Prove you're human — no documents, no biometrics, no personal data.",
     product: "Product",
@@ -365,7 +366,7 @@ export const enA = {
     legalPrefix: "By signing in, you agree to our ",
     legalAnd: " and ",
     legalSuffix:
-      ". We never see your Google password, and we store only a hash of your provider account — never your email address.",
+      ". We never see your Google password. We store a hash of your Google account, a hash of your email address and a masked version of it (like d•••@•••.com) — never the address itself.",
     altCreatePrefix: "Already have an account? ",
     altCreateSignIn: "Sign in",
     altCreateMid: " — or ",
