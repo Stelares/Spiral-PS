@@ -49,6 +49,35 @@
   margin-top: 1.4rem;
 }
 
+.auth-recover-link {
+  margin: 0 0 1.2rem;
+}
+
+/* Wraps to two lines in some languages: the gap between them is
+   part of the link too. */
+.auth-recover-link a {
+  display: inline-block;
+}
+
+.auth-recover-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.auth-recover-form label {
+  font-weight: 600;
+}
+
+.auth-recover-form input {
+  width: 100%;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.auth-recover-form .auth-error {
+  margin: 0;
+}
+
 .auth-linked-list {
   list-style: none;
   margin: 1rem 0;

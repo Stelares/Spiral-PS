@@ -17,7 +17,7 @@ Verified Human requires all of:
 - a fresh human check (Turnstile, 30 days);
 - a wallet whose first activity is at least 90 days old.
 
-Legacy seals verified before 2026-12-19 keep the seal while the
+Legacy seals verified before 2026-12-18 keep the seal while the
 score stays fresh. Social / Discord evidence can reach Community
 Verified (cap 40) and never Verified Human.
 

@@ -80,7 +80,7 @@ export const esB = {
       " es el identificador largo del pase (spiral_ + 32 caracteres hexadecimales). Es un identificador público estable: la API siempre lo devuelve para un pase público, y puedes consultar un pase por él, por @handle o por código corto. Es público por diseño, no un secreto, pero para enlaces, prefiere el @handle o el código corto. Podría quedar obsoleto en una versión futura de la API, con aviso previo; no hay plan de eliminarlo.",
     discordPrivacyTitle: "Cómo se almacenan los IDs de Discord",
     discordPrivacyText:
-      "Los IDs de servidor, usuario y rol de Discord — y los IDs de proveedores sociales — nunca se almacenan en texto plano. Las búsquedas usan un hash SHA-256 del ID (ámbito spiral-db:discord:<ámbito>:<id>), y la columna del ID en sí guarda texto cifrado AES-256-GCM (cifrado envelope: una clave de datos nueva por valor, protegida por una clave maestra guardada fuera de la base de datos). El ID original solo se descifra en memoria cuando el bot debe enviarlo a Discord — para otorgar o quitar un rol, o comprobar la pertenencia — y para derivar la antigüedad de la cuenta a partir del snowflake de Discord. La migración se completó el 28 de diciembre de 2026 y se verificó en las 15 columnas de ID, sin ningún ID en texto plano restante. Límites honestos: el hash de búsqueda es determinístico y los IDs de Discord son enumerables, así que el hash por sí solo no hace un ID irrecuperable para un atacante con una copia de la base de datos: la protección es el cifrado. Las direcciones de billetera siguen almacenadas en texto plano (son datos públicos on-chain); esa es una decisión separada y documentada, fuera de esta migración.",
+      "Los IDs de usuario y rol de Discord — y los IDs de proveedores sociales — se almacenan cifrados, no en texto plano. Los IDs de servidor también se cifran, con tres excepciones que conservan el ID del servidor en texto plano: el registro de decisiones contra abusos, los contadores de verificaciones sin billetera por servidor y el registro interno de cambios de plan hechos por un administrador. Ninguno de los tres guarda un ID de usuario de Discord ni una dirección de billetera; el registro de decisiones identifica al miembro solo por un hash. En las columnas cifradas, las búsquedas usan un hash SHA-256 del ID (ámbito spiral-db:discord:<ámbito>:<id>), y la columna del ID en sí guarda texto cifrado AES-256-GCM (cifrado envelope: una clave de datos nueva por valor, protegida por una clave maestra guardada fuera de la base de datos). El ID original solo se descifra en memoria cuando el bot debe enviarlo a Discord — para otorgar o quitar un rol, o comprobar la pertenencia — y para derivar la antigüedad de la cuenta a partir del snowflake de Discord. La migración se completó el 28 de diciembre de 2026 y se verificó en las 15 columnas de ID que abarca, sin ningún ID en texto plano restante en ellas. Límites honestos: el hash de búsqueda es determinístico y los IDs de Discord son enumerables, así que el hash por sí solo no hace un ID irrecuperable para un atacante con una copia de la base de datos: la protección es el cifrado. Las direcciones de billetera siguen almacenadas en texto plano (son datos públicos on-chain); esa es una decisión separada y documentada, fuera de esta migración.",
     scoreTitle: "Cómo funciona la puntuación",
     scoreText:
       "La puntuación de humanidad (0–100 puntos) se calcula en nuestro servidor a partir de la actividad on-chain real de una billetera, leída de endpoints públicos de blockchain: sin documentos, sin biometría, y el cliente nunca aporta una puntuación.",
@@ -167,7 +167,7 @@ export const esB = {
     discordTextD:
       "Anti-Sybil: un Spiral Pass se vincula a exactamente una cuenta de Discord, y una cuenta de Discord a exactamente un pass. El bot pide solo el permiso Gestionar Roles, nunca Administrador, y no puede leer mensajes. Su propio rol debe estar por encima del rol Verified Human en Ajustes del servidor → Roles, o Discord rechaza la concesión. Las respuestas son efímeras: las puntuaciones nunca se publican en tus canales.",
     discordTextE:
-      "Los planes se aplican en el bot, no solo en la página de precios: los servidores Free verifican hasta 100 miembros por mes natural (las reverificaciones no cuentan dos veces) y mantienen la regla de 50 puntos; Community y superiores son ilimitados con puntuación mínima personalizada, mostrada en /stats con el uso de este mes. Los planes de pago usan checkout seguro con Stripe en USD: los planes mensuales se renuevan por Stripe y se cancelan cuando quieras. Si pagas sin elegir tu servidor primero, reclama el plan en /pricing/success con la sesión de checkout y el correo usado en el pago.",
+      "Los planes se aplican en el bot, no solo en la página de precios: los servidores Free verifican hasta 100 miembros por mes natural (las reverificaciones no cuentan dos veces) y mantienen la regla de 50 puntos; Community y superiores son ilimitados con puntuación mínima personalizada, mostrada en /stats con el uso de este mes. Los planes de pago usan checkout seguro con Stripe en USD: los planes mensuales se renuevan por Stripe y se cancelan cuando quieras. Si pagas sin elegir tu servidor primero, reclama el plan en /pricing/success con el correo usado en el pago, con la sesión iniciada en una cuenta vinculada a un administrador de ese servidor en Discord.",
     healthTitle: "Salud",
     healthText: "Informa el estado de la base de datos y de los RPC para la monitorización.",
     helpTitle: "¿Necesitas ayuda?",
@@ -198,8 +198,8 @@ export const esB = {
     teamTitle: "Quién lo construye",
     teamCard: "Equipo",
     teamText: "Por confirmar: aún no se publica ningún equipo. El proyecto se construye y opera bajo el nombre Spiral ID.",
-    openSource: "Código abierto",
-    openSourceText: "Por confirmar: el código y el diseño de conocimiento cero aún no se han publicado en un repositorio público.",
+    openSource: "Código fuente",
+    openSourceText: "El código y el diseño de conocimiento cero están publicados en un repositorio público. La aplicación tiene el código fuente disponible bajo la Business Source License 1.1, que no es una licencia de código abierto; el SDK y los circuitos están bajo la Apache License 2.0. Consulta ",
     securityEyebrow: "Seguridad",
     securityTitle: "Reportar una vulnerabilidad",
     securityContact: "Contacto de seguridad",
@@ -233,7 +233,7 @@ export const esB = {
       "Existe una excepción: las billeteras verificadas por primera vez antes del 2026-12-18 conservan el sello mientras su puntuación se mantenga actual, bajo la regla que valía entonces. Termina en la primera revalidación de 90 días que cruza el límite de 90 días, y una billetera revocada pierde el sello de cualquier forma.",
     sealNoteA: "La regla completa está en la ",
     sealNoteB: " y en ",
-    sealNoteC: ". Nota: el rol de Discord llamado «Verified Human» se otorga solo por puntuación hoy: no es la misma regla que el sello.",
+    sealNoteC: ". El rol de Discord que un servidor define para «Verified Human» sigue la misma regla que el sello, más la puntuación mínima del propio servidor. Los servidores que activan la verificación sin billetera también dan ese rol a los miembros Community Verified, que no tienen el sello.",
     ctaEyebrow: "Preguntas",
     ctaTitle: "¿Falta algo aquí?",
     ctaTextA: "Los asuntos legales van a ",
@@ -320,15 +320,15 @@ export const esB = {
       },
       {
         title: "Cifrado en reposo",
-        text: "Los campos sensibles — nonces de inicio de sesión y todos los IDs de Discord y de redes sociales — se cifran en nuestra base de datos con cifrado envelope AES-256-GCM: una clave de datos nueva por valor, protegida por una clave maestra guardada fuera de la base de datos. Los IDs de Discord y de redes sociales además solo se buscan por su hash SHA-256, nunca por el ID original. El tráfico usa TLS con HSTS, el mismo estándar de las grandes plataformas.",
+        text: "Los campos sensibles — nonces de inicio de sesión, IDs de usuario de Discord e IDs de proveedores sociales — se cifran en nuestra base de datos con cifrado envelope AES-256-GCM: una clave de datos nueva por valor, protegida por una clave maestra guardada fuera de la base de datos. Esos IDs se buscan por su hash SHA-256. El tráfico usa TLS con HSTS, el mismo estándar de las grandes plataformas.",
       },
       {
         title: "Datos mínimos, enmascarados por defecto",
         text: "Un Spiral Pass público muestra solo tu sello, puntuación, billetera enmascarada y fecha de alta. La visibilidad es opcional y reversible desde tu panel en cualquier momento.",
       },
       {
-        title: "IDs de Discord: con hash y cifrado",
-        text: "Los IDs de Discord y de redes sociales nunca se almacenan en texto plano en nuestra base de datos. Cada ID de servidor, usuario y rol de Discord — y cada ID de proveedor social — se almacena solo como un hash SHA-256 para las búsquedas, con el propio ID cifrado con AES-256-GCM. Una filtración de la base de datos no expone tu cuenta de Discord ni el vínculo entre ella y tu billetera. El ID original solo se descifra en memoria, y solo cuando el bot lo necesita — para otorgar un rol o comprobar la pertenencia a un servidor. Completado el 28 de diciembre de 2026; verificado en las 15 columnas de ID, sin ningún ID en texto plano restante. El hash, por sí solo, es determinístico: es el cifrado, no el hash, lo que mantiene los IDs ilegibles.",
+        title: "Cómo guardamos los IDs de Discord",
+        text: "Tu ID de usuario de Discord y cualquier ID de proveedor social se almacenan cifrados con AES-256-GCM, junto a un hash SHA-256 que se usa en las búsquedas, no en texto plano. El ID original solo se descifra en memoria, y solo cuando el bot lo necesita: para otorgar un rol o comprobar la pertenencia a un servidor. Los IDs de servidor se cifran igual, salvo en tres registros internos que conservan el ID del servidor en texto plano: el registro de decisiones contra abusos, los contadores de verificaciones sin billetera por servidor y el registro de cambios de plan hechos por un administrador. Ninguno de los tres guarda tu ID de usuario de Discord ni la dirección de tu billetera. Un límite: el hash de búsqueda es determinístico, así que por sí solo no hace un ID irrecuperable.",
       },
     ],
     ctaEyebrow: "Habla con nosotros",

@@ -156,7 +156,7 @@ Total 0–100 points, exposed as 0–1 for API compatibility; the Verified
 Human seal requires 50 points (0.5) **plus, since 2026-12-18 (bar A,
 `lib/verification.ts`), a fresh human check (Turnstile, valid 30 days)
 and a wallet whose first activity is 90+ days old** — legacy seals
-verified before 2026-12-19 keep the seal while the score is fresh
+verified before 2026-12-18 keep the seal while the score is fresh
 (grandfathering; the human check is required at the next 90-day
 revalidation). It is an activity signal, not a zero-knowledge proof by itself.
 
@@ -201,7 +201,8 @@ Resilience and integrity:
 
 Tests: `scripts/test-score.ts` (formula, farming caps, RPC-failure
 injection, live fresh wallet vs. long-lived public address) and
-`scripts/e2e-dashboard-check.ts` (dashboard flow in production).
+`scripts/e2e-dashboard-check.ts` (dashboard flow; writes rows, so it runs
+against a local server unless another host is allowed explicitly).
 
 ## Audit log
 
@@ -212,8 +213,8 @@ injection, live fresh wallet vs. long-lived public address) and
   wallet-picker + signature-format fallbacks in /verify. Negative tests in
   production: nonce replay, wrong signer, private pass 404 (page/API/
   badge), cross-origin POST, forged client score — all rejected. Mock
-  wallet tests: `scripts/test-wallet-sign.ts`; production e2e:
-  `scripts/e2e-prod-check.ts`.
+  wallet tests: `scripts/test-wallet-sign.ts`; e2e: `scripts/e2e-prod-check.ts`
+  (local by default, see `scripts/write-target.ts`).
 
 ## Threat model and next phase
 

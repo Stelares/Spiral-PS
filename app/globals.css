@@ -327,6 +327,10 @@ input[type="checkbox"] {
   border-top: 1px solid var(--hairline); color: var(--faint); font-size: 0.9rem;
 }
 .footer-bottom .mono { font-size: 0.85rem; }
+.footer-lang { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
+.footer-lang a { color: var(--faint); padding-block: 0.6rem; transition: color 0.18s var(--ease); }
+.footer-lang a:hover { color: var(--lime); text-decoration: none; }
+.footer-lang a[aria-current] { color: var(--text); font-weight: 600; }
 
 /* Home hero */
 .hero { position: relative; padding: 5.5rem 0 4.5rem; overflow: hidden; }

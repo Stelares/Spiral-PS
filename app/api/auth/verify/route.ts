@@ -179,7 +179,7 @@ export async function POST(request: Request) {
              SET updated_at = now(),
                  short_code = COALESCE(v2_passes.short_code, EXCLUDED.short_code)
            RETURNING id, handle, short_code, is_public`,
-          [newPassId(), address, newShortCode()],
+          [newPassId(), address, await newShortCode(db)],
         );
       } catch (error) {
         if ((error as { code?: string }).code !== "23505" || attempt === 4) throw error;

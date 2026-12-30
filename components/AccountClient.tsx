@@ -39,7 +39,11 @@ export default function AccountClient({
   const [codes, setCodes] = useState<string[] | null>(null);
 
   const linkedProviders = new Set(methods.map((method) => method.provider));
-  const canUnlink = methods.length > 1;
+  // Unlinking works per provider, so several passkeys are one row.
+  const rows = methods.filter(
+    (method, index) => methods.findIndex((other) => other.provider === method.provider) === index,
+  );
+  const canUnlink = rows.length > 1;
 
   function providerLabel(provider: string): string {
     switch (provider) {
@@ -142,7 +146,7 @@ export default function AccountClient({
         <h2>{d.linkedTitle}</h2>
         <p>{d.linkedText}</p>
         <ul className="auth-linked-list">
-          {methods.map((method) => (
+          {rows.map((method) => (
             <li key={method.provider}>
               <span>
                 <strong>{providerLabel(method.provider)}</strong>

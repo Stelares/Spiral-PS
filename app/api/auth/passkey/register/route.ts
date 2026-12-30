@@ -2,7 +2,7 @@ import { ensurePasskeyDbReady, passkeyRegistrationBodySchema } from "@/lib/passk
 import { PasskeyError, verifyRegistration } from "@/lib/passkey";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
 import { getSession } from "@/lib/session";
-import { hashSubject, linkAccount } from "@/lib/auth-identity";
+import { IdentityError, hashSubject, linkAccount } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -22,14 +22,15 @@ export async function POST(request: Request) {
     // Reconciliation: when the session carries a real identity id,
     // record the passkey as a linked login method on it (idempotent,
     // never auto-merges). Wallet-only sessions keep the legacy
-    // wallet-address key and need no linked-account row.
+    // wallet-address key and need no linked-account row. A failure
+    // here must reach the user: an unlinked passkey cannot sign in.
     if (session.identityId) {
       await linkAccount(
         session.identityId,
         "passkey",
         hashSubject(result.credentialId),
         "Passkey",
-      ).catch(() => null);
+      );
     }
     return ok({
       // The full credential id is NOT returned: the browser just
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
         error.code === "CREDENTIAL_TAKEN" ? 409 : error.code === "CHALLENGE_INVALID" ? 400 : 400;
       return fail(error.message, status, error.code);
     }
+    if (error instanceof IdentityError) return fail(error.message, error.status, error.code);
     return handleError(error);
   }
 }

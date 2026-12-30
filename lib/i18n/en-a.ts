@@ -37,6 +37,7 @@ export const enA = {
     homeAria: "Spiral ID — home",
   },
   footer: {
+    language: "Language",
     tagline:
       "Proof of humanity for the age of AI. Prove you're human — no documents, no biometrics, no personal data.",
     product: "Product",
@@ -322,6 +323,8 @@ export const enA = {
     create: "Create a passkey",
     register: "Register a passkey",
     registered: "Passkey registered. Next time, sign in with your device instead of your wallet.",
+    signupSaveCodes:
+      "Your account is created. Save these recovery codes somewhere safe: each one signs you in once if you lose this device.",
     continueToVerify: "Continue to Verify",
     continueToDashboard: "Continue to Dashboard",
     unavailableCreate:
@@ -365,7 +368,7 @@ export const enA = {
     legalPrefix: "By signing in, you agree to our ",
     legalAnd: " and ",
     legalSuffix:
-      ". We never see your Google password, and we store only a hash of your provider account — never your email address.",
+      ". We never see your Google password. We store a hash of your Google account, a hash of your email address and a masked version of it (like d•••@•••.com) — never the address itself.",
     altCreatePrefix: "Already have an account? ",
     altCreateSignIn: "Sign in",
     altCreateMid: " — or ",
@@ -376,6 +379,33 @@ export const enA = {
     altSignInMid: " with a passkey — no wallet needed. Or ",
     altSignInVerify: "get verified",
     altSignInSuffix: " — one signature, no documents, no biometrics.",
+    recover: {
+      link: "Lost your device or wallet? Use a recovery code",
+      metaTitle: "Recover your account",
+      metaDescription: "Sign in to Spiral ID with one of your single-use recovery codes.",
+      eyebrow: "Account recovery",
+      titleA: "Get back ",
+      titleB: "in.",
+      lead:
+        "Lost your device, or cannot use your other sign-in methods? Enter one of the recovery codes you saved.",
+      label: "Recovery code",
+      help: "Each code works once, for up to a year. Capital letters, spaces and dashes do not matter.",
+      submit: "Sign in with this code",
+      submitting: "Checking your code…",
+      back: "Back to sign in",
+      doneTitle: "You are signed in.",
+      doneText:
+        "That code is now used up. Add a new passkey before you leave, so you do not need another code next time.",
+      account: "Go to your account",
+      errors: {
+        required: "Enter a recovery code.",
+        format:
+          "That does not look like a recovery code. Codes are groups of four characters separated by dashes.",
+        invalid: "This code is wrong, already used or expired. Try another code from your list.",
+        rateLimited: "Too many attempts. Wait a minute and try again.",
+        default: "We could not check the code right now. Please try again.",
+      },
+    },
     errors: {
       state_mismatch: "That sign-in attempt expired or did not start here. Please try again.",
       provider_error: "The provider did not complete the sign-in. Please try again.",
@@ -482,7 +512,7 @@ export const enA = {
       },
       {
         q: "How do paid plans start?",
-        a: "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the checkout session and the email used at checkout.",
+        a: "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the email used at checkout, signed in with a Spiral ID account linked to a Discord admin of that server.",
       },
       {
         q: "Can I pay with Pix?",
@@ -504,9 +534,9 @@ export const enA = {
     text: "Enter the Discord server ID — we check you're an admin before checkout, so the plan lands on the right server. In Discord: turn on Developer Mode, right-click the server, Copy Server ID.",
     label: "Discord server ID",
     needsLink:
-      "We couldn't tell which Discord account is yours — sign in and link your Discord account first (run /verify in your server), or continue without picking a server and choose it after paying.",
+      "We couldn't tell which Discord account is yours — sign in and link your Discord account first (run /verify in your server), or continue without picking a server and choose it after paying. Either way, activating the plan needs a linked Discord account that is an admin of the server.",
     discordUnavailable:
-      "The Discord check is unavailable right now. You can still check out — pick the server after paying.",
+      "The Discord check is unavailable right now. You can still check out — pick the server after paying, signed in with an account linked to a Discord admin of it.",
     networkError: "Network error — try again, or continue without picking a server.",
     couldNotCheck: "Could not check that server",
     checking: "Checking…",

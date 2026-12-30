@@ -221,8 +221,7 @@ export function PasskeySignupButton({ returnTo, dict = en }: { returnTo?: string
     return (
       <div>
         <p className="status" role="status">
-          Your account is created. Save these recovery codes somewhere safe — they are the only
-          way back in if you lose this device.
+          {dict.passkey.signupSaveCodes}
         </p>
         <ul className="recovery-codes">
           {recoveryCodes.map((code) => (
