@@ -552,7 +552,7 @@ function backfillShortCodes(pool: Pool): void {
           try {
             await pool.query(
               "UPDATE v2_passes SET short_code = $2 WHERE id = $1 AND short_code IS NULL",
-              [row.id, newShortCode()],
+              [row.id, await newShortCode(pool)],
             );
             break;
           } catch (error) {

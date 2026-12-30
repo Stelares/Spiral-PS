@@ -38,7 +38,9 @@ for (const file of ["e2e-prod-check.ts", "e2e-dashboard-check.ts", "test-zk-full
 const hardcoded = readdirSync(here, { withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => entry.name)
-  .filter((file) => /const BASE\w*\s*=\s*["'`]https:\/\//.test(readFileSync(join(here, file), "utf8")));
+  .filter((file) =>
+    /const BASE\w*\s*=\s*["'`]https:\/\//.test(readFileSync(join(here, file), "utf8")),
+  );
 check(`no script hardcodes a remote base URL ${hardcoded.join(" ")}`, hardcoded.length === 0);
 
 if (failed > 0) process.exit(1);
