@@ -19,7 +19,7 @@ import {
   verifiedHumanMissingSummary,
   verifyDiscordSignature,
 } from "../lib/discord";
-import { PLANS, freeLimitMessage, planIsActive } from "../lib/plans";
+import { PLANS, freeGrantMonthKey, freeLimitMessage, planIsActive } from "../lib/plans";
 
 // P2-11 (2026-12-28): lib/crypto.ts no longer falls back to a dev
 // literal — the interaction handler encrypts guild settings, so the
@@ -499,7 +499,10 @@ check(
     discordCalls.some((c) => c.method === "PUT" && c.url.includes(`/members/${USER_HIGH}/roles/${ROLE1}`)),
 );
 check("grant recorded in the DB", fakeDb.discordGrants.has(`${GUILD1}:${USER_HIGH}`));
-check("Free-cap slot reserved before the grant", fakeDb.freeReservations.has(`${GUILD1}:${USER_HIGH}:2026-12-01`));
+check(
+  "Free-cap slot reserved before the grant",
+  fakeDb.freeReservations.has(`${GUILD1}:${USER_HIGH}:${freeGrantMonthKey()}`),
+);
 discordCalls.length = 0;
 const verifyLow = await postInteraction(command("verify", GUILD1, USER_LOW, "0"));
 check(
