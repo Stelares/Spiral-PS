@@ -215,8 +215,8 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
   const signed = signOidcState(state);
   const back = verifyOidcState(signed);
   check("state cookie round-trips", back?.state === state.state && back?.nonce === state.nonce && back?.next === "/auth/account");
-  const tampered = signed.slice(0, -2) + "xx";
-  check("tampered state cookie rejected", verifyOidcState(tampered) === null);
+  const tampered = `${signed[0] === "A" ? "B" : "A"}${signed.slice(1)}`;
+  check("tampered state cookie rejected", tampered !== signed && verifyOidcState(tampered) === null);
   const old = signOidcState({ ...state, createdAt: Date.now() - 11 * 60_000 });
   check("state older than 10 min rejected", verifyOidcState(old) === null);
   const future = signOidcState({ ...state, createdAt: Date.now() + 10 * 60_000 });
