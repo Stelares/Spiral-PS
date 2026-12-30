@@ -13,6 +13,7 @@ import {
   readJson,
 } from "@/lib/http";
 import { ensurePassForAddress, getPassForAddress, maskAddress, passPath } from "@/lib/pass";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
 import { createIdentitySession, getSession } from "@/lib/session";
 import { getVerificationState, recordWalletVerification, sessionVerificationFields } from "@/lib/verification";
 import { scoreWithAge, verifyWalletSignature } from "@/lib/wallet-verify";
@@ -50,8 +51,9 @@ const bodySchema = z.object({
  *     wallet sign-in), consumes the nonce, and links the wallet.
  *
  * No auto-merge: a wallet already linked to a DIFFERENT identity
- * returns 409 ALREADY_LINKED. Linking the same wallet to the same
- * identity is idempotent. On success the identity session is
+ * returns 409 ALREADY_LINKED. Signing with a wallet this identity
+ * already has only confirms the user: { confirmed: true }. Linking a
+ * new one needs a recent sign-in. On success the identity session is
  * re-issued with the updated method list and wallet address, and
  * the wallet evidence is recorded for the verification state machine
  * (lib/verification.ts). The session carries no verification claim.
@@ -87,6 +89,16 @@ export async function POST(request: Request) {
     if (!db) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     await ensureSchema(db);
 
+    // A wallet already linked to this identity is a sign-in method: its
+    // signature confirms the user. Any other wallet would be a new one.
+    const subjectHash = hashSubject(address);
+    const owner = await findIdentityByLinkedAccount("wallet", subjectHash);
+    const confirming = owner?.id === session.identityId;
+    if (!confirming) {
+      const refused = await requireRecentSignIn(session);
+      if (refused) return refused;
+    }
+
     // Phase 1: issue a fresh nonce to sign.
     if (!rawSignature) {
       const { nonce, nonceId } = await issueIdentityNonce(session.identityId, address);
@@ -115,9 +127,16 @@ export async function POST(request: Request) {
     const valid = await verifyWalletSignature({ address, signature: rawSignature, method, nonce, issuedAt: new Date(nonceRows[0].created_at) });
     if (!valid) return fail("Invalid signature", 401, "INVALID_SIGNATURE");
 
-    const subjectHash = hashSubject(address);
-    const other = await findIdentityByLinkedAccount("wallet", subjectHash);
-    if (other && other.id !== session.identityId) {
+    if (confirming) {
+      const linkedMethods = (await listLinkedAccounts(session.identityId)).map((account) => account.provider);
+      await createIdentitySession(
+        session.identityId,
+        { address, methods: linkedMethods, signedInAt: Date.now() },
+        new URL(request.url).host,
+      );
+      return ok({ confirmed: true });
+    }
+    if (owner) {
       return fail("This wallet is already linked to another identity", 409, "ALREADY_LINKED");
     }
 

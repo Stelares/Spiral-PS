@@ -20,8 +20,7 @@
  *        suggested cap 18, still `live: false`, `points: 0`;
  *      - `recordTrustShadow` with a Solana address inserts the
  *        Solana columns, attaches the observation to V2, extends
- *        the aggregate log line, and surfaces it in the
- *        experimental response field — and a failing reader still
+ *        the aggregate log line — and a failing reader still
  *        degrades to "not observed" without touching V1;
  *  (b) the live score/seal is UNCHANGED with Solana on vs off:
  *      - the adapter stays `live: false`, cap/scale null, not in
@@ -40,7 +39,7 @@
  * NOT covered here (needs the live key, never present locally):
  * the Alchemy Solana endpoint itself. The deploy-time check is
  * in the footer: POST /api/auth/verify with a real Solana
- * address + experimentalTrustV2, then read the shadow row/log.
+ * address, then read the shadow row/log.
  *
  * Run: bun scripts/test-solana-shadow.ts
  */
@@ -67,10 +66,7 @@ import {
   scoreFromSignals,
 } from "../lib/score";
 import { trustEngineFromWallet } from "../lib/trust-engine";
-import {
-  experimentalTrustV2Field,
-  recordTrustShadow,
-} from "../lib/trust-shadow";
+import { recordTrustShadow } from "../lib/trust-shadow";
 
 let passed = 0;
 let total = 0;
@@ -375,14 +371,9 @@ check(
   ) && !(shadowLines[0] ?? "").includes(SOLANA_FIXTURE),
   shadowLines[0] ?? "",
 );
-const field = experimentalTrustV2Field(recorded!);
 check(
-  "shadow wiring: experimental response field surfaces the Solana observation",
-  (field.solanaShadow as { observed?: boolean } | undefined)?.observed === true,
-);
-check(
-  "shadow wiring: experimental field still carries no decision fields",
-  !("score" in field) && !("isVerified" in field) && !("seal" in field),
+  "shadow wiring: the V2 result carries the Solana observation",
+  recorded?.solanaShadow?.observed === true,
 );
 
 // Failing reader → "not observed", V1 untouched.
@@ -559,14 +550,9 @@ if (passed !== total) process.exitCode = 1;
  *
  *  1. POST https://www.spiralid.com/api/auth/verify with a real
  *     signed verify (Dev's wallet) + body
- *     { ..., "solanaAddress": "<a real Solana address>",
- *       "experimentalTrustV2": true }.
+ *     { ..., "solanaAddress": "<a real Solana address>" }.
  *     Expected: 200, `score`/`isVerified` identical to a verify
- *     WITHOUT solanaAddress, and
- *     `trustV2Experimental.solanaShadow` = { adapterId: "solana",
- *     live: false, points: 0, observed: true, txCount: <n>,
- *     hasBalance: <bool>, walletAgeDays: <n|null>,
- *     shadowPoints: <0..18> }.
+ *     WITHOUT solanaAddress. The response carries no shadow data.
  *  2. Vercel log line: `[trust-shadow] experimental ... solanaLive=false
  *     solanaPoints=0 solanaObserved=true solanaTxCount=<n> ...`.
  *  3. DB: SELECT solana_observed, solana_tx_count, solana_age_days,

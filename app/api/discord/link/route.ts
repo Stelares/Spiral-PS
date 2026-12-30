@@ -8,6 +8,7 @@ import {
   decideBasicGrant,
   decideVerifiedHumanGrant,
   verifiedHumanMissingSummary,
+  describeDiscordAccount,
   discordConfigured,
   getGuildConfig,
   getIdentityLinkByDiscordUser,
@@ -16,10 +17,12 @@ import {
   getLinkByPass,
   getSocialLinkByDiscordUser,
   getSocialLinkByPass,
-  grantRole,
+  getGuildName,
+  grantMemberRole,
   meetsThreshold,
   peekLinkCode,
-  recordGrant,
+  unlinkDiscordUser,
+  UNLINKED_DURING_VERIFY,
 } from "@/lib/discord";
 import { maskSensitiveInText } from "@/lib/mask";
 import {
@@ -34,7 +37,7 @@ import {
   readJson,
 } from "@/lib/http";
 import { getPassForAddress } from "@/lib/pass";
-import { getSession } from "@/lib/session";
+import { getSession, type SessionData } from "@/lib/session";
 import {
   SOCIAL_SEAL_POINTS,
   computeSocialScore,
@@ -61,6 +64,76 @@ const Body = z.object({
    *  (browsers do not expose one). */
   fp: z.string().optional(),
 });
+
+/** Discord accounts linked to the signed-in pass or identity. */
+async function linkedDiscordUsers(session: SessionData): Promise<string[]> {
+  const pass = session.address ? await getPassForAddress(session.address) : null;
+  const links = [
+    pass ? await getLinkByPass(pass.id) : null,
+    session.identityId ? await getIdentityLinkByIdentity(session.identityId) : null,
+  ];
+  return [...new Set(links.flatMap((link) => (link ? [link.discordUserId] : [])))];
+}
+
+/**
+ * What the link page shows before anyone confirms: the Discord account
+ * and server behind the code, and the Discord account already linked to
+ * the signed-in session. Reads only; the code stays unused. Names are
+ * null when Discord does not answer.
+ */
+export async function GET(request: Request) {
+  try {
+    if (!discordConfigured()) {
+      return fail("Discord bot not configured yet", 503, "NOT_CONFIGURED");
+    }
+    const limited = await guardIpLimit(request, "discord-link-info", RATE_LIMIT_20_PER_MIN, { limitMessage: "Too many attempts" });
+    if (limited) return limited;
+    const code = new URL(request.url).searchParams.get("code")?.trim() ?? "";
+    const peeked = code.length >= 8 && code.length <= 32 ? await peekLinkCode(code) : null;
+    const session = await getSession();
+    const linked = session ? await linkedDiscordUsers(session) : [];
+    const other = linked.find((id) => !peeked?.ok || id !== peeked.discordUserId);
+    const [account, guildName, otherAccount] = await Promise.all([
+      peeked?.ok ? describeDiscordAccount(peeked.discordUserId) : null,
+      peeked?.ok ? getGuildName(peeked.guildId) : null,
+      other ? describeDiscordAccount(other) : null,
+    ]);
+    return ok(
+      {
+        request: peeked?.ok ? { account, guildName } : null,
+        otherLink: other ? { account: otherAccount } : null,
+      },
+      200,
+      { "Cache-Control": "no-store" },
+    );
+  } catch (error) {
+    console.error("[discord] link info failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
+    return fail("Internal server error", 500, "INTERNAL_ERROR");
+  }
+}
+
+/** Unlinks Discord from the website side. The pass owner may not
+ *  control the linked Discord account, so /unlink there is not enough. */
+export async function DELETE(request: Request) {
+  try {
+    const origin = guardOrigin(request);
+    if (origin) return origin;
+    const limited = await guardIpLimit(request, "discord-unlink", RATE_LIMIT_10_PER_MIN, { limitMessage: "Too many attempts" });
+    if (limited) return limited;
+    const session = await getSession();
+    if (!session) return fail("Sign in first", 401, "UNAUTHENTICATED");
+    const linked = await linkedDiscordUsers(session);
+    if (linked.length === 0) return fail("No Discord account is linked", 404, "NOT_LINKED");
+    let serversFailed = 0;
+    for (const discordUserId of linked) {
+      serversFailed += (await unlinkDiscordUser(discordUserId)).serversFailed;
+    }
+    return ok({ unlinked: true, serversFailed });
+  } catch (error) {
+    console.error("[discord] unlink failed", maskSensitiveInText((error as Error)?.message ?? String(error)));
+    return fail("Internal server error", 500, "INTERNAL_ERROR");
+  }
+}
 
 /**
  * Completes a Discord link in one of two ways.
@@ -222,11 +295,12 @@ async function linkSocial(request: Request, code: string, fingerprint: string | 
     if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
       return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
     }
-    const granted = await grantRole(consumed.guildId, consumed.discordUserId, config.roleId);
+    const granted = await grantMemberRole(consumed.guildId, consumed.discordUserId, config.roleId, socialPass.id);
     roleGranted = granted.ok;
-    if (granted.ok) {
-      await recordGrant(consumed.guildId, consumed.discordUserId, socialPass.id);
-    } else {
+    if (granted.unlinked) {
+      return fail(UNLINKED_DURING_VERIFY, 409, "UNLINKED");
+    }
+    if (!granted.ok) {
       roleError =
         "Linked and Community Verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Verified Human role, then run /verify again.";
     }
@@ -256,25 +330,27 @@ async function linkWallet(request: Request, code: string) {
   const pass = await getPassForAddress(session.address);
   if (!pass) return fail("Spiral Pass not found — verify first", 404, "NOT_FOUND");
 
-  const consumed = await consumeLinkCode(code);
-  if (!consumed.ok) {
+  // Peek first, so a conflict the member can fix (unlink, then retry)
+  // does not use up the single-use code.
+  const peeked = await peekLinkCode(code);
+  if (!peeked.ok) {
     const message =
-      consumed.reason === "expired"
+      peeked.reason === "expired"
         ? "That link expired. Run /verify in Discord for a fresh one."
-        : consumed.reason === "used"
+        : peeked.reason === "used"
           ? "That link was already used. Run /verify in Discord for a fresh one."
           : "That link isn't valid. Run /verify in Discord for a fresh one.";
     return fail(message, 400, "LINK_CODE_INVALID");
   }
 
   const scorePct = scoreToPct(pass.score);
-  const config = await getGuildConfig(consumed.guildId);
+  const config = await getGuildConfig(peeked.guildId);
   const minScore = config?.minScore ?? 50;
 
-  const existingForUser = await getLinkByDiscordUser(consumed.discordUserId);
+  const existingForUser = await getLinkByDiscordUser(peeked.discordUserId);
   const existingForPass = await getLinkByPass(pass.id);
   // A Discord account linked to a social pass cannot also take a wallet pass.
-  const existingSocial = await getSocialLinkByDiscordUser(consumed.discordUserId);
+  const existingSocial = await getSocialLinkByDiscordUser(peeked.discordUserId);
   if (existingSocial) {
     return fail(
       "That Discord account is already linked to a no-wallet (Community Verified) pass. Unlink it in Discord with /unlink first.",
@@ -289,12 +365,16 @@ async function linkWallet(request: Request, code: string) {
       "ALREADY_LINKED",
     );
   }
-  if (existingForPass && existingForPass.discordUserId !== consumed.discordUserId) {
+  if (existingForPass && existingForPass.discordUserId !== peeked.discordUserId) {
     return fail(
       "This Spiral Pass is already linked to a different Discord account. One pass, one Discord — unlink the other account first.",
       409,
-      "ALREADY_LINKED",
+      "LINKED_ELSEWHERE",
     );
+  }
+  const consumed = await consumeLinkCode(code);
+  if (!consumed.ok) {
+    return fail("That link was already used. Run /verify in Discord for a fresh one.", 400, "LINK_CODE_INVALID");
   }
   if (!existingForUser) {
     try {
@@ -361,11 +441,12 @@ async function linkWallet(request: Request, code: string) {
     if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
       return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
     }
-    const granted = await grantRole(consumed.guildId, consumed.discordUserId, config.roleId);
+    const granted = await grantMemberRole(consumed.guildId, consumed.discordUserId, config.roleId, pass.id);
     roleGranted = granted.ok;
-    if (granted.ok) {
-      await recordGrant(consumed.guildId, consumed.discordUserId, pass.id);
-    } else {
+    if (granted.unlinked) {
+      return fail(UNLINKED_DURING_VERIFY, 409, "UNLINKED");
+    }
+    if (!granted.ok) {
       roleError =
         "Linked and verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Verified Human role, then run /verify again.";
     }
@@ -464,7 +545,7 @@ async function linkBasic(request: Request, code: string) {
     return fail(
       "This Spiral ID account is already linked to a different Discord account. One account, one Discord — unlink the other account first.",
       409,
-      "ALREADY_LINKED",
+      "LINKED_ELSEWHERE",
     );
   }
 
@@ -500,14 +581,12 @@ async function linkBasic(request: Request, code: string) {
     if (!(await plans.reserveFreeGrantSlot(consumed.guildId, consumed.discordUserId))) {
       return fail(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)), 403, "PLAN_LIMIT_REACHED");
     }
-    const granted = await grantRole(consumed.guildId, consumed.discordUserId, decision.roleId);
+    const granted = await grantMemberRole(consumed.guildId, consumed.discordUserId, decision.roleId, `identity:${session.identityId}`);
     roleGranted = granted.ok;
-    if (granted.ok) {
-      // Bookkeeping row for /stats and the monthly cap. There is no
-      // wallet pass for a Basic Verified identity, so the pass id
-      // carries an identity marker instead.
-      await recordGrant(consumed.guildId, consumed.discordUserId, `identity:${session.identityId}`);
-    } else {
+    if (granted.unlinked) {
+      return fail(UNLINKED_DURING_VERIFY, 409, "UNLINKED");
+    }
+    if (!granted.ok) {
       roleError =
         "Linked and Basic Verified, but Discord refused the role grant. An admin should move the Spiral ID bot role above the Basic Verified role, then run /verify again.";
     }

@@ -309,11 +309,7 @@ if (payload.verifiedHuman) { /* let them in */ }`}</CodeWindow>
           <section id="zero-knowledge">
             <h2>{d.zkTitle}</h2>
             <p>{d.zkText}</p>
-            <CodeWindow title="bash">{`# 1. Check the commitment is registered
-curl https://api.spiralid.com/api/zk/commitment/<commitment>
-
-# 2. Verify a proof (also verifiable offline with snarkjs
-#    against https://www.spiralid.com/.well-known/zk-vkey.json)
+            <CodeWindow title="bash">{`# Verify a proof for your audience (one use per person)
 curl -X POST https://api.spiralid.com/api/zk/verify \\
   -H 'Content-Type: application/json' \\
   -d '{"proof": {...}, "publicSignals": ["...", "...", "1", "..."], "audience": "my-discord"}'`}</CodeWindow>

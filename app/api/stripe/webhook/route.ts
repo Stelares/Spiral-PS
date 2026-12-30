@@ -1,4 +1,3 @@
-import type { Pool } from "pg";
 import { ensureSchema, getDb } from "@/lib/db";
 import { discordIdHash, encryptField } from "@/lib/crypto";
 import { RATE_LIMIT_WINDOW_1M_MS, RATE_LIMIT_300_PER_MIN, clientKey, fail, ok, rateLimitInfo, rateLimited } from "@/lib/http";
@@ -9,12 +8,11 @@ import {
   withBillingLock,
   type StripeObjectState,
 } from "@/lib/billing";
-import type { PlanId } from "@/lib/plans";
+import type { PlanDbLike, PlanId } from "@/lib/plans";
 import {
   guildIdFromSignedReference,
   planFromSessionMetadata,
   recordStripeEvent,
-  releaseStripeEvent,
   tryClaimOrder,
   verifyStripeSignature,
 } from "@/lib/stripe";
@@ -89,12 +87,11 @@ function refId(ref: StripeRef): string | null {
 /** Stores the order, first value wins on redelivery. The buyer email is
  *  field-encrypted; the claim route decrypts it before comparing. */
 async function recordOrder(
-  db: Pool,
+  db: PlanDbLike,
   sessionId: string,
   plan: PlanId,
   session: StripeObject,
 ): Promise<void> {
-  await ensureSchema(db);
   const email = session.customer_details?.email ?? session.customer_email ?? null;
   await db.query(
     `INSERT INTO v2_stripe_orders (session_id, plan, customer_email, subscription_id, payment_intent_id, payment_status)
@@ -132,60 +129,61 @@ async function checkoutGuildId(sessionId: string, session: StripeObject): Promis
   return null;
 }
 
-async function handleCheckout(
+/** The database changes of one event. They run in a single transaction
+ *  together with the event's dedup record. */
+type EventChanges = (client: PlanDbLike) => Promise<void>;
+
+async function checkoutChanges(
   session: StripeObject,
   payment: { state: StripeObjectState; reason: string },
   eventAt: Date,
-): Promise<void> {
+): Promise<EventChanges | null> {
   const sessionId = session.id;
-  if (!sessionId) return;
+  if (!sessionId) return null;
   const plan = planFromSessionMetadata(session.metadata);
   if (!plan || plan === "free") {
     // No price-id fallback: without a Stripe secret key the app cannot
     // fetch line items, and guessing a plan would be worse than logging.
     console.error("[stripe] checkout completed without a known paid plan", sessionId.slice(0, 12));
-    return;
+    return null;
   }
-  const db = getDb();
-  if (!db) throw new Error("Database not configured");
-  await recordOrder(db, sessionId, plan, session);
+  // Asks Discord, so it happens before the transaction.
   const guildId = await checkoutGuildId(sessionId, session);
-  await withBillingLock(db, async (client) => {
+  return async (client) => {
+    await recordOrder(client, sessionId, plan, session);
     await setStripeObjectState(client, sessionId, payment.state, payment.reason, eventAt);
     if (guildId) await tryClaimOrder(client, sessionId, guildId);
     await settleStripeObject(client, sessionId);
-  });
+  };
 }
 
-async function handleObjectState(
+function objectStateChanges(
   objectId: string | null,
   state: StripeObjectState,
   reason: string,
   eventAt: Date,
-): Promise<void> {
-  if (!objectId) return;
-  const db = getDb();
-  if (!db) throw new Error("Database not configured");
-  await ensureSchema(db);
-  const matched = await withBillingLock(db, async (client) => {
+): EventChanges | null {
+  if (!objectId) return null;
+  return async (client) => {
     await setStripeObjectState(client, objectId, state, reason, eventAt);
-    return settleStripeObject(client, objectId);
-  });
-  if (matched === 0 && state !== "active") {
-    console.error(`[stripe] ${reason}: no order for this payment — review it in the Stripe dashboard`, objectId.slice(0, 12));
-  }
+    const matched = await settleStripeObject(client, objectId);
+    if (matched === 0 && state !== "active") {
+      console.error(`[stripe] ${reason}: no order for this payment — review it in the Stripe dashboard`, objectId.slice(0, 12));
+    }
+  };
 }
 
 const SUBSCRIPTION_ON_HOLD = new Set(["unpaid", "canceled", "incomplete_expired", "paused"]);
 const SUBSCRIPTION_ACTIVE = new Set(["active", "trialing"]);
 
-async function handleEvent(event: StripeEvent): Promise<void> {
+/** What an event changes, or null when there is nothing to do. */
+async function eventChanges(event: StripeEvent): Promise<EventChanges | null> {
   const object = event.data?.object;
-  if (!object) return;
+  if (!object) return null;
   const eventAt = typeof event.created === "number" ? new Date(event.created * 1000) : new Date();
   switch (event.type) {
     case "checkout.session.completed":
-      return handleCheckout(
+      return checkoutChanges(
         object,
         object.payment_status === "unpaid"
           ? { state: "hold", reason: "payment-pending" }
@@ -193,30 +191,32 @@ async function handleEvent(event: StripeEvent): Promise<void> {
         eventAt,
       );
     case "checkout.session.async_payment_succeeded":
-      return handleCheckout(object, { state: "active", reason: "paid" }, eventAt);
+      return checkoutChanges(object, { state: "active", reason: "paid" }, eventAt);
     case "checkout.session.async_payment_failed":
-      return handleCheckout(object, { state: "ended", reason: "payment-failed" }, eventAt);
+      return checkoutChanges(object, { state: "ended", reason: "payment-failed" }, eventAt);
     case "customer.subscription.deleted":
-      return handleObjectState(object.id ?? null, "ended", "subscription-ended", eventAt);
+      return objectStateChanges(object.id ?? null, "ended", "subscription-ended", eventAt);
     case "customer.subscription.updated":
       if (SUBSCRIPTION_ON_HOLD.has(object.status ?? "")) {
-        return handleObjectState(object.id ?? null, "hold", `subscription-${object.status}`, eventAt);
+        return objectStateChanges(object.id ?? null, "hold", `subscription-${object.status}`, eventAt);
       }
       if (SUBSCRIPTION_ACTIVE.has(object.status ?? "")) {
-        return handleObjectState(object.id ?? null, "active", "subscription-active", eventAt);
+        return objectStateChanges(object.id ?? null, "active", "subscription-active", eventAt);
       }
-      return;
+      return null;
     case "charge.refunded":
-      if (!object.refunded) return;
-      return handleObjectState(refId(object.payment_intent), "ended", "refunded", eventAt);
+      if (!object.refunded) return null;
+      return objectStateChanges(refId(object.payment_intent), "ended", "refunded", eventAt);
     case "charge.dispute.created":
       // warning_* is a bank inquiry; no money has been taken back.
-      if (object.status?.startsWith("warning_")) return;
-      return handleObjectState(refId(object.payment_intent), "hold", "disputed", eventAt);
+      if (object.status?.startsWith("warning_")) return null;
+      return objectStateChanges(refId(object.payment_intent), "hold", "disputed", eventAt);
     case "charge.dispute.closed":
       return object.status === "lost"
-        ? handleObjectState(refId(object.payment_intent), "ended", "dispute-lost", eventAt)
-        : handleObjectState(refId(object.payment_intent), "active", "dispute-closed", eventAt);
+        ? objectStateChanges(refId(object.payment_intent), "ended", "dispute-lost", eventAt)
+        : objectStateChanges(refId(object.payment_intent), "active", "dispute-closed", eventAt);
+    default:
+      return null;
   }
 }
 
@@ -258,37 +258,38 @@ export async function POST(request: Request) {
     return fail("Invalid JSON", 400, "INVALID_JSON");
   }
   // Stage 6: event-id dedup. Stripe retries a delivery for days on
-  // 500 and can deliver the same event twice; the first sighting is
-  // recorded and a repeat is acknowledged without reprocessing.
-  // The record is released again below if fulfillment fails, so the
-  // retry reprocesses instead of being skipped as a duplicate.
+  // 500 and can deliver the same event twice. The event id is recorded
+  // in the transaction that applies the event, so a finished event is
+  // acknowledged without reprocessing and an unfinished one leaves no
+  // record behind: the retry processes it.
   const db = getDb();
   const eventId = typeof event.id === "string" && event.id ? event.id : null;
-  let deduped = false;
-  if (db && eventId) {
-    await ensureSchema(db);
-    if (!(await recordStripeEvent(db, eventId, event.type ?? ""))) {
-      return ok({ received: true, duplicate: true });
-    }
-    deduped = true;
-  }
+  let duplicate = false;
   try {
-    await handleEvent(event);
+    const apply = await eventChanges(event);
+    if (apply) {
+      if (!db) throw new Error("Database not configured");
+      await ensureSchema(db);
+      duplicate = await withBillingLock(db, async (client) => {
+        if (eventId && !(await recordStripeEvent(client, eventId, event.type ?? ""))) return true;
+        await apply(client);
+        return false;
+      });
+    }
   } catch (error) {
     console.error(
       "[stripe] webhook handler failed",
       maskSensitiveInText(error instanceof Error ? error.message : String(error)),
     );
-    if (db && deduped && eventId) await releaseStripeEvent(db, eventId);
     // P1-6: return 500 on fulfillment failure so Stripe RETRIES the
-    // event instead of silently dropping a paid order. The order
-    // upsert is idempotent (ON CONFLICT), so a retry cannot double
-    // -record or double-assign. Unknown event types still return 200
-    // above (they never reach this catch). Alerting beyond this log
-    // is a follow-up: Stripe's dashboard shows the failed delivery
-    // and retries it for days.
+    // event instead of silently dropping a paid order. Nothing was
+    // stored, so the retry starts from scratch. Unknown event types
+    // still return 200 (they never reach this catch). Alerting beyond
+    // this log is a follow-up: Stripe's dashboard shows the failed
+    // delivery and retries it for days.
     return fail("Fulfillment failed — Stripe will retry this event", 500, "FULFILLMENT_FAILED");
   }
+  if (duplicate) return ok({ received: true, duplicate: true });
   // Stage 6 follow-up: dedup rows are only needed while Stripe may
   // still retry (days). Prune rows older than 90 days, best-effort
   // and after the response payload is decided — a prune failure must

@@ -296,6 +296,11 @@ check(
 }
 
 // ---------- P2-9: RateLimit-* headers on the nullifier route ----------
+// Keep the 61 calls inside one fixed window. Crossing a minute boundary
+// starts a new bucket and the limit never trips.
+const realNow = Date.now.bind(Date);
+const frozenNow = realNow();
+Date.now = () => frozenNow;
 const { GET: nullifierGET } = await import("../app/api/zk/nullifiers/[hash]/route");
 
 const nullifierIp = "203.0.113.60";
@@ -357,6 +362,7 @@ const nullifierReq = (hash: string, ip = nullifierIp) =>
   });
   check("a different IP is unaffected by the nullifier limit trip", other.status === 200, `(${other.status})`);
 }
+Date.now = realNow;
 
 // ---------- P2-10: trimmed public health body ----------
 const { publicHealthView } = await import("../lib/health-check");

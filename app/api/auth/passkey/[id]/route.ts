@@ -2,7 +2,9 @@ import { deletePasskey, ensurePasskeySchema, hasDatabase, PasskeyError } from "@
 import { getDb } from "@/lib/db";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN } from "@/lib/http";
 import { passkeyOwnerKeys } from "@/lib/passkey-routes";
-import { getSession } from "@/lib/session";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
+import { endOtherSessions, getSession } from "@/lib/session";
+import { getLinkedWalletAddress, listLinkedAccounts } from "@/lib/auth-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -20,11 +22,33 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const maskedId = decodeURIComponent(id);
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
+    const refused = await requireRecentSignIn(session);
+    if (refused) return refused;
     // OBS-C1: same identity-key reconciliation as the list route.
     const keys = passkeyOwnerKeys(session);
     for (const [index, key] of keys.entries()) {
       try {
-        return ok(await deletePasskey(key, maskedId));
+        const deleted = await deletePasskey(key, maskedId);
+        const { identityId } = session;
+        const ended = await endOtherSessions(
+          session,
+          {
+            address: session.address,
+            methods: identityId
+              ? [...new Set((await listLinkedAccounts(identityId).catch(() => [])).map((account) => account.provider))]
+              : ["wallet"],
+          },
+          [identityId ? await getLinkedWalletAddress(identityId).catch(() => null) : null],
+          new URL(request.url).host,
+        );
+        if (!ended) {
+          return fail(
+            "Removed, but your other sessions could not be ended. Sign out everywhere to end them.",
+            503,
+            "REVOKE_UNAVAILABLE",
+          );
+        }
+        return ok(deleted);
       } catch (error) {
         const tryNext = error instanceof PasskeyError && error.code === "NOT_FOUND" && index < keys.length - 1;
         if (!tryNext) throw error;

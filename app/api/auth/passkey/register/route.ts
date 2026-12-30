@@ -1,6 +1,7 @@
 import { ensurePasskeyDbReady, passkeyRegistrationBodySchema } from "@/lib/passkey-routes";
 import { PasskeyError, verifyRegistration } from "@/lib/passkey";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
 import { getSession } from "@/lib/session";
 import { IdentityError, hashSubject, linkAccount } from "@/lib/auth-identity";
 
@@ -16,6 +17,8 @@ export async function POST(request: Request) {
     if (!session) return fail("Sign in first", 401, "UNAUTHORIZED");
     const identityKey = session.identityId ?? session.address;
     if (!identityKey) return fail("Sign in first", 401, "UNAUTHORIZED");
+    const refused = await requireRecentSignIn(session);
+    if (refused) return refused;
     const { challenge, response } = bodySchema.parse(await readJson(request));
     if (!(await ensurePasskeyDbReady())) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const result = await verifyRegistration(identityKey, challenge, response, request.headers.get("host"));

@@ -215,8 +215,8 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
   const signed = signOidcState(state);
   const back = verifyOidcState(signed);
   check("state cookie round-trips", back?.state === state.state && back?.nonce === state.nonce && back?.next === "/auth/account");
-  const tampered = signed.slice(0, -2) + "xx";
-  check("tampered state cookie rejected", verifyOidcState(tampered) === null);
+  const tampered = `${signed[0] === "A" ? "B" : "A"}${signed.slice(1)}`;
+  check("tampered state cookie rejected", tampered !== signed && verifyOidcState(tampered) === null);
   const old = signOidcState({ ...state, createdAt: Date.now() - 11 * 60_000 });
   check("state older than 10 min rejected", verifyOidcState(old) === null);
   const future = signOidcState({ ...state, createdAt: Date.now() + 10 * 60_000 });
@@ -227,6 +227,7 @@ await expectVerifyReject("wrong issuer rejected", await makeIdToken({ nonce: NON
 // --- 6. sanitizeNext ----------------------------------------------------------
 check("sanitizeNext allows same-origin paths", sanitizeNext("/dashboard") === "/dashboard" && sanitizeNext("/auth/account") === "/auth/account");
 check("sanitizeNext rejects absolute + protocol-relative URLs", sanitizeNext("https://evil.com") === undefined && sanitizeNext("//evil.com") === undefined);
+check("sanitizeNext accepts only plain local paths", ["/\t/a.example", "/\n/a.example", "/\r/a.example"].every((next) => sanitizeNext(next) === undefined));
 check("sanitizeNext rejects /api/* and backslashes", sanitizeNext("/api/auth/logout") === undefined && sanitizeNext("/dash\\board") === undefined);
 
 // --- 7. Identity resolution (in-memory fake store) ---------------------------

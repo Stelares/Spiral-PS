@@ -53,6 +53,14 @@ function check(name: string, condition: boolean, detail = ""): void {
   }
 }
 
+// Role calls are answered here; this script never reaches Discord.
+process.env.DISCORD_BOT_TOKEN = "test-bot-token";
+const removedRoles: string[] = [];
+globalThis.fetch = (async (input: unknown, init?: { method?: string }) => {
+  if (init?.method === "DELETE") removedRoles.push(new URL(String(input)).pathname.replace(/^\/api\/v\d+/, ""));
+  return new Response(null, { status: 204 });
+}) as typeof fetch;
+
 function runMigration(args: string[]): { status: number | null; output: string } {
   const result = spawnSync("bun", ["scripts/migrate-hash-discord-ids.ts", ...args], {
     cwd: process.cwd(),
@@ -322,7 +330,7 @@ console.log("\n--- link codes + grants ---");
   check("consumed code is used", (await discord.consumeLinkCode(code)).ok === false);
   await discord.recordGrant(GUILD2, USER_B, PASS2);
   check("grant recorded", (await discord.guildStats(GUILD2)).granted === 2);
-  await discord.removeGrant(GUILD2, USER_B);
+  await discord.revokeSeal(GUILD2, USER_B);
   check("grant removed", (await discord.guildStats(GUILD2)).granted === 1);
 }
 
@@ -391,12 +399,12 @@ console.log("\n--- deploy-gap adoption ---");
 // --- Step 8: unlink still strips roles (raw ids from the DB). ------------
 console.log("\n--- unlink ---");
 {
-  const stripped = await discord.deleteLink(USER_B);
-  const guild1Roles = stripped.filter((entry) => entry.guildId === GUILD1).map((entry) => entry.roleId);
+  removedRoles.length = 0;
+  await discord.unlinkDiscordUser(USER_B);
   check(
-    "unlink returns raw guild + both role ids",
-    guild1Roles.includes(ROLE1) && guild1Roles.includes(ROLE_BASIC),
-    JSON.stringify(stripped),
+    "unlink removes both roles by raw guild + role id",
+    [ROLE1, ROLE_BASIC].every((role) => removedRoles.includes(`/guilds/${GUILD1}/members/${USER_B}/roles/${role}`)),
+    JSON.stringify(removedRoles),
   );
   check("unlink removes the link", (await discord.getLinkByDiscordUser(USER_B)) === null);
 }

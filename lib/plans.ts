@@ -147,9 +147,16 @@ export interface PlanDbLike {
   query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[]; rowCount?: number | null }>;
 }
 
+/** A plan the owner set by hand, kept while a paid order replaces it. */
+export interface ManualPlan {
+  plan: PlanId;
+  endsAt: Date | null;
+}
+
 /**
  * Stores a guild's plan together with where it came from: a checkout
- * session id, or MANUAL_PLAN_SOURCE. Callers decide whether the change
+ * session id, or MANUAL_PLAN_SOURCE. `replaced` is the plan set by hand
+ * that comes back when the order ends. Callers decide whether the change
  * is allowed (setGuildPlan for the owner, lib/billing.ts for orders).
  */
 export async function writeGuildPlan(
@@ -158,26 +165,30 @@ export async function writeGuildPlan(
   plan: PlanId,
   endsAt: Date | null,
   source: string,
+  replaced: ManualPlan | null = null,
 ): Promise<void> {
+  const manual = [replaced?.plan ?? null, replaced?.endsAt?.toISOString() ?? null];
   const hash = discordDbHash("guild", guildId);
   const ends = endsAt ? endsAt.toISOString() : null;
   // Adopt a legacy (pre-migration, plaintext, hash NULL) row instead
   // of inserting a second one for the same guild.
   const adopted = await db.query(
     `UPDATE v2_guild_plans
-     SET guild_id = $1, guild_id_hash = $2, plan = $3, ends_at = $4, order_session_id = $6, updated_at = now()
+     SET guild_id = $1, guild_id_hash = $2, plan = $3, ends_at = $4, order_session_id = $6,
+         manual_plan = $7, manual_ends_at = $8, updated_at = now()
      WHERE guild_id = $5 AND guild_id_hash IS NULL`,
-    [encryptField(guildId), hash, plan, ends, guildId, source],
+    [encryptField(guildId), hash, plan, ends, guildId, source, ...manual],
   );
   if ((adopted.rowCount ?? 0) > 0) return;
   await db.query(
-    `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at, order_session_id)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at, order_session_id, manual_plan, manual_ends_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (guild_id_hash) DO UPDATE
        SET guild_id = EXCLUDED.guild_id, plan = EXCLUDED.plan,
            ends_at = EXCLUDED.ends_at, order_session_id = EXCLUDED.order_session_id,
+           manual_plan = EXCLUDED.manual_plan, manual_ends_at = EXCLUDED.manual_ends_at,
            updated_at = now()`,
-    [encryptField(guildId), hash, plan, ends, source],
+    [encryptField(guildId), hash, plan, ends, source, ...manual],
   );
 }
 

@@ -398,7 +398,7 @@ const bigBody = JSON.stringify({ type: "checkout.session.completed", data: { obj
 const resBig = await postWebhook({}, { rawBody: bigBody, signature: sign(bigBody) });
 check("oversized body rejected 413", resBig.status === 413, `status=${resBig.status}`);
 
-// ---------- 17. Fulfillment failure -> 500, release, retry succeeds ----------
+// ---------- 17. Fulfillment failure -> 500, retry succeeds ----------
 db.failNextMatching = "INSERT INTO v2_stripe_orders";
 const resFail = await postWebhook(
   checkoutEvent("evt_sandbox_11", {
@@ -409,7 +409,7 @@ const resFail = await postWebhook(
 );
 const resFailJson = (await resFail.json()) as { error?: { code?: string } };
 check("DB failure during fulfillment returns 500", resFail.status === 500 && resFailJson.error?.code === "FULFILLMENT_FAILED", `status=${resFail.status}`);
-check("failed event released (not stuck as duplicate)", !db.stripeEvents.has("evt_sandbox_11"));
+check("failed event leaves no record (not stuck as duplicate)", !db.stripeEvents.has("evt_sandbox_11"));
 const resRetry = await postWebhook(
   checkoutEvent("evt_sandbox_11", {
     id: "cs_test_retry_1",

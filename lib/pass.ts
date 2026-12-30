@@ -231,11 +231,22 @@ async function rowToPass(row: PassRow, refreshScore: boolean): Promise<SpiralPas
   };
 }
 
-/** Loads a pass by id or handle. Visibility is enforced by callers.
+/** The part after "@" in a name lookup, or null for a plain value.
+ *  Dynamic route params can arrive with the "@" still encoded. */
+export function nameLookup(value: string): string | null {
+  return /^(?:@|%40)(.+)$/i.exec(value)?.[1] ?? null;
+}
+
+/** Loads a pass by id, short code or handle. Visibility is enforced by
+ *  callers. One value can be the short code of one pass and the handle
+ *  of another, so the form decides which one answers: "@value" is the
+ *  handle first, a plain value is the id or the exact short code first.
  *  Wallet passes first; a social pass (no wallet, no handle) is found
  *  by its id as a fallback — it is never a Verified Human pass. */
 export async function getPass(idOrHandle: string): Promise<SpiralPass | null> {
-  if (idOrHandle === "demo") return DEMO_PASS;
+  const name = nameLookup(idOrHandle);
+  const value = name ?? idOrHandle;
+  if (value === "demo") return DEMO_PASS;
   const db = getDb();
   if (!db) return null;
   try {
@@ -243,13 +254,20 @@ export async function getPass(idOrHandle: string): Promise<SpiralPass | null> {
     const { rows } = await db.query<PassRow>(
       `SELECT p.id, p.address, p.handle, p.short_code, p.is_public, p.created_at, p.updated_at AS pass_updated_at, u.updated_at AS score_updated_at, u.score, u.is_verified
        FROM v2_passes p JOIN v2_users u ON u.address = p.address
-       WHERE p.id = $1 OR p.handle = $2 OR p.short_code = $1 LIMIT 1`,
-      [idOrHandle, idOrHandle.toLowerCase()],
+       WHERE p.id = $1 OR p.handle = $2 OR p.short_code = $1
+       ORDER BY CASE
+         WHEN $3 AND p.handle = $2 THEN 0
+         WHEN p.id = $1 THEN 1
+         WHEN p.short_code = $1 THEN 2
+         ELSE 3
+       END
+       LIMIT 1`,
+      [value, value.toLowerCase(), name !== null],
     );
     if (rows[0]) return rowToPass(rows[0], true);
     // Social pass: looked up by id only (no handle / short code).
     const { getSocialPassById } = await import("./social");
-    const social = await getSocialPassById(idOrHandle);
+    const social = await getSocialPassById(value);
     if (!social) return null;
     return {
       id: social.id,
@@ -315,7 +333,7 @@ export async function ensurePassForAddress(
            SET updated_at = now(),
                short_code = COALESCE(v2_passes.short_code, EXCLUDED.short_code)
          RETURNING id, handle, short_code, is_public`,
-        [newPassId(), normalizeAddress(address), newShortCode()],
+        [newPassId(), normalizeAddress(address), await newShortCode(db)],
       );
       if (!rows[0]) return null;
       return {

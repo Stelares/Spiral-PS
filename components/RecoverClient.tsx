@@ -9,15 +9,20 @@ import type { Dictionary } from "@/lib/i18n";
  * Sign in with a single-use recovery code. On success the session
  * cookie is already set, so the same page offers to add a passkey
  * before the user leaves and needs another code.
+ *
+ * With `confirm`, it confirms the account already signed in instead:
+ * only that identity's codes count, and `onConfirmed` takes over.
  */
 export default function RecoverClient({
   dict,
   accountHref,
   signInHref,
+  confirm,
 }: {
   dict: Dictionary;
   accountHref: string;
   signInHref: string;
+  confirm?: { identityId: string; onConfirmed: () => void };
 }) {
   const d = dict.auth.recover;
   const [code, setCode] = useState("");
@@ -43,9 +48,11 @@ export default function RecoverClient({
       const response = await fetch("/api/auth/recover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: normalized }),
+        body: JSON.stringify({ code: normalized, identityId: confirm?.identityId }),
       });
-      if (response.ok) {
+      if (response.ok && confirm) {
+        confirm.onConfirmed();
+      } else if (response.ok) {
         setCode("");
         setDone(true);
       } else if (response.status === 401) {
@@ -77,8 +84,7 @@ export default function RecoverClient({
     );
   }
 
-  return (
-    <div className="card auth-card rise rise-1">
+  const form = (
       <form className="auth-recover-form" onSubmit={(event) => void submit(event)} noValidate>
         <label htmlFor="recovery-code">{d.label}</label>
         <input
@@ -101,9 +107,15 @@ export default function RecoverClient({
         <p id="recovery-code-help" className="auth-method-note">{d.help}</p>
         <button type="submit" className="btn btn-primary auth-btn" disabled={busy}>
           {busy ? <span className="spinner" aria-hidden="true" /> : null}
-          {busy ? d.submitting : d.submit}
+          {busy ? d.submitting : confirm ? d.confirm : d.submit}
         </button>
       </form>
+  );
+  if (confirm) return form;
+
+  return (
+    <div className="card auth-card rise rise-1">
+      {form}
       <p className="auth-alt"><Link href={signInHref}>{d.back}</Link></p>
     </div>
   );

@@ -4,6 +4,10 @@
         {
             "path": "/api/webhooks/drain",
             "schedule": "0 2 * * *"
+        },
+        {
+            "path": "/api/discord/role-expiry",
+            "schedule": "0 3 * * *"
         }
     ]
 }
