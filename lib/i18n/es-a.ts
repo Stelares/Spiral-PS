@@ -37,6 +37,7 @@ export const esA = {
     homeAria: "Spiral ID — página principal",
   },
   footer: {
+    language: "Idioma",
     tagline:
       "Prueba de humanidad para la era de la IA. Demuestra que eres humano — sin documentos, sin biometría, sin datos personales.",
     product: "Producto",
@@ -367,7 +368,7 @@ export const esA = {
     legalPrefix: "Al iniciar sesión, aceptas nuestros ",
     legalAnd: " y ",
     legalSuffix:
-      ". Nunca vemos tu contraseña de Google y solo guardamos un hash de tu cuenta de proveedor, nunca tu correo electrónico.",
+      ". Nunca vemos tu contraseña de Google. Guardamos un hash de tu cuenta de Google, un hash de tu correo y una versión enmascarada de él (como d•••@•••.com), nunca la dirección en sí.",
     altCreatePrefix: "¿Ya tienes cuenta? ",
     altCreateSignIn: "Iniciar sesión",
     altCreateMid: " — o ",
@@ -531,7 +532,7 @@ export const esA = {
       },
       {
         q: "¿Cómo empiezan los planes de pago?",
-        a: "Elige primero tu servidor de Discord — comprobamos que eres administrador — y paga de forma segura con Stripe en USD. Si pasaste por el paso del servidor, el plan se activa en ese servidor de inmediato. Si te saltaste ese paso, reclama el plan en la página de confirmación (/pricing/success) con la sesión de checkout y el correo usado en el pago.",
+        a: "Elige primero tu servidor de Discord — comprobamos que eres administrador — y paga de forma segura con Stripe en USD. Si pasaste por el paso del servidor, el plan se activa en ese servidor de inmediato. Si te saltaste ese paso, reclama el plan en la página de confirmación (/pricing/success) con el correo usado en el pago, con la sesión iniciada en una cuenta de Spiral ID vinculada a un administrador de ese servidor en Discord.",
       },
       {
         q: "¿Puedo pagar con Pix?",
@@ -553,9 +554,9 @@ export const esA = {
     text: "Introduce el ID del servidor de Discord: comprobamos que eres administrador antes del pago, para que el plan caiga en el servidor correcto. En Discord: activa el modo desarrollador, haz clic derecho en el servidor y copia el ID del servidor.",
     label: "ID del servidor de Discord",
     needsLink:
-      "No pudimos saber qué cuenta de Discord es la tuya: inicia sesión y vincula tu cuenta de Discord primero (ejecuta /verify en tu servidor), o continúa sin elegir un servidor y elígelo después de pagar.",
+      "No pudimos saber qué cuenta de Discord es la tuya: inicia sesión y vincula tu cuenta de Discord primero (ejecuta /verify en tu servidor), o continúa sin elegir un servidor y elígelo después de pagar. En ambos casos, activar el plan requiere una cuenta de Discord vinculada que sea administradora del servidor.",
     discordUnavailable:
-      "La comprobación de Discord no está disponible ahora mismo. Aún puedes pagar: elige el servidor después de pagar.",
+      "La comprobación de Discord no está disponible ahora mismo. Aún puedes pagar: elige el servidor después de pagar, con la sesión iniciada en una cuenta vinculada a un administrador suyo en Discord.",
     networkError: "Error de red: inténtalo de nuevo o continúa sin elegir un servidor.",
     couldNotCheck: "No se pudo comprobar ese servidor",
     checking: "Comprobando…",

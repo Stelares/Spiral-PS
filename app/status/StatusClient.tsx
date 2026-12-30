@@ -2,27 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import type { PublicHealthView } from "@/lib/health-check";
+import { readHealthReport } from "@/lib/health-response";
 import { API_URL, SUPPORT_URL } from "@/lib/subdomains";
 import type { Dictionary } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
-
-interface Health {
-  status: "healthy" | "degraded";
-  timestamp: string;
-  services: { database: string; rpc: string; rateLimit: string };
-  checks: {
-    database: { status: string; latencyMs: number | null };
-    rpc: { status: string; latencyMs: number | null };
-    rateLimit: { status: string; store?: string; latencyMs: number | null };
-  };
-  responseTime: string;
-}
 
 export default function StatusClient({
   initialHealth,
   dict = en,
 }: {
-  initialHealth?: Health | null;
+  initialHealth?: PublicHealthView | null;
   dict?: Dictionary;
 }) {
   const SERVICES = dict.statusClient.services.map((service, i) => ({
@@ -34,16 +24,16 @@ export default function StatusClient({
   // same health check): no-JS visitors and crawlers see the real
   // state in the HTML, not "Checking…". The client refresh below
   // keeps it live; a failed refresh falls back to the error state.
-  const [health, setHealth] = useState<Health | null>(initialHealth ?? null);
+  const [health, setHealth] = useState<PublicHealthView | null>(initialHealth ?? null);
   const [error, setError] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.status) throw new Error("bad health");
-      setHealth(json as Health);
+      const report = readHealthReport(await res.json().catch(() => null));
+      if (!report) throw new Error("bad health");
+      setHealth(report);
       setError(false);
       setCheckedAt(new Date().toLocaleTimeString("en-US", { hour12: false }));
     } catch {

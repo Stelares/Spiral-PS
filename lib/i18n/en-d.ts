@@ -151,7 +151,7 @@ export const enD = {
     addBot: "Add the Bot",
     claimTitle: "Activate it on your server",
     claimText:
-      "Paste your Discord server ID and the email you paid with. To copy the server ID: turn on Developer Mode in Discord, right-click your server name, Copy Server ID.",
+      "Paste your Discord server ID and the email you paid with. If you didn't pick a server before paying, sign in with the Spiral ID account linked to your Discord — we check you're an admin of the server. To copy the server ID: turn on Developer Mode in Discord, right-click your server name, Copy Server ID.",
     claimGuildLabel: "Discord server ID",
     claimGuildPlaceholder: "1582737720625860640",
     claimEmailLabel: "Email used at checkout",
@@ -256,7 +256,7 @@ export const enD = {
     spiralBtn: "Continue with Spiral ID",
     starting: "Starting sign-in…",
     googleNote:
-      "Google sign-in is an integrator option: Spiral ID does not provide a Google provider. The app integrating Spiral Connect configures its own Google OAuth client and redirect URI; Spiral ID never sees Google credentials.",
+      "This button stands for the integrator's own Google option, so it does nothing in this demo. An app that wants it configures its own Google OAuth client and redirect URI, and Spiral ID takes no part in that sign-in. To use Google with Spiral ID, choose “Continue with Spiral ID”.",
     demoNoteA: "Continue with Spiral ID runs the real flow for the public demo client ",
     demoNoteB:
       ": your browser generates the PKCE verifier and challenge, you sign in with your wallet and approve the requested scopes, and the callback page shows the verified ID-token claims (your private ID for this app, Verified Human, score band). Scopes here: openid + verified_human + score_band — no wallet address, no exact score.",
@@ -288,7 +288,7 @@ export const enD = {
       },
     ],
     googlePara:
-      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider. Spiral ID builds no Google provider and calls no Google API. Passkeys/WebAuthn are a future step, pending a browser/platform support decision.",
+      "Google appears as an option because integrators may offer it alongside Spiral ID — each integrator configures its own Google provider for that. Separately, Spiral ID accounts themselves can sign in with a wallet, Google or a passkey.",
   },
   account: {
     metaTitle: "Account",
@@ -343,12 +343,12 @@ export const enD = {
     metaDescription: "How Spiral ID handles your data: proof of humanity without documents or biometrics.",
     eyebrow: "Privacy",
     title: "Privacy Policy",
-    updated: "Last updated: December 15, 2026",
+    updated: "Last updated: December 29, 2026",
     divergenceNote:
       "This page is a translation of the English original. In case of divergence, the English version prevails.",
     introA: "Spiral ID lets you prove you're human ",
     introB:
-      ". This policy explains, in plain language, the small amount of data we do handle, why, and the choices you have. For privacy questions or requests, contact ",
+      ". This policy explains, in plain language, the data we do handle, why, and the choices you have. For privacy questions or requests, contact ",
     introC: ".",
     sections: [
       {
@@ -358,7 +358,7 @@ export const enD = {
           "No government documents, passports or ID numbers.",
           "No biometrics: no fingerprints, facial recognition or iris scans.",
           "No password, seed phrase or private key — never enter them anywhere that claims to be Spiral ID.",
-          "No name, e-mail address or phone number is required to verify or hold a Spiral Pass.",
+          "No name, e-mail address or phone number is required to verify with a wallet and hold a Spiral Pass. Signing in with Google and buying a plan do involve an e-mail address, as described below.",
           "We never take custody of your funds. Signing a sign-in message is free and moves nothing.",
         ],
         leaded: [],
@@ -385,6 +385,38 @@ export const enD = {
             text: "a one-time nonce (a random value you sign to prove control of the wallet), stored encrypted and valid for about 10 minutes, and a session cookie described below.",
           },
           {
+            lead: "Google sign-in, if you use it:",
+            text: "we ask Google for your basic profile and e-mail address to sign you in. We store a hash of your Google account identifier, a hash of your e-mail address and a masked version of it (like d•••@•••.com). We do not store the address itself, your name or your photo, and we never see your Google password.",
+          },
+          {
+            lead: "Passkeys, if you create them:",
+            text: "the passkey's identifier, its public key, a usage counter, the type of authenticator and how it connects, and when it was created and last used. Your fingerprint, face or device PIN stays on your device and is never sent to us.",
+          },
+          {
+            lead: "Recovery codes, if you generate them:",
+            text: "only a hash of each code.",
+          },
+          {
+            lead: "Discord, if you link it:",
+            text: "your Discord user ID, encrypted, plus a hash of it used for lookups; the server where you verified; and the role granted. Server administrators' settings (server and role IDs, minimum score) are stored too. A log of role decisions keeps the server ID, the score and the result, and identifies you only by a hash.",
+          },
+          {
+            lead: "Discord verification without a wallet, if you choose it:",
+            text: "your Discord account's age, when you joined the server, your roles and whether you boost it, and the score they produce.",
+          },
+          {
+            lead: "Browser identification, only in Discord verification without a wallet:",
+            text: "your browser combines its version, language, platform, screen size, time zone, processor count, memory and touch support into one hash and sends only that hash. We store a further hash of it, with a hash of your IP address and the date, to limit how many verifications come from one browser or network. It is not used for advertising or to follow you on other sites.",
+          },
+          {
+            lead: "Purchases, if you buy a plan:",
+            text: "Stripe handles the payment and we never receive your card number. We store the e-mail address used at checkout, the plan, the Stripe checkout and subscription identifiers, and the Discord server the plan is for.",
+          },
+          {
+            lead: "Spiral Connect and zero-knowledge proofs, if you use them:",
+            text: "for Connect, the app you authorized, the permissions and information you approved, and hashes of the codes and tokens issued. For proofs, a cryptographic commitment and a hash that stops the same proof from being used twice; the secret behind them stays in your browser.",
+          },
+          {
             lead: "API keys, if you create them:",
             text: "only a salted hash of each key — never the key itself — plus a label you choose, a usage count and last-used time.",
           },
@@ -402,6 +434,7 @@ export const enD = {
         heading: "Cookies",
         paras: [
           "We use a signed, http-only, Secure session cookie to keep you signed in for up to 30 days. Signing out clears it and revokes that session on our server. We do not use this cookie for advertising.",
+          "We also use two other cookies: one, for about 10 minutes, to complete a Google sign-in safely, and one, for up to a year, to remember the language you chose. Your browser's local storage keeps which notifications you have read and, if you use zero-knowledge proofs, the secret behind them.",
         ],
         items: [],
         leaded: [],
@@ -432,6 +465,14 @@ export const enD = {
             text: "to read public activity, we send the wallet address being scored to public RPC endpoints for the relevant networks. Those operators can see the address queried, as anyone can on a block explorer.",
           },
           {
+            lead: "Google, Discord and Stripe:",
+            text: "they take part only when you use Google sign-in, the Discord features or a paid plan, and each handles your data under its own privacy policy.",
+          },
+          {
+            lead: "Apps you connect:",
+            text: "an app you authorize through Spiral Connect receives the information shown on the consent screen that you approve.",
+          },
+          {
             lead: "Infrastructure providers:",
             text: "hosting, database, rate-limiting and e-mail providers process data on our behalf so the service can run. They may operate in other countries, so data may be processed outside your country.",
           },
@@ -456,7 +497,7 @@ export const enD = {
       {
         heading: "How long we keep data",
         paras: [
-          "Your wallet address, score, pass settings and API key hashes are kept while your Spiral ID exists, until you delete them or ask us to. Nonces expire within minutes and sessions within 30 days; revoked session records and rate-limit data are kept only as long as needed for security. Server logs and any backups are kept only as long as reasonably needed for operations and security, then deleted or overwritten in the ordinary course.",
+          "Your wallet address, score, pass settings, API key hashes, linked sign-in methods, Discord links and purchase records are kept while your Spiral ID exists, until you remove them where the service allows it or ask us to delete them. The log of Discord role decisions and the browser and IP address hashes used against abuse have no automatic deletion date today. Nonces expire within minutes and sessions within 30 days; revoked session records and rate-limit data are kept only as long as needed for security. Server logs and any backups are kept only as long as reasonably needed for operations and security, then deleted or overwritten in the ordinary course.",
         ],
         items: [],
         leaded: [],
@@ -465,7 +506,7 @@ export const enD = {
         heading: "Your choices and rights",
         paras: [
           {
-            pre: "From your dashboard you can make your pass private, change or remove your handle, revoke API keys and sign out. To request access to, correction of, or deletion of your Spiral ID data — or to object to or restrict a use, or withdraw consent where consent was the basis — e-mail ",
+            pre: "From your dashboard you can make your pass private, change or remove your handle, revoke API keys and sign out. You can unlink a sign-in method on your account page, and unlink Discord with the bot's /unlink command. There is no button to delete your whole account yet. To request access to, correction of, or deletion of your Spiral ID data — or to object to or restrict a use, or withdraw consent where consent was the basis — e-mail ",
             link: "privacy@spiralid.com",
             post: ". So we do not act on someone else's data, we may ask you to sign a message with your wallet to prove you control it; we will not ask for documents, your seed phrase or your private key. We will respond within the timeframe required by the law that applies to you.",
           },

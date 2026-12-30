@@ -19,9 +19,10 @@ export {}; // make this file a module so top-level await typechecks in `next bui
  *     dialog is closed by default and renders only when opened.
  *  3. Each paid-plan CTA label appears exactly once in SSR HTML
  *     (one trigger button per card).
- *  4. In the served pricing page JS chunk, the dialog strings appear
- *     exactly once each: the heading, the new short Skip label, and
- *     the modal backdrop class — i.e. one dialog, one Skip button.
+ *  4. In the served JS, the dialog heading and the new short Skip
+ *     label appear exactly once each (dictionary chunk), and one
+ *     chunk holds the modal's backdrop and panel classes (component
+ *     chunk) — i.e. one dialog, one Skip button.
  *  5. The old Skip label is gone from the served chunk (it was the
  *     label visible in Dev's screenshot from a stale pre-deploy
  *     page load).
@@ -53,35 +54,34 @@ function assert(condition: boolean, message: string) {
 
 const res = await fetch(`${BASE}/pricing`);
 const html = await res.text();
+// Rendered markup only: the inline RSC payload in <script> blocks
+// repeats the page text and carries the whole dictionary.
+const htmlNoScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
 
 await check("/pricing returns 200", async () => {
   assert(res.status === 200, `status ${res.status}`);
 });
 
 await check("SSR HTML has zero guild-step headings (dialog closed by default)", async () => {
-  assert(count(html, "Which server is this for?") === 0, `found ${count(html, "Which server is this for?")}`);
+  assert(count(htmlNoScripts, "Which server is this for?") === 0, `found ${count(htmlNoScripts, "Which server is this for?")}`);
 });
 
 await check("each paid CTA appears exactly once in SSR HTML", async () => {
-  // Strip <script> blocks first: the inline RSC flight payload
-  // duplicates the page's text content, so raw-HTML counts double.
-  const htmlNoScripts = html.replace(/<script[\s\S]*?<\/script>/g, "");
   for (const cta of ["Start Community", "Run a Campaign", "Start Platform"]) {
     assert(count(htmlNoScripts, cta) === 1, `${cta}: found ${count(htmlNoScripts, cta)}`);
   }
 });
 
-// Find the pricing page JS chunk: scan script srcs in the HTML for
-// the one whose code contains the dialog heading.
+// Find the chunks with the dialog's text and its component: the text
+// lives in the dictionary, which the bundler puts in its own chunk.
 const chunkUrls = [...html.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map((m) => m[1]);
 assert(chunkUrls.length > 0, "no JS chunks found in /pricing HTML");
 let dialogChunk = "";
+let componentChunk = "";
 for (const url of chunkUrls) {
   const chunk = await (await fetch(`${BASE}${url}`)).text();
-  if (chunk.includes("Which server is this for?")) {
-    dialogChunk = chunk;
-    break;
-  }
+  if (!dialogChunk && chunk.includes("Which server is this for?")) dialogChunk = chunk;
+  if (!componentChunk && chunk.includes("pricing-modal-backdrop")) componentChunk = chunk;
 }
 
 await check("pricing chunk found and contains the dialog", async () => {
@@ -101,8 +101,8 @@ await check("old Skip label is gone from the served chunk", async () => {
 });
 
 await check("modal backdrop class present in the served chunk", async () => {
-  assert(dialogChunk.includes("pricing-modal-backdrop"), "pricing-modal-backdrop missing");
-  assert(dialogChunk.includes("pricing-modal-panel"), "pricing-modal-panel missing");
+  assert(componentChunk.includes("pricing-modal-backdrop"), "pricing-modal-backdrop missing");
+  assert(componentChunk.includes("pricing-modal-panel"), "pricing-modal-panel missing");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

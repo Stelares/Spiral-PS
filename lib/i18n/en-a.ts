@@ -37,6 +37,7 @@ export const enA = {
     homeAria: "Spiral ID — home",
   },
   footer: {
+    language: "Language",
     tagline:
       "Proof of humanity for the age of AI. Prove you're human — no documents, no biometrics, no personal data.",
     product: "Product",
@@ -367,7 +368,7 @@ export const enA = {
     legalPrefix: "By signing in, you agree to our ",
     legalAnd: " and ",
     legalSuffix:
-      ". We never see your Google password, and we store only a hash of your provider account — never your email address.",
+      ". We never see your Google password. We store a hash of your Google account, a hash of your email address and a masked version of it (like d•••@•••.com) — never the address itself.",
     altCreatePrefix: "Already have an account? ",
     altCreateSignIn: "Sign in",
     altCreateMid: " — or ",
@@ -531,7 +532,7 @@ export const enA = {
       },
       {
         q: "How do paid plans start?",
-        a: "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the checkout session and the email used at checkout.",
+        a: "Pick your Discord server first — we check you're an admin of it — then pay securely with Stripe in USD. If you went through the server step, the plan activates on that server right away. If you skipped the server step, claim the plan on the confirmation page (/pricing/success) with the email used at checkout, signed in with a Spiral ID account linked to a Discord admin of that server.",
       },
       {
         q: "Can I pay with Pix?",
@@ -553,9 +554,9 @@ export const enA = {
     text: "Enter the Discord server ID — we check you're an admin before checkout, so the plan lands on the right server. In Discord: turn on Developer Mode, right-click the server, Copy Server ID.",
     label: "Discord server ID",
     needsLink:
-      "We couldn't tell which Discord account is yours — sign in and link your Discord account first (run /verify in your server), or continue without picking a server and choose it after paying.",
+      "We couldn't tell which Discord account is yours — sign in and link your Discord account first (run /verify in your server), or continue without picking a server and choose it after paying. Either way, activating the plan needs a linked Discord account that is an admin of the server.",
     discordUnavailable:
-      "The Discord check is unavailable right now. You can still check out — pick the server after paying.",
+      "The Discord check is unavailable right now. You can still check out — pick the server after paying, signed in with an account linked to a Discord admin of it.",
     networkError: "Network error — try again, or continue without picking a server.",
     couldNotCheck: "Could not check that server",
     checking: "Checking…",

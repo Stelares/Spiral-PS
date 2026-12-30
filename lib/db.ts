@@ -508,6 +508,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS v2_social_passes_provider_hash_key ON v2_socia
 ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS guild_id_hash TEXT;
 CREATE INDEX IF NOT EXISTS v2_stripe_orders_guild_hash_idx ON v2_stripe_orders (guild_id_hash);
 CREATE INDEX IF NOT EXISTS v2_health_samples_sampled_idx ON v2_health_samples (sampled_at);
+-- Plan lifecycle (lib/billing.ts). payment_status NULL marks an order
+-- recorded before these columns existed. order_session_id says where a
+-- server's plan came from: a checkout session id, 'manual' (set by the
+-- owner), or NULL (assigned before the column existed).
+ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_status TEXT;
+ALTER TABLE v2_stripe_orders ADD COLUMN IF NOT EXISTS payment_intent_id TEXT;
+CREATE INDEX IF NOT EXISTS v2_stripe_orders_payment_intent_idx ON v2_stripe_orders (payment_intent_id);
+ALTER TABLE v2_guild_plans ADD COLUMN IF NOT EXISTS order_session_id TEXT;
+-- Latest known state of a Stripe checkout session, subscription or
+-- payment intent. Kept apart from the orders because Stripe may
+-- deliver an end event before the checkout event that creates the order.
+CREATE TABLE IF NOT EXISTS v2_stripe_object_states (
+  object_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  event_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 /**
