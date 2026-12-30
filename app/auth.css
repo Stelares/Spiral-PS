@@ -107,6 +107,53 @@
   font-size: 0.9rem;
 }
 
+.auth-linked-list li:has(.auth-unlink-confirm) {
+  flex-wrap: wrap;
+}
+
+.auth-unlink-confirm {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.auth-unlink-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sign-in-again {
+  background: rgba(190, 242, 100, 0.08);
+  border: 1px solid rgba(190, 242, 100, 0.35);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  margin: 1rem 0 1.2rem;
+}
+
+.sign-in-again p {
+  margin: 0 0 0.7rem;
+}
+
+.auth-confirm-recovery {
+  margin: 0 0 1.2rem;
+}
+
+.auth-confirm-recovery summary {
+  cursor: pointer;
+  margin-bottom: 0.8rem;
+}
+
+.auth-text-button {
+  background: none;
+  border: 0;
+  padding: 0.4rem 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .auth-link-row {
   margin-top: 1.2rem;
 }

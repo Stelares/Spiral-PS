@@ -360,6 +360,12 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
               <Spinner on={reloading} />
               {reloading ? d.loading : d.tryAgain}
             </button>
+            {/* The sidebar and top bar actions need a loaded session, so
+                this is the only way out of the account from here. */}
+            <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={signOut}>
+              <Spinner on={busy === "logout"} />
+              {dict.common.signOut}
+            </button>
           </div>
         </div>
       </>
@@ -618,7 +624,6 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
       sessionMethods={sessionMethods}
       sessionSince={formatDate(sessionCreatedAt)}
       sessionExpires={formatDate(sessionExpiresMs)}
-      onSignOut={signOut}
     />
   );
 
@@ -634,7 +639,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
   );
   const humanCheckExpires = formatDate(verification?.humanCheckExpiresAt);
 
-  const apiExample = pass ? `curl ${SITE}/api/verify/${pass.handle ?? pass.id}` : "";
+  const apiExample = pass ? `curl ${SITE}/api/verify/${pass.handle ? `@${pass.handle}` : pass.id}` : "";
   const badgeSnippet = pass
     ? `<a href="${shareUrl}"><img src="${SITE}${pass.shortCode ? `/p/${pass.shortCode}` : `/pass/${pass.id}`}/badge" alt="Verified Human — Spiral Pass" height="28"></a>`
     : "";
@@ -937,7 +942,7 @@ export default function DashboardClient({ dict, locale }: { dict: Dictionary; lo
             </Panel>
             <ApiKeysPanel tools={tools} account={account} />
             <CredentialForm tools={tools} kind="credential" />
-            <ZkPanel tools={tools} score={pass.score} verifiedHuman={verifiedHuman} account={account} />
+            <ZkPanel tools={tools} score={pass.score} verifiedHuman={verifiedHuman} />
           </section>
 
           {/* 5 · Security & activity */}

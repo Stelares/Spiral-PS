@@ -203,7 +203,7 @@ accepts the weaker seal, labelled as such.
   fingerprint.
 - `lib/discord.ts` — `getGuildMemberProfile` (join date, counted roles,
   boosting), social link helpers, `allow_social` guild flag,
-  `removeGrant`, `/setup social` option.
+  `revokeSeal`, `/setup social` option.
 - `lib/db.ts` — `v2_social_passes` (+ `last_complete_at`),
   `v2_social_discord_links`, `v2_social_velocity`,
   `v2_social_guild_velocity`, `allow_social` (all additive).

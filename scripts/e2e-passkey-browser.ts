@@ -12,73 +12,9 @@
  * the installed Chrome) are optional.
  */
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
-import { chromium, type Page } from "playwright-core";
+import { api, BASE, check, db, device, press, runChecks, signedIn, signIn } from "./e2e-browser";
 
-const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const DB_URL = process.env.DATABASE_URL ?? "";
-for (const url of [BASE, DB_URL]) {
-  if (!URL.canParse(url) || new URL(url).hostname !== "localhost") {
-    console.error("BASE_URL and DATABASE_URL must both point to localhost");
-    process.exit(1);
-  }
-}
-
-const db = new Pool({ connectionString: DB_URL });
-const browser = await chromium.launch(
-  process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" },
-);
-
-let failed = 0;
-function check(name: string, ok: boolean, detail: unknown = "") {
-  if (!ok) failed++;
-  console.log(`${ok ? "ok" : "FAIL"} - ${name}${ok ? "" : ` (${String(detail)})`}`);
-}
-
-/** A device: its own cookies and its own authenticator. */
-async function device() {
-  const context = await browser.newContext({ locale: "en-US" });
-  await context.route((url) => url.hostname !== "localhost", (route) => route.abort());
-  const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return page;
-}
-
-async function press(page: Page, button: string, path: string) {
-  const answered = page.waitForResponse((response) => response.url() === `${BASE}${path}`);
-  await page.getByRole("button", { name: button }).click();
-  const response = await answered;
-  // A successful sign-in navigates away, and the body goes with it.
-  return { status: response.status(), body: await response.json().catch(() => null) };
-}
-
-function api(page: Page, path: string, method: string) {
-  return page.evaluate(
-    async ([url, verb]) => (await fetch(url, { method: verb })).status,
-    [path, method] as const,
-  );
-}
-
-async function signIn(page: Page) {
-  await page.goto(`${BASE}/auth/sign-in?return=/verify`, { waitUntil: "networkidle" });
-  return press(page, "Continue with Passkey", "/api/auth/passkey/login");
-}
-
-const signedIn = async (page: Page) =>
-  Boolean((await (await page.request.get(`${BASE}/api/auth/session`)).json())?.data?.session);
-
-try {
+await runChecks(async () => {
   const page = await device();
   await page.goto(`${BASE}/auth/sign-in?mode=create&return=/verify`, { waitUntil: "networkidle" });
   const signup = await press(page, "Create a passkey", "/api/auth/passkey/signup");
@@ -130,6 +66,7 @@ try {
   const row = page.getByRole("listitem").filter({ hasText: "Passkey" });
   check("several passkeys show as one row", (await row.count()) === 1, await row.count());
   await row.getByRole("button", { name: "Unlink" }).click();
+  await row.getByRole("group").getByRole("button", { name: "Unlink" }).click();
   await page.getByText("Passkey unlinked.").waitFor();
   const { rows: after } = await db.query("SELECT 1 FROM v2_passkeys WHERE identity_id = $1", [identityId]);
   check("unlinking removes the stored passkeys", before.length === 2 && after.length === 0, `${before.length} -> ${after.length}`);
@@ -145,13 +82,4 @@ try {
   }
   const stale = await signIn(page);
   check("nor does one whose record was left behind", stale.status === 401 && !(await signedIn(page)), stale.status);
-} finally {
-  await browser.close();
-  await db.end();
-}
-
-if (failed > 0) {
-  console.error(`\n${failed} failed`);
-  process.exit(1);
-}
-console.log("\nall passed");
+});

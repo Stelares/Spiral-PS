@@ -42,6 +42,7 @@ const {
   BASIC_CREDENTIAL_LEVEL,
   issueBasicCredential,
   issueCredential,
+  sharedExpiryMs,
   verifyBasicCredential,
   verifyCredential,
 } = await import("../lib/credential");
@@ -103,6 +104,8 @@ const NOW = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
 const IDENTITY_ID = "identity_basic_test_001";
 const HC_EXPIRY = iso(NOW + 20 * DAYS);
+/** What the credential shows: the start of that UTC day. */
+const HC_EXPIRY_DAY = `${HC_EXPIRY.slice(0, 10)}T00:00:00.000Z`;
 
 /** Google/passkey identity, no wallet, fresh human check. */
 function googleEvidence(overrides: Partial<VerificationEvidenceInput> = {}): VerificationEvidenceInput {
@@ -142,8 +145,8 @@ await check("B1: basic credential issued — level basic, no seal, expiry is the
   assert(issued.level === BASIC_CREDENTIAL_LEVEL, "level basic");
   assert(issued.basicVerified === true, "basicVerified true");
   assert(issued.verifiedHuman === false, "verifiedHuman false");
-  assert(issued.humanCheckExpiresAt === HC_EXPIRY, "human-check expiry carried");
-  assert(issued.expiresAt === HC_EXPIRY, "exp is the human-check expiry (earlier than 30d TTL)");
+  assert(issued.humanCheckExpiresAt === HC_EXPIRY_DAY, "human-check expiry carried, to the day");
+  assert(issued.expiresAt === HC_EXPIRY_DAY, "exp is the human-check expiry day (earlier than 30d TTL)");
   assert(issued.credential.split(".").length === 3, "JWT shape");
   const payloadJson = Buffer.from(issued.credential.split(".")[1], "base64url").toString("utf8");
   assert(!payloadJson.includes(IDENTITY_ID), "payload reveals no identity id");
@@ -152,8 +155,30 @@ await check("B1: basic credential issued — level basic, no seal, expiry is the
   assert(payload.level === "basic", "verified level basic");
   assert(payload.basicVerified === true, "verified basicVerified");
   assert(payload.verifiedHuman === false, "verified verifiedHuman false");
-  assert(payload.humanCheckExpiresAt === HC_EXPIRY, "verified expiry");
+  assert(payload.humanCheckExpiresAt === HC_EXPIRY_DAY, "verified expiry");
   assert(typeof payload.sub === "string" && payload.sub.length > 0, "pairwise subject present");
+});
+
+await check("B1: basic credential — the expiry is shared by everyone checked that day and never late", async () => {
+  const day = 86_400_000;
+  const end = Math.floor(NOW / day) * day + 20 * day;
+  const expiries = await Promise.all(
+    [end + 1_234, end + day - 1].map(async (exact) => {
+      const issued = await issueBasicCredential({
+        identityId: IDENTITY_ID,
+        humanCheckExpiresAt: new Date(exact).toISOString(),
+        audience: "my-discord",
+        nowMs: NOW,
+      });
+      const payload = decodeJwt(issued.credential);
+      return `${payload.exp} ${payload.humanCheckExpiresAt}`;
+    }),
+  );
+  assert(expiries[0] === expiries[1], "two moments of one day look the same");
+  for (const left of [1_000, 90_000, 5 * 3_600_000, 3 * day]) {
+    const shared = sharedExpiryMs(NOW + left, NOW);
+    assert(shared > NOW && shared <= NOW + left, `${left} ms left: still valid, never later than the check`);
+  }
 });
 
 await check("B1: basic credential — pairwise subject differs per audience, wrong audience rejected", async () => {

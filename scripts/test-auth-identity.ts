@@ -234,7 +234,14 @@ await check("tampered token and wrong-secret token are rejected", async () => {
   );
   const wrongSecret = new TextEncoder().encode("a-different-secret");
   assert((await parseSessionToken(token, wrongSecret)) === null, "wrong secret must fail");
-  const tampered = `${token.slice(0, -2)}aa`;
+  // Flip the first character of the JWE tag. The last base64url
+  // character of a 16-byte GCM tag carries only 2 data bits, so
+  // rewriting the suffix to "aa" can decode to the original tag.
+  const parts = token.split(".");
+  const tag = parts[parts.length - 1] ?? "";
+  parts[parts.length - 1] = `${tag[0] === "A" ? "B" : "A"}${tag.slice(1)}`;
+  const tampered = parts.join(".");
+  assert(tampered !== token, "tamper must change the token");
   assert((await parseSessionToken(tampered, TEST_SECRET)) === null, "tampered token must fail");
   assert((await parseSessionToken("not-a-token", TEST_SECRET)) === null, "garbage must fail");
 });

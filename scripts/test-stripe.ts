@@ -15,7 +15,6 @@ import {
   planFromPriceId,
   planFromSessionMetadata,
   recordStripeEvent,
-  releaseStripeEvent,
   signGuildCheckoutToken,
   STRIPE_PRICE_IDS,
   tryClaimOrder,
@@ -174,10 +173,6 @@ class FakeStripeDb {
       this.events.add(id);
       return { rows: [{ "?column?": 1 } as T], rowCount: 1 };
     }
-    if (sql.includes("DELETE FROM v2_stripe_events")) {
-      this.events.delete(String(params?.[0]));
-      return { rows: [], rowCount: 1 };
-    }
     if (sql.includes("UPDATE v2_stripe_orders SET guild_id")) {
       // tryClaimOrder (audit 2026-12-26 §2.6 item 6): params are now
       // [guildCipher, guildHash, sessionId]; the fake stores the raw
@@ -226,16 +221,11 @@ check(
   "dedup insert uses ON CONFLICT DO NOTHING",
   fakeDb.queries.some((q) => q.includes("ON CONFLICT DO NOTHING")),
 );
-await releaseStripeEvent(fakeDb, "evt_1");
-check(
-  "released event processes again (fulfillment retry path)",
-  (await recordStripeEvent(fakeDb, "evt_1", "checkout.session.completed")) === true,
-);
 const downDb = new FakeStripeDb();
 downDb.failNext = true;
 check(
-  "DB error during dedup does not block processing (handlers are idempotent)",
-  (await recordStripeEvent(downDb, "evt_9", "checkout.session.completed")) === true,
+  "a DB error during dedup is an error, so Stripe retries the event",
+  await recordStripeEvent(downDb, "evt_9", "checkout.session.completed").then(() => false, () => true),
 );
 
 fakeDb.orders.set("cs_live_aaa", null);

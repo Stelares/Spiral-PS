@@ -12,6 +12,7 @@ import {
   type IdentityProvider,
 } from "./auth-identity";
 import { SITE_URL } from "./pass";
+import { safeLocalPath } from "./safe-path";
 
 /**
  * Spiral ID — Google OIDC sign-in (functional auth, slice D).
@@ -517,18 +518,8 @@ export async function consumeOidcState(state: string): Promise<boolean> {
   return activeOidcStateStore().consume(oidcStateHash(state));
 }
 
-/**
- * Allowlisted redirect target: a same-origin relative path only.
- * Rejects absolute URLs, protocol-relative URLs, backslashes and
- * /api/* paths (never bounce back into an auth endpoint).
- */
-export function sanitizeNext(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
-  if (value.includes("\\")) return undefined;
-  if (value.startsWith("/api/")) return undefined;
-  return value;
-}
+/** Where the sign-in may return to: a page on this site only. */
+export const sanitizeNext = safeLocalPath;
 
 /**
  * Spiral Connect authorize URLs (U6): the only query params a

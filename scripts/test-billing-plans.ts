@@ -4,8 +4,8 @@
  *
  * Drives the real webhook and claim routes with signed test events.
  * Default: in-memory database, no network, no Stripe or Discord
- * account (this is what CI runs). The same checks also run against a
- * real local Postgres, which is wiped first:
+ * account. The same checks also run against a real local Postgres,
+ * which is wiped first. CI runs both:
  *
  *   BILLING_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/billing_test \
  *     bun scripts/test-billing-plans.ts
@@ -59,6 +59,7 @@ const { POST: claimPost } = await import("../app/api/stripe/claim/route");
 const { signGuildCheckoutToken } = await import("../lib/stripe");
 const { getGuildPlan, setGuildPlan } = await import("../lib/plans");
 const { createIdentityLink } = await import("../lib/discord");
+const { logAdminAction } = await import("../lib/admin");
 const { discordDbHash, encryptField } = await import("../lib/crypto");
 
 const DISCORD_ADMIN = "999999999999999999";
@@ -71,9 +72,14 @@ const asUnlinked = () => { session = { identityId: "identity-unlinked" }; };
 const signedOut = () => { session = null; };
 
 let discordUp = true;
+/** Runs once, when the next question reaches Discord. */
+let whileAskingDiscord: (() => Promise<unknown>) | null = null;
 globalThis.fetch = (async (input: unknown) => {
   const url = String(typeof input === "string" ? input : (input as { url?: string }).url ?? "");
   if (!url.startsWith("https://discord.com/api/v10/guilds/")) throw new Error(`unexpected network call: ${url}`);
+  const pause = whileAskingDiscord;
+  whileAskingDiscord = null;
+  await pause?.();
   if (!discordUp) throw new Error("discord down (stub)");
   const id = url.split("/").pop() ?? "";
   if (!/^\d+$/.test(id)) throw new Error("the guild id sent to Discord is not a raw id");
@@ -101,8 +107,13 @@ const nextIp = () => `10.1.${Math.floor(++seq / 250)}.${(seq % 250) + 1}`;
 const EMAIL = "buyer@example.com";
 const T0 = Math.floor(Date.now() / 1000) - 3600;
 
-async function event(type: string, object: Record<string, unknown>, created = T0 + ++seq): Promise<Response> {
-  const body = JSON.stringify({ id: `evt_${++seq}`, type, created, data: { object } });
+async function event(
+  type: string,
+  object: Record<string, unknown>,
+  created = T0 + ++seq,
+  id = `evt_${++seq}`,
+): Promise<Response> {
+  const body = JSON.stringify({ id, type, created, data: { object } });
   const t = String(Math.floor(Date.now() / 1000));
   const v1 = createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET as string).update(`${t}.${body}`).digest("hex");
   return webhookPost(
@@ -197,6 +208,34 @@ async function seedOldOrder(
     ],
   );
 }
+
+/** A plan row as the version before plan sources stored it. */
+async function seedOldPlan(guild: string, plan: string, updatedAt: Date) {
+  if (fake) {
+    fake.guildPlans.set(guild, { plan, endsAt: null, updatedAt });
+    return;
+  }
+  await db!.query(
+    `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, updated_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (guild_id_hash) DO UPDATE SET plan = $3, order_session_id = NULL, updated_at = $4`,
+    [encryptField(guild), discordDbHash("guild", guild), plan, updatedAt],
+  );
+}
+
+async function seedEventLog(type: string, receivedAt: Date) {
+  const id = `evt_${++seq}`;
+  if (fake) fake.seedStripeEvent(id, type, receivedAt);
+  else await db!.query("INSERT INTO v2_stripe_events (event_id, event_type, received_at) VALUES ($1, $2, $3)", [id, type, receivedAt]);
+}
+
+/** What the first request after a deploy does. */
+async function deploy() {
+  (globalThis as { spiralSchemaReady?: unknown }).spiralSchemaReady = undefined;
+  await ensureSchema(db!);
+}
+const ago = (ms: number) => new Date(Date.now() - ms);
+const DAY = 86_400_000;
+const cancel = (name: string) => event("customer.subscription.deleted", { id: `sub_${name}`, status: "canceled" });
 
 // ---------- A finished subscription stays finished ----------
 {
@@ -409,6 +448,160 @@ async function seedOldOrder(
   const res = await claim("old-campaign", g);
   check("a campaign whose 30 days passed is refused", res.status === 409 && res.code === "CAMPAIGN_ENDED", res);
   check("and leaves the current plan alone", (await planOf(g)) === "community");
+}
+
+// ---------- Orders from before the plan lifecycle was stored ----------
+{
+  const g = newGuild();
+  await seedOldOrder("old-paid", "community", { guild: g, claimedAt: ago(DAY) });
+  await seedOldPlan(g, "community", ago(DAY));
+  await deploy();
+  await buy("old-paid-up", "platform", { guild: g });
+  check("an old order can be upgraded", (await planOf(g)) === "platform");
+  await cancel("old-paid-up");
+  check("when the upgrade ends, the old order still being paid comes back", (await planOf(g)) === "community");
+  signedOut();
+  const res = await claim("old-paid", g);
+  check("and its buyer can confirm it", res.status === 200 && res.plan === "community", res);
+  await buy("old-paid-up2", "platform", { guild: g });
+  await cancel("old-paid");
+  await cancel("old-paid-up2");
+  check("once the old order ends too, the server goes to Free", (await planOf(g)) === "free");
+  check("and it cannot be activated again", (await claim("old-paid", g)).code === "ORDER_ENDED");
+}
+{
+  const g = newGuild();
+  await seedOldOrder("old-late", "community", { createdAt: ago(DAY) });
+  asAdmin();
+  check("an old order that was never activated can still be", (await claim("old-late", g)).status === 200);
+  await buy("old-late-up", "platform", { guild: g });
+  await cancel("old-late-up");
+  check("and comes back after an upgrade ends", (await planOf(g)) === "community");
+}
+{
+  // Ended, then the server got another plan: the old order must not count.
+  const g = newGuild();
+  await seedOldOrder("old-gone", "growth", { guild: g, claimedAt: ago(2 * DAY), createdAt: ago(2 * DAY) });
+  await seedEventLog("customer.subscription.deleted", ago(DAY));
+  await seedOldPlan(g, "free", ago(DAY));
+  await deploy();
+  await buy("after-gone", "community", { guild: g });
+  signedOut();
+  const res = await claim("old-gone", g);
+  check("an old order that ended is refused even after the server got a new plan", res.code === "ORDER_ENDED" && (await planOf(g)) === "community", res);
+  await cancel("after-gone");
+  check("and does not come back when the new plan ends", (await planOf(g)) === "free");
+  await event("customer.subscription.updated", { id: "sub_old-gone", status: "active" });
+  check("Stripe saying a subscription is active settles any doubt", (await planOf(g)) === "growth");
+}
+{
+  // The upgrade replaced the old plan before this version was deployed.
+  const g = newGuild();
+  if (fake) fake.stripeEvents.clear();
+  else await db.query("DELETE FROM v2_stripe_events");
+  await seedEventLog("checkout.session.completed", ago(3 * DAY));
+  await seedOldOrder("old-replaced", "community", { guild: g, claimedAt: ago(2 * DAY), createdAt: ago(2 * DAY) });
+  await buy("replacer", "platform", { guild: g });
+  await deploy();
+  await cancel("replacer");
+  check("an old order already replaced counts when no subscription has ended since", (await planOf(g)) === "community");
+}
+
+// ---------- A plan set by hand comes back ----------
+{
+  const g = newGuild();
+  await setGuildPlan(g, "community", null);
+  await buy("hand-up", "growth", { guild: g });
+  await buy("hand-up2", "platform", { guild: g });
+  check("a paid upgrade replaces a plan set by hand", (await planOf(g)) === "platform");
+  await cancel("hand-up2");
+  check("the best plan left takes over", (await planOf(g)) === "growth");
+  await event("customer.subscription.updated", { id: "sub_hand-up", status: "unpaid" }, T0 + 3000);
+  check("then the plan set by hand comes back", (await planOf(g)) === "community");
+  await event("customer.subscription.updated", { id: "sub_hand-up", status: "active" }, T0 + 3100);
+  check("a renewal paid late restores the upgrade", (await planOf(g)) === "growth");
+  await cancel("hand-up");
+  check("and the plan set by hand is still there after it ends", (await planOf(g)) === "community");
+  await buy("hand-same", "community", { guild: g });
+  await cancel("hand-same");
+  check("it is still a plan set by hand", (await planOf(g)) === "community");
+}
+{
+  const g = newGuild();
+  await setGuildPlan(g, "community", null);
+  await buy("hand-off", "platform", { guild: g });
+  await setGuildPlan(g, "free", null);
+  await buy("hand-off2", "growth", { guild: g });
+  await cancel("hand-off");
+  await cancel("hand-off2");
+  check("a plan the owner removed does not come back", (await planOf(g)) === "free");
+}
+{
+  const g = newGuild();
+  await setGuildPlan(g, "growth", new Date(Date.now() + 400));
+  await buy("hand-short", "platform", { guild: g });
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  await cancel("hand-short");
+  check("a plan set by hand does not come back after its end date", (await planOf(g)) === "free");
+}
+{
+  const g = newGuild();
+  await seedOldPlan(g, "community", ago(DAY));
+  await buy("old-hand-same", "community", { guild: g });
+  await cancel("old-hand-same");
+  check("an old plan no order can have given survives an order for the same plan", (await planOf(g)) === "community");
+  await buy("old-hand-up", "platform", { guild: g });
+  await cancel("old-hand-up");
+  check("and comes back after an upgrade", (await planOf(g)) === "community");
+}
+{
+  const g = newGuild();
+  await seedOldOrder("old-logged", "community", { guild: g, claimedAt: ago(DAY), createdAt: ago(DAY) });
+  await seedOldPlan(g, "community", ago(1000));
+  await logAdminAction({ identityId: "owner", action: "guild_plan.set", target: g, after: { plan: "community", endsAt: null } });
+  await cancel("old-logged");
+  check("an old plan the admin log shows was set by hand stays", (await planOf(g)) === "community");
+}
+{
+  const g = newGuild();
+  await seedOldOrder("old-unsure", "community", { guild: g, claimedAt: ago(2 * DAY), createdAt: ago(2 * DAY) });
+  await seedOldPlan(g, "community", ago(DAY));
+  await cancel("old-unsure");
+  check("an old plan that an order may have given ends with that order", (await planOf(g)) === "free");
+}
+
+// ---------- An event is applied completely and once ----------
+{
+  const g = newGuild();
+  asAdmin();
+  const early: Awaited<ReturnType<typeof claim>>[] = [];
+  whileAskingDiscord = async () => {
+    early.push(await claim("not-yet", g));
+  };
+  await buy("not-yet", "community", { guild: g, status: "unpaid" });
+  check("a pending payment cannot be activated while it is being recorded", early[0]?.status === 404 && (await planOf(g)) === "free", early);
+  check("nor afterwards", (await claim("not-yet", g)).code === "ORDER_ON_HOLD");
+}
+{
+  const g = newGuild();
+  whileAskingDiscord = () => new Promise(() => undefined);
+  void event("checkout.session.completed", checkout("cut", "community", { guild: g }), T0, "evt_cut");
+  while (whileAskingDiscord) await new Promise((resolve) => setTimeout(resolve, 5));
+  const retry = await event("checkout.session.completed", checkout("cut", "community", { guild: g }), T0, "evt_cut");
+  check("an event that was cut short is processed on the retry", retry.status === 200 && (await planOf(g)) === "community");
+  await setGuildPlan(g, "free", null);
+  const again = (await (await event("checkout.session.completed", checkout("cut", "community", { guild: g }), T0, "evt_cut")).json()) as { data?: { duplicate?: boolean } };
+  check("a finished event is not applied again", again.data?.duplicate === true && (await planOf(g)) === "free", again);
+}
+{
+  const g = newGuild();
+  const send = () => event("checkout.session.completed", checkout("twice", "growth", { guild: g }), T0, "evt_twice");
+  const answers = (await Promise.all((await Promise.all([send(), send(), send()])).map((res) => res.json()))) as { data?: { duplicate?: boolean } }[];
+  check(
+    "deliveries at the same moment: one applies, the others are duplicates",
+    answers.filter((a) => a.data?.duplicate).length === 2 && (await planOf(g)) === "growth",
+    answers,
+  );
 }
 
 // ---------- Concurrency ----------

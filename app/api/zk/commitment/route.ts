@@ -18,37 +18,36 @@ import {
   getVerificationStateForWalletAddress,
   identityIdForWalletAddress,
 } from "@/lib/verification";
-import {
-  ZK_COMMITMENT_TTL_DAYS,
-  isFieldElement,
-  passHash,
-  scoreBandIndex,
-} from "@/lib/zk";
+import { isFieldElement } from "@/lib/zk";
+import { ACTION_ID_RE, APP_ID_RE, PLAIN_AUDIENCE_RE, resolveVerifyAudience } from "@/lib/zk-audience";
+import { hasSpentAudience, readZkOwner, registerZkCommitment } from "@/lib/zk-registry";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const Body = z.object({
   commitment: z.string().refine(isFieldElement, "commitment must be a bn128 field element"),
-  band: z.number().int().min(1).max(2),
+  audience: z.string().regex(PLAIN_AUDIENCE_RE).optional(),
+  appId: z.string().regex(APP_ID_RE).optional(),
+  actionId: z.string().regex(ACTION_ID_RE).optional(),
 });
 
 /**
- * Registers a ZK commitment for the signed-in owner.
+ * Registers a ZK commitment for the signed-in owner and ONE audience
+ * (`audience`, or `appId` + `actionId`).
  *
  * The browser generates a random secret and sends ONLY the commitment
- * Poseidon(secret, band) — the server never sees the secret. The server
- * checks the pass's real score band matches the claim, then stores the
- * commitment for 30 days. One live commitment per pass: registering a
- * new one revokes the previous (rotation).
+ * Poseidon(secret, band) — the server never sees the secret, so it
+ * cannot tell which band is inside. It does not have to: verification
+ * reads the band from the pass itself (lib/zk-registry.ts). Stored for
+ * 30 days; one live commitment per pass and audience, and registering
+ * again for that audience replaces it. Use a fresh secret for each
+ * audience: a commitment is public, so reusing one links the two.
  *
- * P1: the band is derived from the verification state, not the raw
- * score alone. A commitment requires the identity to currently hold
- * the Verified Human state (lib/verification.ts, option A — or the
+ * P1: a commitment requires the identity to currently hold the
+ * Verified Human state (lib/verification.ts, option A — or the
  * grandfathered legacy seal); a revoked or never-verified identity
- * cannot register one. The band itself (1 = 50–74, 2 = 75–100) still
- * comes from the wallet score, so the proof keeps attesting the
- * score band — but only for identities that hold the seal.
+ * cannot register one.
  */
 export async function POST(request: Request) {
   try {
@@ -59,7 +58,13 @@ export async function POST(request: Request) {
     if (!(await rateLimit(`zk-commitment-address:${session.address}`, RATE_LIMIT_20_PER_MIN, RATE_LIMIT_WINDOW_1M_MS))) {
       return fail("Too many requests for this wallet", 429, "RATE_LIMITED");
     }
-    const { commitment, band } = Body.parse((await readJson(request)) ?? {});
+    const { commitment, ...scope } = Body.parse((await readJson(request)) ?? {});
+    let audience: string;
+    try {
+      ({ audience } = resolveVerifyAudience(scope));
+    } catch (error) {
+      return fail((error as Error).message, 400, "VALIDATION_ERROR");
+    }
     const db = getDb();
     if (!db) return fail("Database unavailable", 503, "DB_UNAVAILABLE");
     const pass = await getPassForAddress(session.address);
@@ -91,28 +96,20 @@ export async function POST(request: Request) {
         "NOT_VERIFIED_HUMAN",
       );
     }
-    if (scoreBandIndex(Number(pass.score)) !== band) {
-      return fail("Claimed band does not match your score", 400, "BAND_MISMATCH");
-    }
     await ensureSchema(db);
-    const ph = passHash(pass.id);
-    const expiresAt = new Date(Date.now() + ZK_COMMITMENT_TTL_DAYS * 24 * 60 * 60 * 1000);
-    await db.query("DELETE FROM v2_zk_commitments WHERE expires_at <= now()");
-    // P2-2: one live commitment per pass, atomically. The old
-    // DELETE-then-INSERT (two queries) let two concurrent requests
-    // leave two live commitments; the unique index on pass_hash
-    // (lib/db.ts) + this upsert make rotation a single statement.
-    await db.query(
-      `INSERT INTO v2_zk_commitments (commitment, pass_hash, expires_at)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (pass_hash) DO UPDATE
-         SET commitment = EXCLUDED.commitment,
-             expires_at = EXCLUDED.expires_at,
-             created_at = now()`,
-      [commitment, ph, expiresAt],
-    );
-    return ok({ registered: true, commitment, expiresAt: expiresAt.toISOString() }, 201);
+    const owner = await readZkOwner(db, pass.id);
+    if (!owner || owner.band < 1) {
+      return fail("This pass needs a score of 50 or more to register a ZK commitment.", 403, "NOT_VERIFIED_HUMAN");
+    }
+    if (await hasSpentAudience(db, owner, audience)) {
+      return fail("You already used a proof for this audience", 409, "AUDIENCE_ALREADY_USED");
+    }
+    const { expiresAt } = await registerZkCommitment(db, { commitment, passId: pass.id, audience });
+    return ok({ registered: true, commitment, audience, expiresAt: expiresAt.toISOString() }, 201);
   } catch (error) {
+    if ((error as { code?: string })?.code === "23505") {
+      return fail("This commitment is already registered. Create a new one.", 409, "COMMITMENT_TAKEN");
+    }
     return handleError(error);
   }
 }

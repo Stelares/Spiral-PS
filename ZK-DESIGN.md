@@ -15,8 +15,9 @@ A Spiral ID ZK proof proves, in zero knowledge:
 - `band >= thresholdBand` for the threshold the verifier chose
   (1 = Verified Human bar: score 50+ plus a fresh human check and a
   wallet active 90+ days — the band alone is not the seal; the
-  server only registers a commitment for an identity that currently
-  holds the Verified Human state, see lib/verification.ts);
+  server checks the Verified Human state and the current score band
+  both when the commitment is registered and when the proof is
+  verified, see lib/zk-registry.ts and lib/verification.ts);
 - `nullifier = Poseidon(s, audience)` for the audience (community /
   platform) the proof is presented to. The audience may be the
   scoped `app.action` form (Area 2, `lib/zk-audience.ts`): the same
@@ -26,24 +27,31 @@ A Spiral ID ZK proof proves, in zero knowledge:
   audience string and the composed string is stored verbatim in
   `v2_zk_nullifiers.audience`.
 
-The verifier learns: the commitment is registered, the band meets the
-threshold, and this nullifier was never used for this audience. The
+The circuit does not check that `band` is true: the secret never
+leaves the browser, so nobody else can see which band is inside. The
+server decides that from the pass itself at verification (§2.3).
+
+The verifier learns, through the API: the commitment is registered for
+this audience, the owner's current band meets the threshold, and
+neither this nullifier nor this person was used for this audience. The
 verifier learns NOTHING about `s`, the exact band, the wallet, the
 handle, the pass id or the exact score.
 
 What it does NOT prove (honest limits, also on /trust and /docs):
 
-- **The server is still the score oracle.** The server attests the
-  band when it registers the commitment (after wallet signature +
-  on-chain score check + the identity holding the Verified Human
-  state — score 50+, fresh human check, wallet active 90+ days, or
-  the grandfathered legacy seal). ZK hides *which* wallet/score — it
+- **The server is still the score oracle.** It confirms the seal and
+  the score band (after wallet signature + on-chain score check + the
+  identity holding the Verified Human state — score 50+, fresh human
+  check, wallet active 90+ days, or the grandfathered legacy seal).
+  An offline check of the proof alone confirms neither. ZK hides *which* wallet/score — it
   does not remove trust in the issuer.
-- **It does not prove uniqueness of the human.** One wallet can create
-  one commitment per secret; a person with many wallets can still get
-  many commitments. The nullifier stops *reuse* of one commitment in
-  one audience, not Sybil across wallets. That is the same limit the
-  score itself has, and it is stated plainly.
+- **It does not prove uniqueness of the human.** Each pass, and each
+  Spiral ID identity, gets one verified proof per audience, whatever
+  secret it uses. A person who keeps separate accounts still counts
+  once per account. That is the same limit the score itself has, and
+  it is stated plainly.
+- **It is not bound to the presenter.** Someone can hand their proof
+  to somebody else, who then uses up that person's one verification.
 - **Groth16 trusted setup caveat.** See §5.
 
 ## 2. Protocol flow
@@ -52,22 +60,27 @@ What it does NOT prove (honest limits, also on /trust and /docs):
 
 1. User signs in on spiralid.com / app.spiralid.com (wallet signature,
    server computes score as today).
-2. In the browser, the user generates a fresh random 31-byte secret `s`
-   (CSPRNG, never leaves the device, stored in the browser only for
-   the proof step — the user is told to keep it; losing it means the
-   commitment cannot be used again).
-3. Browser computes `commitment = Poseidon(s, band)` with circomlibjs
-   (same Poseidon as the circuit) and sends ONLY the commitment +
-   claimed band to `POST /api/zk/commitment` with the session cookie.
-4. Server checks: session valid, score band matches the claim, no
-   existing unexpired commitment for this pass. It stores
-   `(commitment, expires_at = now + 30 days)` in `v2_zk_commitments`.
-   It never sees `s`, the wallet is not stored next to the commitment
-   (the pass id is stored only as a hash, to enforce one live
-   commitment per pass without linking it publicly).
-5. The commitment is public in the sense that anyone can query
-   `GET /api/zk/commitment/<hash>` → `{registered: true|false}`.
-   A commitment alone reveals nothing about who it belongs to.
+2. The user names the audience. In the browser, a fresh random 31-byte
+   secret `s` is generated for that audience (CSPRNG, never leaves the
+   device). Never reuse a secret for another audience: the commitment
+   is public, so the same one in two places links them.
+3. Browser runs the prover (§2.2), which outputs
+   `commitment = Poseidon(s, band)`,
+   (same Poseidon as the circuit) and sends ONLY the commitment
+   and the audience (`audience`, or `appId` + `actionId`) to
+   `POST /api/zk/commitment` with the session cookie.
+4. Server checks: session valid, the identity holds the Verified Human
+   state, and this person has no verified proof for this audience yet.
+   It stores the commitment for 30 days in `v2_zk_commitments` with its
+   audience, a keyed hash of (pass, audience) and the pass id encrypted
+   (`lib/zk-registry.ts`). It never sees `s`. One live commitment per
+   pass and audience: registering again for that audience replaces it.
+5. Anyone can query
+   `GET /api/zk/commitment/<commitment>?audience=<audience>` →
+   `{registered: true|false}`. Without the audience the answer is
+   `registered: false, audienceRequired: true`. The lookup does not
+   check the seal, the band or single use; only §2.3 does. A commitment
+   alone reveals nothing about who it belongs to.
 
 ### 2.2 Proving (browser)
 
@@ -85,15 +98,22 @@ What it does NOT prove (honest limits, also on /trust and /docs):
 
 - **Offline:** fetch `/.well-known/zk-vkey.json`, run
   `snarkjs.groth16.verify(vkey, publicSignals, proof)`. No API call,
-  no tracking of where the proof is used.
+  no tracking of where the proof is used. This confirms the math only:
+  not the registration, the seal, the band or single use.
 - **Via API:** `POST /api/zk/verify` with `{proof, publicSignals}`.
-  The server: verifies the Groth16 proof, checks the commitment is
-  registered and unexpired, checks the nullifier was never used for
-  this audience, then records the nullifier
-  (`v2_zk_nullifiers`, hashed) and returns
+  The server verifies the Groth16 proof, then checks that the
+  commitment is unexpired and registered for this audience, that its
+  pass still holds the Verified Human state, that the pass's current
+  band meets `thresholdBand`, and that neither the nullifier nor the
+  person was already verified for this audience. It records the
+  verification (`v2_zk_nullifiers`: hashed nullifier plus keyed hashes
+  of pass and identity) and returns
   `{verifiedHuman: true, thresholdBand, audience}`.
-  A second presentation of the same proof (same nullifier) is
-  rejected — that is the anti-replay / one-per-community property.
+  Each person gets one verified proof per audience, permanently. For
+  something recurring, such as a yearly renewal, use a new action name
+  each time.
+  A commitment registered before audiences were fixed has none on
+  record; it works for any audience until it expires, 30 days at most.
   The `audience` in the request may be a plain audience or the
   scoped `<appId>.<actionId>` form (`lib/zk-audience.ts`); the
   server stores it verbatim and the proof's audience field must
@@ -303,9 +323,9 @@ The Ed25519 signed credential (`lib/credential.ts`, 30-day JWT,
 pairwise pseudonym per audience) keeps working unchanged:
 
 - Existing integrations (API verify, Discord bot) are untouched.
-- The dashboard offers both: "Share credential" (signed JWT, instant,
-  verifier needs only the JWKS) and "Create ZK proof" (commitment
-  registration + browser proving, verifier learns strictly less —
+- The dashboard offers both: a signed credential (JWT, instant,
+  verifier needs only the JWKS) and a ZK proof (made in the browser
+  and registered for one audience; verifier learns strictly less —
   not even the score band beyond the threshold, and no pseudonym
   stable across audiences beyond the nullifier, which is
   audience-scoped by construction).
@@ -324,12 +344,17 @@ pairwise pseudonym per audience) keeps working unchanged:
 - **Nullifier reuse / double-claim:** the nullifier is recorded on
   first successful verification per audience; replays are rejected.
   Nullifiers are stored hashed (SHA-256) so the table itself does
-  not reveal the nullifier value to a DB reader.
+  not reveal the nullifier value to a DB reader. The pass and its
+  identity are recorded too, as keyed hashes per audience, so a new
+  secret does not count as a new person.
+- **Score band:** the band inside a commitment is never trusted. The
+  threshold is compared with the pass's current score at verification,
+  so a proof also stops working when the seal or the band is lost.
 - **Linking across audiences:** nullifier = Poseidon(s, audience)
-  differs per audience; commitments are per-secret. Two audiences
-  cannot link the same user from proofs alone (they would need to
-  collude with the server's registration records, which store only a
-  hashed pass id). Scoped audiences (`<appId>.<actionId>`,
+  differs per audience; each commitment belongs to one
+  audience and uses its own secret. Two audiences cannot link the same
+  user from proofs alone (they would need to collude with the server,
+  whose tables hold only keyed hashes and an encrypted pass id). Scoped audiences (`<appId>.<actionId>`,
   `lib/zk-audience.ts`) sharpen this: the nullifier differs per
   app+action too, so a proof recorded for one app+action cannot be
   replayed for another — but scoping is a property of the audience
@@ -338,13 +363,13 @@ pairwise pseudonym per audience) keeps working unchanged:
   of the same string, which is correct, not a collision.
 - **Secret theft:** if `s` leaks, anyone can prove with that
   commitment until it expires (30 days). Mitigation: short expiry,
-  one live commitment per pass, user can rotate (register a new
-  commitment, old one revoked on registration of the new one).
+  one live commitment per pass and audience, user can rotate (register
+  a new commitment for that audience, the old one is replaced).
 - **Front-running a commitment:** commitments are registered only
   for the signed-in pass; an attacker cannot register someone
   else's commitment without their session.
 - **Verifier collusion with issuer:** the server knows which pass
-  registered which commitment (hashed pass id). A verifier that
+  registered which commitment (encrypted pass id). A verifier that
   colludes with the server could link a proof to a pass. This is
   inherent to an issuer-registered design and is stated on /trust.
   Removing it needs a Merkle-tree membership proof (phase 3).
@@ -352,7 +377,7 @@ pairwise pseudonym per audience) keeps working unchanged:
 ## 8. Phases
 
 - **Phase 1 (this release):** circuit + setup + commitment registry
-  + verify API + offline verification + dashboard "Create ZK proof"
+  + verify API + offline verification + dashboard proving
   + docs/trust honesty. Discord bot keeps the credential path.
 - **Phase 2:** Discord bot accepts ZK proofs (`/verify` offers the
   proof flow; the bot checks nullifier + registry instead of the

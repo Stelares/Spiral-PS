@@ -15,7 +15,7 @@ export const esD = {
     noCodeTextB: " en tu servidor y toca el botón que te envíe.",
     noCodeBtn: "Cómo funciona el bot",
     signedOutIntro:
-      "Dos formas de demostrar que eres humano: elige una. El enlace caduca en 15 minutos, así que no dejes esta pestaña mucho tiempo.",
+      "Tres formas de demostrar que eres humano: elige una. El enlace caduca en 15 minutos, así que no dejes esta pestaña mucho tiempo.",
     walletTitle: "Con cartera (más fuerte):",
     walletText: " conecta tu cartera y firma un mensaje gratuito: puntuación de 0 a 100, sello de Humano Verificado a los 50.",
     verifyWalletBtn: "Verificar con cartera",
@@ -61,6 +61,23 @@ export const esD = {
     linkConfirmText:
       "¿Vincular este Spiral Pass a tu cuenta de Discord? Un pase, una cuenta de Discord: eso es lo que hace caros a los bots.",
     linkClaimBtn: "Vincular y reclamar rol",
+    linking: "Vinculando…",
+    aboutLoading: "Comprobando de qué cuenta de Discord es este enlace…",
+    aboutAccount: "Este enlace conecta la cuenta de Discord ",
+    aboutServer: " en el servidor ",
+    aboutEnd: ". Continúa solo si esa cuenta es tuya y si tú ejecutaste /verify allí.",
+    aboutUnknown:
+      "No pudimos averiguar de qué cuenta de Discord es este enlace. Continúa solo si tú ejecutaste /verify. Si alguien te envió este enlace, cierra esta página.",
+    otherLinkA: "Tu Spiral ID ya está vinculada a ",
+    otherLinkUnknown: "otra cuenta de Discord",
+    otherLinkB:
+      ". Si esa cuenta no es tuya, o si quieres usar otra, desvincúlala aquí. También se quitan sus roles de Spiral ID.",
+    unlinkBtn: "Desvincular esa cuenta",
+    unlinking: "Desvinculando…",
+    unlinked: "Desvinculada. Se quitaron sus roles de Spiral ID.",
+    unlinkedRolesLeft:
+      "Desvinculada, pero Discord no permitió quitar el rol en al menos un servidor. Un administrador de allí puede quitarlo a mano.",
+    unlinkError: "Error al desvincular. Inténtalo de nuevo en un minuto.",
   },
   giveaway: {
     metaTitle: "Spiral ID para Sorteos",
@@ -324,6 +341,10 @@ export const esD = {
     signOutEverywhere: "Cerrar sesión en todas partes",
     signOutHere: "Cerrar sesión aquí",
     unlinkBtn: "Desvincular",
+    unlinkWarning: "Al desvincular se cierra tu sesión en todos los demás dispositivos y navegadores. Aquí sigues conectado.",
+    unlinkConfirmBtn: "Desvincular",
+    unlinkKeepBtn: "Mantener",
+    unlinkSessionsRemain: "Desvinculado, pero no pudimos cerrar la sesión en tus otros dispositivos. Usa «Cerrar sesión en todas partes» abajo.",
     unlinkedSuffixM: " desvinculado.",
     unlinkedSuffixF: " desvinculada.",
     unlinkError: "No se pudo desvincular ese método de inicio de sesión.",
@@ -746,29 +767,6 @@ export const esD = {
       "Credencial Basic Verified emitida. Solo prueba que tu cuenta pasó la verificación humana, nunca el sello Verified Human.",
     basicCredentialCopied: "Credencial Basic Verified copiada.",
     basicCredentialFailed: "No se pudo emitir la credencial Basic Verified.",
-    zkNeedsSeal:
-      "Las pruebas de conocimiento cero necesitan el sello Verified Human: 50+ puntos, una verificación humana reciente y una billetera activa por más de 90 días.",
-    zkCommitmentRegistered:
-      "Commitment ZK registrado por 30 días. Guarda tu secreto: perderlo significa que este commitment no se puede usar.",
-    zkCommitmentFailed: "No se pudo registrar el commitment ZK.",
-    zkAudienceInvalid:
-      "La audiencia debe tener entre 1 y 64 caracteres: letras, números, punto, guion o guion bajo.",
-    zkProofVerified:
-      "Prueba de conocimiento cero verificada: no se reveló billetera ni puntuación exacta.",
-    zkProofFailed: "No se pudo crear la prueba ZK.",
-    zkProofArtifactFailed:
-      "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
-    zkProofTimeout:
-      "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
-    zkScopedInvalid:
-      "La app y la acción deben tener entre 1 y 32 caracteres: letras, números, guion o guion bajo, sin puntos.",
-    zkAppLabel: "ID de la app",
-    zkAppPlaceholder: "App — p. ej., mi-app-discord",
-    zkActionLabel: "ID de la acción",
-    zkActionPlaceholder: "Acción — p. ej., votar",
-    zkScopedNote:
-      "Limita la prueba a una app + una acción: el mismo secreto prueba por separado por app y acción, así una prueba no se puede reutilizar en otro lugar. Deja ambos en blanco para probar para la audiencia de arriba.",
-    zkScopedAudienceLabel: "Audiencia con ámbito",
     loadErrorTitle: "No se pudo cargar tu panel",
     loadErrorText: "Comprueba tu conexión e inténtalo de nuevo.",
     tryAgain: "Intentar de nuevo",
@@ -1049,23 +1047,30 @@ export const esD = {
       credentialCopied: "Credencial copiada.",
       zkTitle: "Prueba de conocimiento cero",
       zkText:
-        "Prueba Groth16 real: demuestra que tienes el sello Verified Human a una comunidad sin revelar tu billetera, handle ni puntuación exacta. El secreto se genera en tu navegador y nunca sale de él; solo el commitment se registra con nosotros durante 30 días. Verificar una prueba la usa una vez para esa comunidad. Configuración: ceremonia local de un solo operador; consulta Confianza para la advertencia honesta.",
+        "Demuestra a una comunidad que tienes el sello Verified Human sin revelar tu billetera, handle ni puntuación exacta. Cada comunidad recibe su propia prueba, así que dos comunidades no pueden relacionarte a partir de las pruebas.",
       zkNeedsSealNote:
         "Necesita el sello Verified Human: 50+ puntos, una verificación humana reciente y una billetera activa por más de 90 días.",
-      zkSecretTitle: "Tu secreto ZK",
-      zkSecretNote:
-        " — guárdalo. Quien lo tenga puede probar con tu commitment hasta que caduque.",
-      copySecret: "Copiar secreto",
-      zkSecretCopied: "Secreto ZK copiado.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Crear commitment ZK",
-      rotateCommitment: "Rotar commitment ZK",
-      proveVerify: "Probar y verificar",
-      zkVerifiedNote:
-        "✓ Prueba verificada para esta audiencia — nullifier registrado, así que esta prueba no se puede reutilizar ahí.",
+      zkHow:
+        "El secreto detrás de la prueba se crea en tu navegador y nunca sale de él. Tienes una prueba aceptada por comunidad, válida 30 días hasta que se use. Crear otra para la misma comunidad reemplaza la anterior.",
+      zkCreate: "Crear prueba",
+      zkProofTitle: "Tu prueba para {audience}",
+      zkProofNote:
+        " — envíala solo a esa comunidad. Funciona una vez: quien la verifique primero la consume.",
+      zkCopyProof: "Copiar prueba",
+      zkProofCopied: "Prueba copiada.",
+      zkProofReady: "Prueba lista. Cópiala y envíala a esa comunidad.",
+      zkAudienceInvalid:
+        "La audiencia debe tener entre 1 y 64 caracteres: letras, números, punto, guion o guion bajo.",
+      zkProofFailed: "No se pudo crear la prueba. Inténtalo de nuevo.",
+      zkArtifactFailed:
+        "No se pudieron cargar los archivos de prueba. Comprueba tu conexión e inténtalo de nuevo.",
+      zkTimeout:
+        "La prueba tardó demasiado en este dispositivo. Cierra otras pestañas e inténtalo de nuevo.",
+      zkReload:
+        "Esta pestaña aún no puede crear pruebas. Recarga la página e inténtalo de nuevo.",
+      zkAlreadyUsed:
+        "Esa comunidad ya aceptó una prueba tuya, así que no puedes crear otra para ella.",
       checkTitle: "Verificar este pase",
-      zkActive:
-        "Tienes un commitment activo hasta el {date}. Para probar con él necesitas el secreto del dispositivo donde lo creaste.",
     },
     securityPanel: {
       passCreated: "Pase creado",

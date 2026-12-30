@@ -47,7 +47,9 @@ deliberately left for later. Written 2026-12-15 alongside a full audit.
   on every route (the embeddable badge is an image, unaffected by framing
   rules).
 - **No passwords at all**: sign-in is a wallet signature over a one-time,
-  10-minute nonce with domain and statement in the message. Nothing to
+  10-minute nonce with domain and statement in the message. Each nonce
+  request stands on its own (`v2_sign_in_nonces`, limits per wallet and
+  network address, the latter kept only as a keyed hash). Nothing to
   hash, nothing to phish, seed phrases never requested, no transactions or
   token approvals — ever. Since 2026-12-18 there are also Google sign-in
   and passkeys/WebAuthn as login methods (see `AUTH-FUNCTIONAL.md`) —
@@ -269,6 +271,10 @@ Implemented and published in this phase:
   `proxy.ts`, `script-src 'self' 'nonce-…' 'strict-dynamic'`,
   `style-src 'self' 'nonce-…'`. Inline style *attributes* (React style
   props, cannot execute code) keep `style-src-attr 'unsafe-inline'`.
+  The dashboard alone also gets `'wasm-unsafe-eval'`, because ZK proofs
+  are computed there with WebAssembly. It lets scripts already allowed
+  on that page compile WebAssembly; it does not allow JavaScript eval or
+  any new script source.
   Nonce requires dynamic rendering, so the root layout is
   `force-dynamic`; verified locally and in production that every
   emitted script carries the header nonce. HSTS/nosniff/frame/referrer/
@@ -323,7 +329,12 @@ Implemented and published in this phase:
    keep working and migrate to the new pepper on next use.
 4. Rotation (every ~6 months or on suspicion): move current value to
    `…_PREVIOUS`, set a new primary, redeploy, wait one nonce TTL +
-   session lifetime, then remove `…_PREVIOUS`.
+   session lifetime, then remove `…_PREVIOUS`. The record of who
+   already used a ZK proof for an audience is keyed too
+   (`lib/zk-registry.ts`) and has no end date: once a key leaves both
+   variables, uses recorded under it are no longer recognised and each
+   person could verify once more for those audiences. ZK commitments
+   registered under it (30 days) also need registering again.
 5. Rotate the pre-rebuild `.env` secrets too (standing recommendation);
    they predate this system and were never read by us.
 

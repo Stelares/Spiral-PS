@@ -6,9 +6,14 @@ import { deliveryEnabled, loadEndpointsFromEnv } from "@/lib/webhooks-delivery";
 import { maskSensitiveInText } from "@/lib/mask";
 
 export const dynamic = "force-dynamic";
+/** Longer than the drain's time budget (SCHEDULED_DRAIN_LIMITS) plus
+ *  one delivery timeout. */
+export const maxDuration = 60;
 
 /**
- * POST /api/webhooks/drain — audit item 22: the delivery drain.
+ * GET or POST /api/webhooks/drain — audit item 22: the delivery
+ * drain. Vercel Cron Jobs call with GET; manual calls and external
+ * schedulers may use either.
  *
  * Before this route, processDueDeliveriesDb had no caller outside
  * tests, so enqueued webhook events were never delivered. This
@@ -40,7 +45,7 @@ export const dynamic = "force-dynamic";
  *   deliveries still pending means the queue read failed; see
  *   the server logs for the [webhooks-drain] line.
  */
-export async function POST(request: Request) {
+async function drain(request: Request): Promise<Response> {
   try {
     // Area 5: 60/min per IP, limit-only — NO origin check: the Vercel
     // Cron Job (vercel.json, once/day) sends no Origin header, and
@@ -82,3 +87,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "drain_failed" }, { status: 503 });
   }
 }
+
+export { drain as GET, drain as POST };
