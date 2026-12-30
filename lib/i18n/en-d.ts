@@ -15,7 +15,7 @@ export const enD = {
     noCodeTextB: " in your server and tap the button it sends.",
     noCodeBtn: "How the bot works",
     signedOutIntro:
-      "Two ways to prove you're human — pick one. The link expires in 15 minutes, so don't leave this tab for long.",
+      "Three ways to prove you're human — pick one. The link expires in 15 minutes, so don't leave this tab for long.",
     walletTitle: "With a wallet (stronger):",
     walletText: " connect your wallet and sign one free message — score 0–100, Verified Human seal at 50.",
     verifyWalletBtn: "Verify with Wallet",
@@ -61,6 +61,23 @@ export const enD = {
     linkConfirmText:
       "Link this Spiral Pass to your Discord account? One pass, one Discord account — that's what keeps the bots expensive.",
     linkClaimBtn: "Link & Claim Role",
+    linking: "Linking…",
+    aboutLoading: "Checking which Discord account this link belongs to…",
+    aboutAccount: "This link connects the Discord account ",
+    aboutServer: " in the server ",
+    aboutEnd: ". Continue only if that is your account and you ran /verify there yourself.",
+    aboutUnknown:
+      "We couldn't look up which Discord account this link belongs to. Continue only if you ran /verify yourself. If someone sent you this link, close this page.",
+    otherLinkA: "Your Spiral ID is already linked to ",
+    otherLinkUnknown: "another Discord account",
+    otherLinkB:
+      ". If that account isn't yours, or you want to use a different one, unlink it here. Its Spiral ID roles are removed too.",
+    unlinkBtn: "Unlink That Account",
+    unlinking: "Unlinking…",
+    unlinked: "Unlinked. Its Spiral ID roles were removed.",
+    unlinkedRolesLeft:
+      "Unlinked, but Discord refused to remove the role in at least one server. An admin there can remove it by hand.",
+    unlinkError: "Unlinking failed. Try again in a minute.",
   },
   giveaway: {
     metaTitle: "Spiral ID for Giveaways",

@@ -1,5 +1,4 @@
 import { after, NextResponse } from "next/server";
-import { discordIdHash } from "@/lib/crypto";
 import { formatDateShort } from "@/lib/date";
 import { discordConfig, verifyDiscordSignature, DEFAULT_MIN_SCORE } from "@/lib/discord-light";
 import { scoreToPct } from "@/lib/score";
@@ -32,10 +31,6 @@ function discordDebug(...args: unknown[]): void {
   if (DISCORD_DEBUG) console.info(...args);
 }
 
-/** P2-3 — Discord guild/user ids are identifiers: log only a
- *  truncated SHA-256 hash, never the raw id. Shared helper lives in
- *  lib/crypto.ts (discordIdHash); the three call sites below use it. */
-
 interface ReplyPayload { content: string; components?: unknown[] }
 function reply(content: string, components?: unknown[]): ReplyPayload {
   return { content, ...(components ? { components } : {}) };
@@ -66,7 +61,7 @@ function isAdmin(interaction: Interaction): boolean {
 }
 
 async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string, userId: string) {
-  const { getGuildConfig, getLinkByDiscordUser, getFreshPassScore, getSocialLinkByDiscordUser, getStoredSocialPassScore, meetsThreshold, decideVerifiedHumanGrant, verifiedHumanMissingSummary, grantRole, recordGrant, createLinkCode, linkUrl } = lib;
+  const { getGuildConfig, getLinkByDiscordUser, getFreshPassScore, getSocialLinkByDiscordUser, getStoredSocialPassScore, meetsThreshold, decideVerifiedHumanGrant, verifiedHumanMissingSummary, grantMemberRole, revokeSeal, UNLINKED_DURING_VERIFY, createLinkCode, linkUrl } = lib;
   const { meetsSocialThreshold, SOCIAL_SEAL_POINTS, SOCIAL_MAX_POINTS } = await import("@/lib/social");
   const plans = await import("@/lib/plans");
   const config = await getGuildConfig(guildId);
@@ -132,21 +127,13 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       if (!(await plans.reserveFreeGrantSlot(guildId, userId))) {
         return reply(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)));
       }
-      const granted = await grantRole(guildId, userId, config.roleId);
+      const granted = await grantMemberRole(guildId, userId, config.roleId, link.passId);
+      if (granted.unlinked) return reply(UNLINKED_DURING_VERIFY);
       if (!granted.ok) {
         return reply(
           `You're verified (score ${scorePct}/100), but I couldn't grant the role. An admin should check that my role sits **above** the Verified Human role, then run \`/verify\` again.`,
         );
       }
-      // Stage 6: the role is already granted — a DB failure recording
-      // it must not turn this into "Something broke" (the member
-      // would re-run /verify and hit the cap/reservation confusion).
-      // The grant row is bookkeeping for /stats and the monthly cap;
-      // the reservation made above still counts the slot. Log loudly
-      // so a missing row is visible, and keep the success reply.
-      await recordGrant(guildId, userId, link.passId).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
-      });
       return reply(
         `✅ Verified human — score ${scorePct}/100. The <@&${config.roleId}> role is yours. No documents, no biometrics.`,
       );
@@ -168,7 +155,6 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
   const socialLink = await getSocialLinkByDiscordUser(userId);
   if (socialLink) {
     const { computeSocialScore, getOrCreateSocialPass, SOCIAL_REVERIFY_DAYS } = await import("@/lib/social");
-    const { removeGrant, removeRole } = lib;
     const stored = await getStoredSocialPassScore(socialLink.socialPassId);
     // A null live read means Discord's API was unreachable: keep the
     // stored score (a partial read lowers it only after the 7-day
@@ -200,26 +186,21 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       if (!(await plans.reserveFreeGrantSlot(guildId, userId))) {
         return reply(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)));
       }
-      const granted = await grantRole(guildId, userId, config.roleId);
+      const granted = await grantMemberRole(guildId, userId, config.roleId, socialLink.socialPassId);
+      if (granted.unlinked) return reply(UNLINKED_DURING_VERIFY);
       if (!granted.ok) {
         return reply(
           `You're Community Verified (${points}/${SOCIAL_MAX_POINTS}), but I couldn't grant the role. An admin should check that my role sits **above** the Verified Human role, then run \`/verify\` again.`,
         );
       }
-      // Stage 6: same as the wallet path — the role is granted, so a
-      // DB failure here must not report a broken verification.
-      await recordGrant(guildId, userId, socialLink.socialPassId).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
-      });
       return reply(
         `✅ Community Verified — score ${points}/${SOCIAL_MAX_POINTS}. The <@&${config.roleId}> role is yours. (Discord-only proof, up to 40 points — not the Verified Human seal. Re-verify within ${SOCIAL_REVERIFY_DAYS} days to keep it.)`,
       );
     }
     // Seal lost on re-verification: remove role + grant if one existed.
-    await removeGrant(guildId, userId);
-    await removeRole(guildId, userId, config.roleId).catch(() => null);
+    const removed = await revokeSeal(guildId, userId);
     return reply(
-      `Your Discord account scores ${points}/${SOCIAL_MAX_POINTS} on re-check (Community Verified needs ${SOCIAL_SEAL_POINTS}, from at least 3 signals, with a 180+ day old account and 60+ days in this server) — the seal is no longer active and the role was removed. Grow your standing here, then run \`/verify\` again, or verify with a wallet for the full 0–100 score.`,
+      `Your Discord account scores ${points}/${SOCIAL_MAX_POINTS} on re-check (Community Verified needs ${SOCIAL_SEAL_POINTS}, from at least 3 signals, with a 180+ day old account and 60+ days in this server) — the seal is no longer active and ${removed ? "the role was removed" : "the role could not be removed (an admin should check that my role sits above it)"}. Grow your standing here, then run \`/verify\` again, or verify with a wallet for the full 0–100 score.`,
     );
   }
   // No wallet link and no social link: maybe a wallet-free identity
@@ -245,25 +226,20 @@ async function handleVerify(lib: typeof import("@/lib/discord"), guildId: string
       if (!(await plans.reserveFreeGrantSlot(guildId, userId))) {
         return reply(plans.freeLimitMessage(grant.used, Number(grant.limitLabel)));
       }
-      const granted = await grantRole(guildId, userId, decision.roleId);
+      const granted = await grantMemberRole(guildId, userId, decision.roleId, `identity:${identityLink.identityId}`);
+      if (granted.unlinked) return reply(UNLINKED_DURING_VERIFY);
       if (!granted.ok) {
         return reply(
           `You're Basic Verified, but I couldn't grant the role. An admin should check that my role sits **above** the Basic Verified role, then run \`/verify\` again.`,
         );
       }
-      await recordGrant(guildId, userId, `identity:${identityLink.identityId}`).catch((error: unknown) => {
-        console.error("[discord] recordGrant failed after role granted", discordIdHash("guild", guildId), discordIdHash("user", userId), maskSensitiveInText((error as Error)?.message ?? String(error)));
-      });
       return reply(
         `✅ Basic Verified — the <@&${decision.roleId}> role is yours. (Authenticated account + human check passed — not the Verified Human seal. The check expires; re-verify at spiralid.com/verify to keep it.)`,
       );
     }
     if (state?.revoked) {
       // Revocation propagates: drop the grant and the basic role.
-      await lib.removeGrant(guildId, userId);
-      if (config.basicRoleId) {
-        await lib.removeRole(guildId, userId, config.basicRoleId).catch(() => null);
-      }
+      await revokeSeal(guildId, userId);
       return reply(
         "Your Spiral ID verification was revoked. Re-verify at spiralid.com/verify, then run `/verify` again.",
       );
@@ -374,14 +350,14 @@ async function handleCheck(lib: typeof import("@/lib/discord"), guildId: string,
   return reply("No Spiral Pass linked to this Discord account yet. Run `/verify` to link one.");
 }
 
-async function handleUnlink(lib: typeof import("@/lib/discord"), userId: string) {
-  const { getLinkByDiscordUser, getSocialLinkByDiscordUser, getIdentityLinkByDiscordUser, deleteLink, removeRole } = lib;
-  const link = await getLinkByDiscordUser(userId);
-  const socialLink = await getSocialLinkByDiscordUser(userId);
-  const identityLink = await getIdentityLinkByDiscordUser(userId);
-  if (!link && !socialLink && !identityLink) return reply("No Spiral Pass is linked to this Discord account.");
-  const grants = await deleteLink(userId);
-  await Promise.all(grants.map((g) => removeRole(g.guildId, userId, g.roleId)));
+async function handleUnlink(lib: typeof import("@/lib/discord"), guildId: string, userId: string) {
+  const { hadLink, serversCleared, serversFailed } = await lib.unlinkDiscordUser(userId, guildId);
+  if (serversFailed > 0) {
+    return reply(
+      `${hadLink ? "Unlinked, but" : "No Spiral Pass is linked, but"} I couldn't remove the Spiral ID role in ${serversFailed} server${serversFailed === 1 ? "" : "s"}. Ask an admin there to check that my role sits **above** the Spiral ID roles, then run \`/unlink\` again.`,
+    );
+  }
+  if (!hadLink && serversCleared === 0) return reply("No Spiral Pass is linked to this Discord account.");
   return reply(
     "Unlinked. Your Spiral ID roles were removed where Spiral ID granted them. Run `/verify` anytime to link again.",
   );
@@ -541,7 +517,7 @@ export async function POST(request: Request) {
       switch (interaction.data?.name) {
         case "verify": return await handleVerify(lib, guildId, userId);
         case "check": return await handleCheck(lib, guildId, userId);
-        case "unlink": return await handleUnlink(lib, userId);
+        case "unlink": return await handleUnlink(lib, guildId, userId);
         case "setup": return await handleSetup(lib, interaction, guildId);
         case "stats": return await handleStats(lib, interaction, guildId);
         default: return reply("Unknown command. Try `/verify`.");
