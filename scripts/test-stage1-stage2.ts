@@ -146,6 +146,11 @@ check("logAbuse never includes the raw IP", parsed !== null && !JSON.stringify(p
 check("logAbuse includes an ipHash", parsed !== null && typeof parsed.ipHash === "string" && (parsed.ipHash as string).length === 16);
 
 // --- Stage 1: route-level rate limits (real route handlers, in-process) --
+// Fixed windows are aligned to Date.now(). A loop that crosses a minute
+// boundary starts a new bucket, so the 61st call can miss the limit.
+const realNow = Date.now.bind(Date);
+const frozenNow = realNow();
+Date.now = () => frozenNow;
 const tokenRoute = await import("../app/api/connect/token/route");
 const tokenIp = "203.0.113.20";
 let tokenStatus = 0;
@@ -223,6 +228,7 @@ for (let i = 1; i <= 301; i++) {
   if (i === 1) check("userinfo answers 401 for a bad token (before limit)", res.status === 401, `status=${res.status}`);
 }
 check("userinfo trips per-IP limit on the 301st call (300/min)", userinfoStatus === 429, `status=${userinfoStatus}`);
+Date.now = realNow;
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;
