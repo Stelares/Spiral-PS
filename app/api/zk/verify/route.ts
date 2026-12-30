@@ -10,9 +10,9 @@ import {
 import {
   audienceToField,
   isFieldElement,
-  nullifierHash,
   verifyZkProof,
 } from "@/lib/zk";
+import { commitmentPassId, findZkCommitment, readZkOwner, spendZkProof } from "@/lib/zk-registry";
 
 export const dynamic = "force-dynamic";
 
@@ -58,10 +58,12 @@ const Body = z
  * (legacy `audience`, or the scoped audience composed from
  * `appId` + `actionId` as `<appId>.<actionId>` — see
  * lib/zk-audience.ts; no circuit change, the composed string is
- * still just an audience); the commitment is registered and
- * unexpired; the nullifier was never used for this audience. A
- * replayed proof fails the nullifier check, and a proof recorded
- * for one app+action cannot be replayed for another.
+ * still just an audience); the commitment is registered, unexpired
+ * and registered for this audience; its pass still holds the
+ * Verified Human seal and its current score band meets the proof's
+ * threshold; and neither the nullifier nor the person behind the
+ * commitment was already verified for this audience. Nothing is
+ * recorded unless every check passes.
  */
 export async function POST(request: Request) {
   try {
@@ -108,24 +110,21 @@ export async function POST(request: Request) {
     const db = getDb();
     if (!db) return fail("Database unavailable", 503, "DB_UNAVAILABLE");
     await ensureSchema(db);
-    const { rows } = await db.query(
-      "SELECT 1 FROM v2_zk_commitments WHERE commitment = $1 AND expires_at > now()",
-      [commitment],
-    );
-    if (rows.length === 0) {
-      return fail("Commitment is not registered or has expired", 400, "COMMITMENT_NOT_REGISTERED");
+    const registration = await findZkCommitment(db, commitment);
+    // A commitment without an audience predates per-audience
+    // registration and lasts 30 days at most.
+    if (!registration || (registration.audience !== null && registration.audience !== audience)) {
+      return fail("Commitment is not registered for this audience or has expired", 400, "COMMITMENT_NOT_REGISTERED");
     }
-    const nh = nullifierHash(nullifier);
-    // Atomic first-write-wins: the SELECT-then-INSERT this replaced
-    // had a race — two concurrent replays of the same valid proof
-    // could both pass the SELECT and both verify. The INSERT itself
-    // is the check now (nullifier_hash is the primary key): if it
-    // inserts 0 rows, the nullifier was already used.
-    const inserted = await db.query(
-      "INSERT INTO v2_zk_nullifiers (nullifier_hash, audience) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1",
-      [nh, audience],
-    );
-    if ((inserted.rowCount ?? 0) === 0) {
+    const passId = await commitmentPassId(db, registration);
+    const owner = passId ? await readZkOwner(db, passId) : null;
+    if (!owner || owner.band < 1) {
+      return fail("The owner no longer holds the Verified Human seal", 400, "NOT_VERIFIED_HUMAN");
+    }
+    if (Number(thresholdBand) > owner.band) {
+      return fail("The owner's score does not meet this threshold", 400, "THRESHOLD_NOT_MET");
+    }
+    if (!(await spendZkProof(db, { nullifier, audience, owner }))) {
       return fail("This proof was already used for this audience", 400, "NULLIFIER_REUSED");
     }
     return ok({

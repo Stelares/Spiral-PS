@@ -745,29 +745,6 @@ export const enD = {
       "Basic Verified credential issued. It proves only that your account passed the human check — never the Verified Human seal.",
     basicCredentialCopied: "Basic Verified credential copied.",
     basicCredentialFailed: "Could not issue the Basic Verified credential.",
-    zkNeedsSeal:
-      "Zero-knowledge proofs need the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.",
-    zkCommitmentRegistered:
-      "ZK commitment registered for 30 days. Save your secret — losing it means this commitment can't be used.",
-    zkCommitmentFailed: "Could not register the ZK commitment.",
-    zkAudienceInvalid:
-      "Audience must be 1–64 characters: letters, numbers, dot, dash or underscore.",
-    zkProofVerified:
-      "Zero-knowledge proof verified — no wallet or exact score was revealed.",
-    zkProofFailed: "Could not create the ZK proof.",
-    zkProofArtifactFailed:
-      "Could not load the proving files. Check your connection and try again.",
-    zkProofTimeout:
-      "Proving took too long on this device. Close other tabs and try again.",
-    zkScopedInvalid:
-      "App and action must be 1–32 characters: letters, numbers, dash or underscore — no dots.",
-    zkAppLabel: "App ID",
-    zkAppPlaceholder: "App — e.g. my-discord-app",
-    zkActionLabel: "Action ID",
-    zkActionPlaceholder: "Action — e.g. vote",
-    zkScopedNote:
-      "Scope the proof to one app + action: the same secret proves separately per app and action, so a proof can't be replayed elsewhere. Leave both blank to prove for the audience above instead.",
-    zkScopedAudienceLabel: "Scoped audience",
     loadErrorTitle: "Couldn't load your dashboard",
     loadErrorText: "Check your connection and try again.",
     tryAgain: "Try Again",
@@ -1047,23 +1024,11 @@ export const enD = {
       credentialCopied: "Credential copied.",
       zkTitle: "Zero-knowledge proof",
       zkText:
-        "Real Groth16 proof: prove you hold the Verified Human seal to one community without revealing your wallet, handle or exact score. The secret is generated in your browser and never leaves it; only the commitment is registered with us for 30 days. Verifying a proof uses it once for that community. Setup: single-operator local ceremony — see Trust for the honest caveat.",
-      zkNeedsSealNote:
-        "Needs the Verified Human seal — score 50+, a fresh human check, and a wallet active 90+ days.",
-      zkSecretTitle: "Your ZK secret",
-      zkSecretNote:
-        " — save it. Anyone holding it can prove with your commitment until it expires.",
-      copySecret: "Copy Secret",
-      zkSecretCopied: "ZK secret copied.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Create ZK Commitment",
-      rotateCommitment: "Rotate ZK Commitment",
-      proveVerify: "Prove & Verify",
-      zkVerifiedNote:
-        "✓ Proof verified for this audience — nullifier recorded, so this proof can't be reused there.",
+        "Prove to one community that you hold the Verified Human seal, without revealing your wallet, handle or exact score. Each community gets its own proof, so two communities can't match you from the proofs.",
+      zkUnavailable: "Not available yet",
+      zkUnavailableNote:
+        "You can't create this proof from the dashboard yet. To share your seal with a community today, use the signed credential above.",
       checkTitle: "Check this pass",
-      zkActive:
-        "You have an active commitment until {date}. To prove with it you need the secret from the device where you created it.",
     },
     securityPanel: {
       passCreated: "Pass created",

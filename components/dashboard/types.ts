@@ -69,7 +69,6 @@ export type BusyAction =
   | "api-key"
   | "credential"
   | "basic-credential"
-  | "zk"
   | null;
 
 /** What every dashboard section needs from the shell. */
