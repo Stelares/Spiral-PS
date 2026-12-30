@@ -5,6 +5,7 @@ import {
   findIdentityByLinkedAccount,
   getLinkedWalletAddress,
   hashSubject,
+  listLinkedAccounts,
 } from "./auth-identity";
 import { PASS_REVALIDATION_DAYS, getPassForAddress, passNeedsRevalidation } from "./pass";
 import { VERIFIED_HUMAN_MIN_WALLET_AGE_DAYS, scoreToPct } from "./score";
@@ -513,8 +514,8 @@ export interface VerificationState {
   walletAddress: string | null;
   /** On-chain activity score 0-1 (null when no wallet/pass). */
   walletScore: number | null;
-  /** Days since the wallet's first sent tx, from the latest wallet
-   *  evidence row (null = unknown; unknown caps, never fraud). */
+  /** Days since the wallet's first sent tx: the highest value recorded
+   *  for it (null = unknown; unknown caps, never fraud). */
   walletAgeDays: number | null;
   walletAgeKnown: boolean;
   humanCheckPassed: boolean;
@@ -555,8 +556,8 @@ export interface VerificationEvidenceInput {
   /** v2_users.updated_at — when the score was last written. */
   walletScoreUpdatedAt: string | null;
   /** True when a revalidation crossed the 90-day boundary
-   *  (recorded on the latest wallet evidence row). Ends
-   *  grandfathering permanently. */
+   *  (recorded on a wallet evidence row). Ends grandfathering
+   *  permanently. */
   walletRevalidatedAfterStale: boolean;
   humanCheckPassed: boolean;
   humanCheckExpiresAt: string | null;
@@ -768,6 +769,59 @@ async function readCommunityVerified(walletAddress: string | null): Promise<bool
 }
 
 /**
+ * What a successful wallet sign-in does to a legacy seal (see
+ * "Transition (grandfathering)" above) when the score was older than
+ * the revalidation period:
+ * - false: the seal ends for good and the current bar applies.
+ * - true: the owner's sign-in renews it.
+ * This constant is the whole decision. A Recheck of a stale score ends
+ * the legacy seal either way.
+ */
+export const SIGN_IN_KEEPS_STALE_LEGACY_SEAL: boolean = false;
+
+/** `scoreUpdatedAt` is the score date from before the sign-in. */
+export function signInEndsLegacySeal(
+  scoreUpdatedAt: Date | string | null | undefined,
+  nowMs = Date.now(),
+  keepsStaleSeal = SIGN_IN_KEEPS_STALE_LEGACY_SEAL,
+): boolean {
+  return !keepsStaleSeal && passNeedsRevalidation(scoreUpdatedAt, nowMs);
+}
+
+/**
+ * The wallet evidence rows that describe the identity's linked wallet,
+ * newest first. Rows do not name their wallet, so older ones count only
+ * when a single wallet is linked and they were recorded after it was;
+ * otherwise only the newest row does.
+ */
+async function currentWalletRows(
+  identityId: string,
+  rows: VerificationRow[],
+): Promise<VerificationRow[]> {
+  const walletRows = rows.filter((row) => row.method === "wallet");
+  const latest = walletRows.slice(0, 1);
+  if (walletRows.length < 2 || latest[0].status !== "passed") return latest;
+  const wallets = (await listLinkedAccounts(identityId).catch(() => [])).filter(
+    (account) => account.provider === "wallet",
+  );
+  if (wallets.length !== 1) return latest;
+  const linkedMs = new Date(wallets[0].createdAt).getTime();
+  return walletRows.filter(
+    (row, index) =>
+      index === 0 || (row.status === "passed" && new Date(row.passedAt).getTime() >= linkedMs),
+  );
+}
+
+/** Highest wallet age recorded in these rows. First activity never
+ *  moves later, so a failed or partial lookup cannot lower it. */
+function knownWalletAgeDays(rows: VerificationRow[]): number | null {
+  const ages = rows
+    .map((row) => row.evidence?.ageDays)
+    .filter((age): age is number => typeof age === "number" && Number.isFinite(age));
+  return ages.length > 0 ? Math.max(...ages) : null;
+}
+
+/**
  * Fresh verification state for an identity, read from the DB.
  * Never trusts the session JWT: the JWT carries no verification
  * snapshot at all (see lib/session.ts).
@@ -789,13 +843,11 @@ export async function getVerificationState(
     .filter(([, row]) => row.status === "revoked")
     .map(([method]) => method);
   const humanCheck = humanCheckStateFromRows(rows, nowMs);
-  const walletRow = latestByMethod.get("wallet");
-  const evidence = walletRow?.evidence ?? {};
-  const walletAgeDays =
-    typeof evidence.ageDays === "number" && Number.isFinite(evidence.ageDays)
-      ? evidence.ageDays
-      : null;
-  const walletRevalidatedAfterStale = evidence.revalidatedAfterStale === true;
+  const walletRows = await currentWalletRows(identityId, rows);
+  const walletAgeDays = knownWalletAgeDays(walletRows);
+  const walletRevalidatedAfterStale = walletRows.some(
+    (row) => row.evidence?.revalidatedAfterStale === true,
+  );
 
   return computeVerificationState(
     {

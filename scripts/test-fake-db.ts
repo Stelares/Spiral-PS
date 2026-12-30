@@ -164,6 +164,8 @@ export class FakePool {
    *  (decryptField passes non-enc: values through unchanged). */
   walletIdentities = new Map<string, { identityId: string; address: string }>();
   identityWallets = new Map<string, string>();
+  /** When each wallet of an identity was linked (v2_linked_accounts). */
+  linkedWallets = new Map<string, Date[]>();
   /** v2_verifications rows per identity, newest first. */
   verificationRows = new Map<string, FakeVerificationRow[]>();
   freeReservations = new Map<string, { reservedAt: Date }>();
@@ -1096,6 +1098,17 @@ export class FakePool {
         rows: [{ id: link.identityId, created_at: new Date(), updated_at: new Date() } as T],
         rowCount: 1,
       };
+    }
+    if (s.startsWith("SELECT id, identity_id, provider, display, created_at FROM v2_linked_accounts WHERE identity_id")) {
+      const identityId = String(p[0]);
+      const rows = (this.linkedWallets.get(identityId) ?? []).map((createdAt, index) => ({
+        id: `link-${identityId}-${index}`,
+        identity_id: identityId,
+        provider: "wallet",
+        display: null,
+        created_at: createdAt,
+      }));
+      return { rows: rows as T[], rowCount: rows.length };
     }
     if (s.startsWith("SELECT secret_encrypted FROM v2_linked_accounts")) {
       const address = this.identityWallets.get(String(p[0]));

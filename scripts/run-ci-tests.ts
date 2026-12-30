@@ -33,6 +33,8 @@ const tests = [
   "scripts/test-trust-shadow.ts",
   "scripts/test-public-pass-lookup.ts",
   "scripts/test-session-security-2026-12-28.ts",
+  "scripts/test-sign-in-nonces.ts",
+  "scripts/test-wallet-evidence.ts",
   "scripts/test-zk.ts",
   "scripts/test-zk-registry.ts",
   "scripts/test-zk-dashboard.ts",

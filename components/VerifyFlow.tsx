@@ -271,7 +271,7 @@ export default function VerifyFlow({
             isVerified: boolean;
             verification?: { verifiedHuman: boolean; missing?: string[] };
             pass: { path: string };
-          }>("/api/auth/verify", { address, signature, method }, fail);
+          }>("/api/auth/verify", { address, signature, method, nonce }, fail);
       setStep(4);
       // The honest seal comes from the fresh verification state, not
       // the wallet score alone: score >= 50 is one leg of the bar

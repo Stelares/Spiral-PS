@@ -14,8 +14,8 @@ import { startWalletAgeLookup } from "./trust-shadow";
  * already diverged (nonce source, shadow recording, RPC-outage
  * handling), so the shared part lives here and the differences
  * stay in the routes:
- * - verify: legacy nonce in v2_users + Trust V2 shadow; keeps the
- *   stored score on a partial read.
+ * - verify: nonce from lib/sign-in-nonce.ts + Trust V2 shadow; keeps
+ *   the stored score on a partial read.
  * - link/wallet: identity nonce (issue/consumeIdentityNonce), no
  *   shadow, 503 when no score network answers.
  */
