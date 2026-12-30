@@ -483,7 +483,7 @@ export const ptBRA = {
       },
       {
         q: "Como começam os planos pagos?",
-        a: "Escolha primeiro seu servidor no Discord — verificamos se você é admin dele — e pague com segurança via Stripe em USD. Se você passou pela etapa do servidor, o plano ativa naquele servidor na hora. Se você pulou essa etapa, reivindique o plano na página de confirmação (/pricing/success) com a sessão de checkout e o e-mail usado no pagamento.",
+        a: "Escolha primeiro seu servidor no Discord — verificamos se você é admin dele — e pague com segurança via Stripe em USD. Se você passou pela etapa do servidor, o plano ativa naquele servidor na hora. Se você pulou essa etapa, reivindique o plano na página de confirmação (/pricing/success) com o e-mail usado no pagamento, conectado a uma conta Spiral ID vinculada a um admin desse servidor no Discord.",
       },
       {
         q: "Posso pagar com Pix?",
@@ -505,9 +505,9 @@ export const ptBRA = {
     text: "Digite o ID do servidor no Discord — verificamos se você é admin antes do checkout, para o plano cair no servidor certo. No Discord: ative o Modo Desenvolvedor, clique com o botão direito no servidor e copie o ID do servidor.",
     label: "ID do servidor no Discord",
     needsLink:
-      "Não conseguimos identificar qual conta do Discord é a sua — entre e vincule sua conta do Discord primeiro (execute /verify no seu servidor), ou continue sem escolher um servidor e escolha depois de pagar.",
+      "Não conseguimos identificar qual conta do Discord é a sua — entre e vincule sua conta do Discord primeiro (execute /verify no seu servidor), ou continue sem escolher um servidor e escolha depois de pagar. Nos dois casos, ativar o plano exige uma conta do Discord vinculada que seja admin do servidor.",
     discordUnavailable:
-      "A verificação do Discord está indisponível no momento. Você ainda pode pagar — escolha o servidor depois de pagar.",
+      "A verificação do Discord está indisponível no momento. Você ainda pode pagar — escolha o servidor depois de pagar, conectado a uma conta vinculada a um admin dele no Discord.",
     networkError: "Erro de rede — tente novamente ou continue sem escolher um servidor.",
     couldNotCheck: "Não foi possível verificar esse servidor",
     checking: "Verificando…",

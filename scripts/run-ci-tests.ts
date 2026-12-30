@@ -64,6 +64,7 @@ const tests = [
   "scripts/test-passkey.ts",
   "scripts/test-stripe.ts",
   "scripts/test-stripe-sandbox.ts",
+  "scripts/test-billing-plans.ts",
   "scripts/test-shield-integration.ts",
   "scripts/test-verify-api-fixes.ts",
   "scripts/test-webhook-drain.ts",

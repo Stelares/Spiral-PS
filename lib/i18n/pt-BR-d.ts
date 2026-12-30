@@ -151,7 +151,7 @@ export const ptBRD = {
     addBot: "Adicionar o bot",
     claimTitle: "Ative-o no seu servidor",
     claimText:
-      "Cole o ID do seu servidor do Discord e o e-mail usado no pagamento. Para copiar o ID do servidor: ative o Modo Desenvolvedor no Discord, clique com o botão direito no nome do servidor, Copiar ID do Servidor.",
+      "Cole o ID do seu servidor do Discord e o e-mail usado no pagamento. Se você não escolheu um servidor antes de pagar, entre com a conta Spiral ID vinculada ao seu Discord — verificamos se você é admin do servidor. Para copiar o ID do servidor: ative o Modo Desenvolvedor no Discord, clique com o botão direito no nome do servidor, Copiar ID do Servidor.",
     claimGuildLabel: "ID do servidor do Discord",
     claimGuildPlaceholder: "1582737720625860640",
     claimEmailLabel: "E-mail usado no checkout",

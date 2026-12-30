@@ -167,7 +167,7 @@ export const enB = {
     discordTextD:
       "Anti-Sybil: one Spiral Pass links to exactly one Discord account, and one Discord account to exactly one pass. The bot asks for Manage Roles only — never Administrator — and cannot read messages. Its own role must sit above the Verified Human role in Server Settings → Roles, or Discord refuses the grant. Replies are ephemeral: scores are never posted in your channels.",
     discordTextE:
-      "Plans are enforced in the bot, not just on the pricing page: Free servers verify up to 100 members per calendar month (re-verifies don't count twice) and keep the 50-point bar; Community and above are unlimited with a custom minimum score, shown in /stats with this month's usage. Paid plans check out securely with Stripe in USD — monthly plans renew through Stripe and cancel anytime. If you pay without picking your server first, claim the plan on /pricing/success with the checkout session and the email used at checkout.",
+      "Plans are enforced in the bot, not just on the pricing page: Free servers verify up to 100 members per calendar month (re-verifies don't count twice) and keep the 50-point bar; Community and above are unlimited with a custom minimum score, shown in /stats with this month's usage. Paid plans check out securely with Stripe in USD — monthly plans renew through Stripe and cancel anytime. If you pay without picking your server first, claim the plan on /pricing/success with the email used at checkout, signed in with an account linked to a Discord admin of that server.",
     healthTitle: "Health",
     healthText: "Reports database and RPC status for monitoring.",
     helpTitle: "Need Help?",

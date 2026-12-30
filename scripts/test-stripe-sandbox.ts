@@ -18,6 +18,7 @@
  *
  * Run: bun scripts/test-stripe-sandbox.ts
  */
+import { mock } from "bun:test";
 import { createHmac } from "node:crypto";
 import { installFakeDb } from "./test-fake-db";
 
@@ -44,6 +45,13 @@ process.env.VERCEL = "1";
 
 const db = installFakeDb();
 
+// The buyer in this file is signed in and linked to DISCORD_ADMIN,
+// an admin of every stubbed server. Who may claim is covered in
+// scripts/test-billing-plans.ts.
+let session: { identityId: string } | null = { identityId: "identity-admin" };
+const realSession = await import("../lib/session");
+mock.module("../lib/session", () => ({ ...realSession, getSession: async () => session }));
+
 const { POST: webhookPost } = await import("../app/api/stripe/webhook/route");
 const { POST: claimPost } = await import("../app/api/stripe/claim/route");
 const { POST: guildCheckPost } = await import("../app/api/stripe/guild-check/route");
@@ -61,6 +69,7 @@ const { getGuildAdminStatus, isBotInGuild } = await import("../lib/discord");
 const DISCORD_OWNER = "111111111111111111";
 const DISCORD_ADMIN = "999999999999999999";
 const DISCORD_MEMBER = "888888888888888888";
+db.identityLinks.set(DISCORD_ADMIN, { identityId: "identity-admin", createdAt: new Date() });
 let discordMode: "ok" | "guild-404" | "member-404" | "throw" = "ok";
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: unknown, init?: unknown) => {
@@ -276,7 +285,7 @@ check("guild plan is campaign with an end date", db.guildPlan(GUILD_B).plan === 
 // per-buyer guild_id there proves nothing about who chose it. The
 // webhook trusts ONLY a signed token in client_reference_id now.
 // The order is still recorded unbound and the legacy claim
-// (session_id + email) still activates it.
+// (by an admin, with the checkout email) still activates it.
 const resGuildMeta = await postWebhook(
   checkoutEvent("evt_sandbox_3", {
     id: "cs_test_platform_1",
@@ -291,7 +300,7 @@ check(
   db.order("cs_test_platform_1")?.guildId === null && db.guildPlan(GUILD_C).plan === "free",
 );
 const claimMeta = await postClaim({ session_id: "cs_test_platform_1", guild_id: GUILD_C, email: "platform@example.com" });
-check("unbound order still claims via session+email", claimMeta.status === 200, `status=${claimMeta.status}`);
+check("unbound order still claims", claimMeta.status === 200, `status=${claimMeta.status}`);
 check("guild plan is platform after legacy claim", db.guildPlan(GUILD_C).plan === "platform");
 const claimOtherAfterMeta = await postClaim({ session_id: "cs_test_platform_1", guild_id: GUILD_A, email: "platform@example.com" });
 const claimOtherJson = (await claimOtherAfterMeta.json()) as { error?: { code?: string } };
@@ -455,7 +464,7 @@ await postWebhook(
     subscription: "sub_test_platform_2",
   }),
 );
-const claimPlat = await postClaim({ session_id: "cs_test_platform_2", guild_id: GUILD_C, email: "plat2@example.com" });
+const claimPlat = await postClaim({ session_id: "cs_test_platform_2", guild_id: "121212121212121212", email: "plat2@example.com" });
 const claimPlatJson = (await claimPlat.json()) as { data?: { plan?: string; endsAt?: string | null } };
 check(
   "platform claim has no end date",
@@ -524,7 +533,7 @@ check(
     db.order("cs_test_signed_expired")?.guildId === null,
 );
 const claimExpired = await postClaim({ session_id: "cs_test_signed_expired", guild_id: GUILD_G, email: "expired@example.com" });
-check("expired-token order still claims via session+email", claimExpired.status === 200, `status=${claimExpired.status}`);
+check("expired-token order still claims", claimExpired.status === 200, `status=${claimExpired.status}`);
 
 // ---------- 24. Signed token + guild re-validation at webhook ----------
 // Bot not in the guild (Discord 404): order recorded, nothing bound.
@@ -558,8 +567,8 @@ check(
     db.order("cs_test_signed_down")?.guildId === null,
 );
 discordMode = "ok";
-const claimDown = await postClaim({ session_id: "cs_test_signed_down", guild_id: GUILD_G, email: "down@example.com" });
-check("discord-down order still claims via session+email", claimDown.status === 200, `status=${claimDown.status}`);
+const claimDown = await postClaim({ session_id: "cs_test_signed_down", guild_id: "131313131313131313", email: "down@example.com" });
+check("discord-down order still claims", claimDown.status === 200, `status=${claimDown.status}`);
 
 // ---------- 25. Admin status via the stubbed Discord API ----------
 const adminStatus = await getGuildAdminStatus(GUILD_F, DISCORD_ADMIN);
@@ -615,11 +624,8 @@ check("isBotInGuild is false with no bot token", (await isBotInGuild(GUILD_F)) =
 process.env.DISCORD_BOT_TOKEN = savedBotToken;
 
 // ---------- 26. Guild-check route: anonymous paths ----------
-// No session exists in this sandbox (getSession reads next/headers
-// cookies, which throw outside a request scope), so the route takes
-// the needs_link branch — the honest anonymous path. The verified
-// branch (linked Discord + admin) needs a live session and is
-// covered at lib level in §25 plus real-browser validation.
+// Signed out, the route takes the needs_link branch.
+session = null;
 const resNeedsLink = await postGuildCheck({ guild_id: GUILD_F, plan: "community" });
 const needsLinkJson = (await resNeedsLink.json()) as { success?: boolean; data?: { status?: string; checkoutUrl?: string; guildId?: string } };
 check(

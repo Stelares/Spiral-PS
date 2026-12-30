@@ -135,26 +135,50 @@ export async function setGuildPlan(
     throw new Error("Campaign plan requires an end date");
   }
   await ensureSchema(db);
+  await writeGuildPlan(db, guildId, plan, endsAt ?? null, MANUAL_PLAN_SOURCE);
+  return getGuildPlan(guildId);
+}
+
+/** v2_guild_plans.order_session_id for a plan the owner set by hand. */
+export const MANUAL_PLAN_SOURCE = "manual";
+
+/** Minimal DB surface: a pg Pool or a client inside a transaction. */
+export interface PlanDbLike {
+  query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[]; rowCount?: number | null }>;
+}
+
+/**
+ * Stores a guild's plan together with where it came from: a checkout
+ * session id, or MANUAL_PLAN_SOURCE. Callers decide whether the change
+ * is allowed (setGuildPlan for the owner, lib/billing.ts for orders).
+ */
+export async function writeGuildPlan(
+  db: PlanDbLike,
+  guildId: string,
+  plan: PlanId,
+  endsAt: Date | null,
+  source: string,
+): Promise<void> {
   const hash = discordDbHash("guild", guildId);
+  const ends = endsAt ? endsAt.toISOString() : null;
   // Adopt a legacy (pre-migration, plaintext, hash NULL) row instead
   // of inserting a second one for the same guild.
   const adopted = await db.query(
     `UPDATE v2_guild_plans
-     SET guild_id = $1, guild_id_hash = $2, plan = $3, ends_at = $4, updated_at = now()
+     SET guild_id = $1, guild_id_hash = $2, plan = $3, ends_at = $4, order_session_id = $6, updated_at = now()
      WHERE guild_id = $5 AND guild_id_hash IS NULL`,
-    [encryptField(guildId), hash, plan, endsAt ? endsAt.toISOString() : null, guildId],
-  ).catch(() => null);
-  if ((adopted?.rowCount ?? 0) === 0) {
-    await db.query(
-      `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (guild_id_hash) DO UPDATE
-         SET guild_id = EXCLUDED.guild_id, plan = EXCLUDED.plan,
-             ends_at = EXCLUDED.ends_at, updated_at = now()`,
-      [encryptField(guildId), hash, plan, endsAt ? endsAt.toISOString() : null],
-    );
-  }
-  return getGuildPlan(guildId);
+    [encryptField(guildId), hash, plan, ends, guildId, source],
+  );
+  if ((adopted.rowCount ?? 0) > 0) return;
+  await db.query(
+    `INSERT INTO v2_guild_plans (guild_id, guild_id_hash, plan, ends_at, order_session_id)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (guild_id_hash) DO UPDATE
+       SET guild_id = EXCLUDED.guild_id, plan = EXCLUDED.plan,
+           ends_at = EXCLUDED.ends_at, order_session_id = EXCLUDED.order_session_id,
+           updated_at = now()`,
+    [encryptField(guildId), hash, plan, ends, source],
+  );
 }
 
 function monthStartUtc(now = new Date()): Date {
