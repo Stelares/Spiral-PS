@@ -173,6 +173,25 @@ the composed scope. The response echoes `appId` / `actionId` when
 the request was scoped. Provers derive the same audience offline
 with `computeScopedNullifier` (`lib/zk.ts`).
 
+What a success means: the proof is valid, its commitment was
+registered for this audience, the owner still holds the Verified Human
+seal, their current score band meets `thresholdBand`, and this person
+had not been verified for this audience before. Each person gets one
+verified proof per audience, permanently; for something recurring, use
+a new `actionId` each time. Checking a proof offline confirms the math
+only, none of the rest.
+
+| Code (400) | Meaning |
+|---|---|
+| `COMMITMENT_NOT_REGISTERED` | Unknown, expired, or registered for another audience |
+| `NOT_VERIFIED_HUMAN` | The owner no longer holds the seal |
+| `THRESHOLD_NOT_MET` | The owner's current score is below `thresholdBand` |
+| `NULLIFIER_REUSED` | This proof, or this person, was already verified for this audience |
+
+`GET /api/zk/commitment/<commitment>` needs the same `audience` (or
+`appId` + `actionId`) as query parameters. It confirms registration
+only, so do not use it in place of the verify call.
+
 ```
 POST /api/zk/verify
 { "proof": { … }, "publicSignals": [ … ], "appId": "my-app", "actionId": "claim-role" }
@@ -204,8 +223,10 @@ Verified credential** instead: an Ed25519-signed JWT stating only
 the human-check expiry (`humanCheckExpiresAt`), and a pairwise
 pseudonym (`sub`) for one audience. It reveals no wallet, no handle,
 no pass id, and no score. It expires with the human check (at most
-30 days from minting) and is revocable by `jti` the same way as the
-credential above.
+30 days from minting), rounded down to the start of that UTC day — or
+of the hour or minute on the last day — so the exact moment cannot be
+used to match one person across communities. It is revocable by `jti`
+the same way as the credential above.
 
 Verify it the same way (JWKS, `iss`, `aud`, `exp`, `EdDSA`), and
 additionally check `level === "basic"` and `basicVerified === true`

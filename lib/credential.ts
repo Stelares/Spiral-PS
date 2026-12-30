@@ -268,8 +268,9 @@ export interface IssuedCredential {
  * cannot be linked from the credential alone.
  *
  * Expiry is the EARLIER of the 30-day credential TTL and the
- * human-check expiry: when the human check lapses, the credential
- * is dead — verifiers reject it on `exp` alone, no API call.
+ * human-check expiry, rounded down (sharedExpiryMs): when the human
+ * check lapses, the credential is dead — verifiers reject it on `exp`
+ * alone, no API call.
  * Revocation is by jti (v2_revoked_credentials), same as the
  * Verified Human credential. Minting refuses an expired or
  * missing human check outright (the caller must check the fresh
@@ -289,6 +290,22 @@ export interface IssuedBasicCredential {
   jwksUrl: string;
 }
 
+/**
+ * The human-check expiry as communities may see it. The exact moment
+ * is the same in every credential a person hands out, so two
+ * communities could match on it; the start of its UTC day is shared by
+ * everyone who took a check that day. Always rounded down, so a
+ * credential never outlives the check, and to the hour or minute on
+ * the check's last day, when the day itself has already begun.
+ */
+export function sharedExpiryMs(expiresMs: number, nowMs: number): number {
+  for (const unit of [86_400_000, 3_600_000, 60_000]) {
+    const rounded = Math.floor(expiresMs / unit) * unit;
+    if (rounded > nowMs) return rounded;
+  }
+  return expiresMs;
+}
+
 export async function issueBasicCredential(input: {
   identityId: string;
   humanCheckExpiresAt: string;
@@ -296,10 +313,12 @@ export async function issueBasicCredential(input: {
   nowMs?: number;
 }): Promise<IssuedBasicCredential> {
   const nowMs = input.nowMs ?? Date.now();
-  const humanCheckExpiresMs = new Date(input.humanCheckExpiresAt).getTime();
-  if (Number.isNaN(humanCheckExpiresMs) || humanCheckExpiresMs <= nowMs) {
+  const exactExpiresMs = new Date(input.humanCheckExpiresAt).getTime();
+  if (Number.isNaN(exactExpiresMs) || exactExpiresMs <= nowMs) {
     throw new Error("human check expired or missing — take the human check first");
   }
+  const humanCheckExpiresMs = sharedExpiryMs(exactExpiresMs, nowMs);
+  const humanCheckExpiresAt = new Date(humanCheckExpiresMs).toISOString();
   const expiresAt = new Date(
     Math.min(nowMs + CREDENTIAL_TTL_SECONDS * 1000, humanCheckExpiresMs),
   );
@@ -308,7 +327,7 @@ export async function issueBasicCredential(input: {
       level: BASIC_CREDENTIAL_LEVEL,
       basicVerified: true,
       verifiedHuman: false,
-      humanCheckExpiresAt: input.humanCheckExpiresAt,
+      humanCheckExpiresAt,
     },
     subject: pairwiseSubject(input.identityId, input.audience),
     audience: input.audience,
@@ -321,7 +340,7 @@ export async function issueBasicCredential(input: {
     level: BASIC_CREDENTIAL_LEVEL,
     basicVerified: true,
     verifiedHuman: false,
-    humanCheckExpiresAt: input.humanCheckExpiresAt,
+    humanCheckExpiresAt,
     expiresAt: expiresAt.toISOString(),
     jwksUrl: CREDENTIAL_JWKS_URL,
   };

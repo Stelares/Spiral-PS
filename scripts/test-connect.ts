@@ -187,11 +187,10 @@ const nonce = generateNonce();
 check("state/nonce are 43-char base64url", isValidStateOrNonce(state) && isValidStateOrNonce(nonce));
 check("state round-trip matches", statesMatch(state, state));
 check("state mismatch detected", !statesMatch(state, nonce));
-// Flip the last character to a different base64url value. Replacing it
-// with "A" is a no-op when generateState() already ends in "A" (about
-// 1 in 16 states, because 32 random bytes leave a 4-bit tail).
-const tamperedState = `${state.slice(0, -1)}${state.endsWith("A") ? "Q" : "A"}`;
-check("state tamper detected", tamperedState !== state && !statesMatch(state, tamperedState));
+// Flip the first character to a different base64url value. Replacing the
+// last character with "A" is a no-op when generateState() already ends in
+// "A" (about 1 in 16 states, because 32 random bytes leave a 4-bit tail).
+check("state tamper detected", !statesMatch(state, `${state[0] === "A" ? "B" : "A"}${state.slice(1)}`));
 
 // --- redirect allowlist: exact match only ---
 check("localhost callback allowed", isAllowedRedirectUri("http://localhost:3000/connect/callback"));

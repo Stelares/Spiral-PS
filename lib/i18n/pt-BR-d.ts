@@ -750,29 +750,6 @@ export const ptBRD = {
       "Credencial Basic Verified emitida. Ela prova apenas que sua conta passou no human check — nunca o selo Verified Human.",
     basicCredentialCopied: "Credencial Basic Verified copiada.",
     basicCredentialFailed: "Não foi possível emitir a credencial Basic Verified.",
-    zkNeedsSeal:
-      "Provas de conhecimento zero precisam do selo Verified Human — 50+ pontos, um human check recente e uma carteira ativa há mais de 90 dias.",
-    zkCommitmentRegistered:
-      "Commitment ZK registrado por 30 dias. Guarde seu segredo — perdê-lo significa que este commitment não pode ser usado.",
-    zkCommitmentFailed: "Não foi possível registrar o commitment ZK.",
-    zkAudienceInvalid:
-      "A audiência deve ter de 1 a 64 caracteres: letras, números, ponto, hífen ou sublinhado.",
-    zkProofVerified:
-      "Prova de conhecimento zero verificada — nenhuma carteira ou pontuação exata foi revelada.",
-    zkProofFailed: "Não foi possível criar a prova ZK.",
-    zkProofArtifactFailed:
-      "Não foi possível carregar os arquivos de prova. Verifique sua conexão e tente novamente.",
-    zkProofTimeout:
-      "A prova demorou demais neste aparelho. Feche outras abas e tente novamente.",
-    zkScopedInvalid:
-      "App e ação devem ter de 1 a 32 caracteres: letras, números, hífen ou sublinhado — sem pontos.",
-    zkAppLabel: "ID do app",
-    zkAppPlaceholder: "App — ex.: meu-app-discord",
-    zkActionLabel: "ID da ação",
-    zkActionPlaceholder: "Ação — ex.: votar",
-    zkScopedNote:
-      "Restrinja a prova a um app + uma ação: o mesmo segredo prova separadamente por app e ação, então uma prova não pode ser reutilizada em outro lugar. Deixe os dois em branco para provar para a audiência acima.",
-    zkScopedAudienceLabel: "Audiência com escopo",
     loadErrorTitle: "Não foi possível carregar seu painel",
     loadErrorText: "Verifique sua conexão e tente novamente.",
     tryAgain: "Tentar novamente",
@@ -1053,23 +1030,11 @@ export const ptBRD = {
       credentialCopied: "Credencial copiada.",
       zkTitle: "Prova de conhecimento zero",
       zkText:
-        "Prova Groth16 de verdade: prove que você tem o selo Verified Human para uma comunidade sem revelar sua carteira, handle ou pontuação exata. O segredo é gerado no seu navegador e nunca sai dele; só o commitment é registrado com a gente por 30 dias. Verificar uma prova a usa uma vez para aquela comunidade. Configuração: cerimônia local de um único operador — veja Confiança para a ressalva honesta.",
-      zkNeedsSealNote:
-        "Precisa do selo Verified Human — 50+ pontos, um human check recente e uma carteira ativa há mais de 90 dias.",
-      zkSecretTitle: "Seu segredo ZK",
-      zkSecretNote:
-        " — guarde-o. Quem o tiver pode provar com seu commitment até ele expirar.",
-      copySecret: "Copiar segredo",
-      zkSecretCopied: "Segredo ZK copiado.",
-      commitmentLabel: "Commitment",
-      createCommitment: "Criar commitment ZK",
-      rotateCommitment: "Rotacionar commitment ZK",
-      proveVerify: "Provar e verificar",
-      zkVerifiedNote:
-        "✓ Prova verificada para esta audiência — nullifier registrado, então esta prova não pode ser reutilizada aí.",
+        "Prove a uma comunidade que você tem o selo Verified Human sem revelar sua carteira, handle ou pontuação exata. Cada comunidade recebe sua própria prova, então duas comunidades não conseguem associar você pelas provas.",
+      zkUnavailable: "Ainda não disponível",
+      zkUnavailableNote:
+        "Ainda não é possível criar esta prova pelo painel. Para mostrar seu selo a uma comunidade hoje, use a credencial assinada acima.",
       checkTitle: "Conferir este passe",
-      zkActive:
-        "Você tem um commitment ativo até {date}. Para provar com ele, é preciso o segredo do aparelho onde você o criou.",
     },
     securityPanel: {
       passCreated: "Passe criado",

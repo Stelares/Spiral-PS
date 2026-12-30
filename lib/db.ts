@@ -380,11 +380,21 @@ CREATE INDEX IF NOT EXISTS v2_zk_commitments_expires_idx ON v2_zk_commitments (e
 -- just by the DELETE-then-INSERT in the route. The route now upserts
 -- ON CONFLICT (pass_hash) instead of two separate queries.
 CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_commitments_pass_hash_key ON v2_zk_commitments (pass_hash);
+-- A commitment belongs to one audience (lib/zk-registry.ts). Both
+-- columns are NULL on rows registered before that.
+ALTER TABLE v2_zk_commitments ADD COLUMN IF NOT EXISTS audience TEXT;
+ALTER TABLE v2_zk_commitments ADD COLUMN IF NOT EXISTS pass_sealed TEXT;
 CREATE TABLE IF NOT EXISTS v2_zk_nullifiers (
   nullifier_hash TEXT PRIMARY KEY,
   audience TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Keyed hashes of (pass, audience) and (identity, audience): one
+-- verified proof per person and audience, whatever secret made it.
+ALTER TABLE v2_zk_nullifiers ADD COLUMN IF NOT EXISTS pass_key TEXT;
+ALTER TABLE v2_zk_nullifiers ADD COLUMN IF NOT EXISTS identity_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_nullifiers_pass_key ON v2_zk_nullifiers (pass_key);
+CREATE UNIQUE INDEX IF NOT EXISTS v2_zk_nullifiers_identity_key ON v2_zk_nullifiers (identity_key);
 CREATE TABLE IF NOT EXISTS v2_social_passes (
   id TEXT PRIMARY KEY,
   provider TEXT NOT NULL,
