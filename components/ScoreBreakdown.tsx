@@ -38,14 +38,21 @@ function fill(template: string, values: Record<string, string | number>): string
  * lib/pass.ts, sums to the demo score of 92) instead of a live
  * read. Social (Discord-only) passes get a plain explanation
  * instead of a breakdown.
+ *
+ * Explorer links contain the full wallet address, so they are built
+ * only when the signed-in viewer owns the pass. Everyone else gets
+ * the masked wallet on the card and nothing here that completes it.
  */
 export default async function ScoreBreakdown({
   ownerAddress,
+  isOwner = false,
   scorePct,
   method,
   demo = false,
 }: {
   ownerAddress: string | null;
+  /** Only the owner gets links that contain the full address. */
+  isOwner?: boolean;
   /** Score shown on the pass, 0-100 (the stored score). */
   scorePct: number;
   method?: "wallet" | "social";
@@ -67,7 +74,7 @@ export default async function ScoreBreakdown({
   // passes always show their live breakdown below.
   if (demo) {
     return (
-      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} ownerAddress={null} />
+      <BreakdownView scorePct={scorePct} result={DEMO_SCORE_BREAKDOWN} demo dict={dict} evidenceAddress={null} />
     );
   }
   if (!ownerAddress) {
@@ -89,7 +96,7 @@ export default async function ScoreBreakdown({
     );
   }
 
-  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} ownerAddress={ownerAddress} />;
+  return <BreakdownView scorePct={scorePct} result={result} demo={false} dict={dict} evidenceAddress={isOwner ? ownerAddress : null} />;
 }
 
 /** Shared breakdown rendering for a live read and for the demo pass. */
@@ -98,18 +105,19 @@ function BreakdownView({
   result,
   demo,
   dict,
-  ownerAddress,
+  evidenceAddress,
 }: {
   scorePct: number;
   result: HumanityResult;
   demo: boolean;
   dict: Dictionary;
-  ownerAddress: string | null;
+  /** Wallet to link to in block explorers; null shows no links. */
+  evidenceAddress: string | null;
 }) {
   const d = dict.passCard;
   // One lookup per render, not one per signal (was recomputed inside
   // the map below on the branch).
-  const evidenceLinks = explorerLinksFor(ownerAddress, result.breakdown);
+  const evidenceLinks = explorerLinksFor(evidenceAddress, result.breakdown);
   const pointsToSeal = Math.max(0, 50 - scorePct);
   const totalThisRead = scoreToPct(result.score);
   // Same transparency as the owner dashboard (Area 1): why each
@@ -272,7 +280,7 @@ function BreakdownView({
           <dd>{d.breakdownThresholdValue}</dd>
         </div>
       </dl>
-      {!demo && ownerAddress ? (
+      {!demo && evidenceAddress ? (
         <div className="dash-improve">
           <h3>{d.breakdownEvidenceTitle}</h3>
           <ul>

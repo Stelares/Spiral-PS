@@ -71,12 +71,10 @@ export default async function PassPageView({ idOrCode }: { idOrCode: string }) {
   const pass = await getPass(idOrCode).catch(() => null);
   if (!pass) notFound();
 
-  let privatePreview = false;
-  if (!pass.isPublic) {
-    const session = await getSession().catch(() => null);
-    if (!session || !pass.ownerAddress || session.address !== pass.ownerAddress) notFound();
-    privatePreview = true;
-  }
+  const session = pass.ownerAddress ? await getSession().catch(() => null) : null;
+  const isOwner = Boolean(session?.address && session.address === pass.ownerAddress);
+  if (!pass.isPublic && !isOwner) notFound();
+  const privatePreview = !pass.isPublic;
   const verifiedHuman = pass.demo
     ? pass.isVerified
     : pass.ownerAddress
@@ -101,7 +99,7 @@ export default async function PassPageView({ idOrCode }: { idOrCode: string }) {
         </p>
       ) : null}
       <div className="rise rise-1">
-        <PassCard pass={pass} privatePreview={privatePreview} />
+        <PassCard pass={pass} privatePreview={privatePreview} isOwner={isOwner} />
       </div>
       <div className="btn-row pass-page-actions">
         <Link className="btn btn-primary" href="/verify">{dict.common.getVerified}</Link>

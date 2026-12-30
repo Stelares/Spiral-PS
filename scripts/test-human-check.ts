@@ -108,6 +108,27 @@ function throwingFetch(): typeof fetch {
   check("T10 [mocked] valid token passes on app.spiralid.com", result.ok === true);
 }
 
+{
+  const resultFor = (hostname: string) =>
+    verifyTurnstileToken("token-host-list", {
+      secret: "test-secret",
+      fetchImpl: stubFetch({ success: true, hostname, action: HUMAN_CHECK_ACTION, challenge_ts: FRESH_TS }),
+      nowMs: NOW,
+    });
+  check("T10 [mocked] valid token passes on www.spiralid.com", (await resultFor("www.spiralid.com")).ok === true);
+  for (const hostname of [
+    "docs.spiralid.com",
+    "www.app.spiralid.com",
+    "wwwspiralid.com",
+    "www.spiralid.com.example.com",
+    "example-spiralid.com",
+    "",
+  ]) {
+    const result = await resultFor(hostname);
+    check(`T12 [mocked] token from "${hostname}" rejected`, !result.ok && result.error === "wrong-hostname");
+  }
+}
+
 // --- T12 (mocked): fake / expired / wrong-hostname / wrong-action ----------
 {
   const fake = await verifyTurnstileToken("token-fake", {
