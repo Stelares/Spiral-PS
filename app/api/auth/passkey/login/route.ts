@@ -3,7 +3,7 @@ import { ensurePasskeySchema, hasDatabase, PasskeyError, verifyAuthentication } 
 import { getDb } from "@/lib/db";
 import { fail, guardedRoute, handleError, ok, RATE_LIMIT_10_PER_MIN, readJson } from "@/lib/http";
 import { maskAddress } from "@/lib/pass";
-import { createIdentitySession, createSession, isSessionConfigured } from "@/lib/session";
+import { createIdentitySession, createSession, getSession, isSessionConfigured } from "@/lib/session";
 import {
   findIdentityByLinkedAccount,
   getLinkedWalletAddress,
@@ -29,6 +29,9 @@ const bodySchema = z.object({
   challenge: z.string().min(1),
   response: responseSchema,
   identityId: z.string().min(1).max(128).optional(),
+  /** Confirming the account already signed in here: refuse a passkey
+   *  of another account instead of switching to it. */
+  confirm: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -36,7 +39,7 @@ export async function POST(request: Request) {
     const guard = await guardedRoute(request, { scope: "passkey-login", limit: RATE_LIMIT_10_PER_MIN });
     if (guard) return guard;
     if (!isSessionConfigured()) return fail("Session not configured", 503, "NOT_CONFIGURED");
-    const { challenge, response, identityId } = bodySchema.parse(await readJson(request));
+    const { challenge, response, identityId, confirm } = bodySchema.parse(await readJson(request));
     if (!hasDatabase()) return fail("Database not configured", 503, "DB_UNAVAILABLE");
     const db = getDb();
     if (db) await ensurePasskeySchema(db).catch(() => null);
@@ -52,6 +55,14 @@ export async function POST(request: Request) {
     // restored from the linked wallet; fall back to the legacy
     // wallet session only when no identity exists at all.
     let masked: string | null = null;
+    if (confirm) {
+      const session = await getSession();
+      const owner = verifiedIdentity.startsWith("identity_")
+        ? verifiedIdentity
+        : (await findIdentityByLinkedAccount("wallet", hashSubject(verifiedIdentity)))?.id;
+      const same = session?.identityId ? session.identityId === owner : session?.address === verifiedIdentity.toLowerCase();
+      if (!same) return fail("That passkey belongs to a different account", 403, "OTHER_ACCOUNT");
+    }
     if (verifiedIdentity.startsWith("identity_")) {
       const walletAddress = await getLinkedWalletAddress(verifiedIdentity).catch(() => null);
       const methods = (await listLinkedAccounts(verifiedIdentity).catch(() => [])).map(
@@ -60,7 +71,7 @@ export async function POST(request: Request) {
       if (!methods.includes("passkey")) methods.push("passkey");
       await createIdentitySession(
         verifiedIdentity,
-        { address: walletAddress, methods },
+        { address: walletAddress, methods, signedInAt: Date.now() },
         request.headers.get("host"),
       );
       masked = walletAddress ? maskAddress(walletAddress) : null;
@@ -76,7 +87,7 @@ export async function POST(request: Request) {
         if (!methods.includes("passkey")) methods.push("passkey");
         await createIdentitySession(
           identity.id,
-          { address: verifiedIdentity.toLowerCase(), methods },
+          { address: verifiedIdentity.toLowerCase(), methods, signedInAt: Date.now() },
           request.headers.get("host"),
         );
       } else {

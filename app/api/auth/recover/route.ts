@@ -38,7 +38,11 @@ export async function POST(request: Request) {
     if (!identityId) return fail("Invalid recovery code", 401, "INVALID_RECOVERY_CODE");
     await createIdentitySession(
       identityId,
-      { address: await getLinkedWalletAddress(identityId).catch(() => null), methods: ["recovery"] },
+      {
+        address: await getLinkedWalletAddress(identityId).catch(() => null),
+        methods: ["recovery"],
+        signedInAt: Date.now(),
+      },
       new URL(request.url).host,
     );
     return ok({ identityId });

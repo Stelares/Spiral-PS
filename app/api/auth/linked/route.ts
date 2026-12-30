@@ -1,6 +1,7 @@
 import { RATE_LIMIT_20_PER_MIN, RATE_LIMIT_120_PER_MIN, fail, guardIpLimit, guardOrigin, ok } from "@/lib/http";
-import { getSession, createIdentitySession } from "@/lib/session";
-import { isIdentityProvider, listLinkedAccounts, unlinkProvider } from "@/lib/auth-identity";
+import { endOtherSessions, getSession } from "@/lib/session";
+import { getLinkedWalletAddress, isIdentityProvider, listLinkedAccounts, unlinkProvider } from "@/lib/auth-identity";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
 import { revokeVerification } from "@/lib/verification";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +36,11 @@ export async function GET(request: Request) {
  * P1: unlinking the wallet revokes the wallet verification evidence
  * (the seal is recomputed everywhere from the fresh state, and
  * credential minting + ZK commitments refuse a revoked identity
- * until it re-verifies). The session is re-issued without the
- * wallet address so the dashboard stops showing a wallet that is
- * no longer linked.
+ * until it re-verifies).
+ *
+ * Needs a recent sign-in. Unlinking ends the identity's other sessions;
+ * this browser gets a fresh one without the removed method, and without
+ * the wallet address when the wallet was the one removed.
  */
 export async function DELETE(request: Request) {
   const origin = guardOrigin(request);
@@ -49,17 +52,31 @@ export async function DELETE(request: Request) {
   if (!session?.identityId) return fail("Not signed in as an identity", 401, "NOT_SIGNED_IN");
   const provider = new URL(request.url).searchParams.get("provider");
   if (!isIdentityProvider(provider)) return fail("Unknown provider", 400, "UNKNOWN_PROVIDER");
+  const refused = await requireRecentSignIn(session);
+  if (refused) return refused;
   try {
+    const walletAddress = await getLinkedWalletAddress(session.identityId).catch(() => null);
     const removed = await unlinkProvider(session.identityId, provider);
     if (!removed) return fail("That login method is not linked", 404, "NOT_LINKED");
     if (provider === "wallet") {
       await revokeVerification(session.identityId, "wallet", "wallet-unlinked").catch(() => null);
-      const remaining = await listLinkedAccounts(session.identityId).catch(() => []);
-      await createIdentitySession(
-        session.identityId,
-        { address: null, methods: remaining.map((account) => account.provider) },
-        new URL(request.url).host,
-      ).catch(() => null);
+    }
+    const remaining = await listLinkedAccounts(session.identityId).catch(() => []);
+    const ended = await endOtherSessions(
+      session,
+      {
+        address: provider === "wallet" ? null : session.address,
+        methods: [...new Set(remaining.map((account) => account.provider))],
+      },
+      [walletAddress],
+      new URL(request.url).host,
+    );
+    if (!ended) {
+      return fail(
+        "Unlinked, but your other sessions could not be ended. Sign out everywhere to end them.",
+        503,
+        "REVOKE_UNAVAILABLE",
+      );
     }
     return ok({ unlinked: provider });
   } catch (error) {

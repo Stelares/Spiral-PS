@@ -13,6 +13,9 @@ import {
   signOidcState,
   type OidcProvider,
 } from "@/lib/oidc";
+import { listLinkedAccounts } from "@/lib/auth-identity";
+import { requireRecentSignIn } from "@/lib/recent-sign-in";
+import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +46,15 @@ export async function GET(
     return fail("Too many requests", 429, "RATE_LIMITED");
   }
   const url = new URL(request.url);
+  // Adding this provider to the account needs a recent sign-in; say so
+  // before the round trip. Signing in again with it is always allowed.
+  const session = await getSession().catch(() => null);
+  if (session) {
+    const linked = session.identityId ? await listLinkedAccounts(session.identityId).catch(() => []) : [];
+    if (!linked.some((account) => account.provider === provider) && (await requireRecentSignIn(session))) {
+      return NextResponse.redirect(new URL("/auth/account?error=recent_auth", url.origin));
+    }
+  }
   const state = newOidcState(
     provider as OidcProvider,
     sanitizeNext(url.searchParams.get("next")),
